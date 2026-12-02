@@ -2,6 +2,6 @@
 # 概念モデルのページ（bizspec-concept-overview.html）を作る
 set -euo pipefail
 cd "$(dirname "$0")"
+node gen.js
 python3 ex.py
 python3 sysex.py
-node gen.js

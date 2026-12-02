@@ -1,21 +1,8 @@
-# システムユースケースの記述例を template.html に追加する（ex.py の後に実行する）
+# システムユースケースの記述例を bizspec-concept-overview.html に差し込む（gen.js の後に実行する）
 import os
-TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'template.html')
-import re
 
-t = open(TEMPLATE).read()
-
-css = '''
-.fo { fill: none; stroke: var(--muted); stroke-width: 1.1; } .fam { fill: var(--muted); }
-.fbo { fill: var(--sheet); stroke: var(--muted); stroke-width: 1.1; } .fno { fill: var(--muted); font-size: 13px; font-weight: 600; }
-.fl2 { fill: none; stroke: var(--new); stroke-width: 2.2; } .fa2c { fill: var(--new); }
-.fmo { fill: none; stroke: var(--ink); stroke-width: 1.6; } .fmi { fill: none; stroke: var(--new); stroke-width: 1.8; } .fmm { fill: none; stroke: var(--muted); stroke-width: 1.6; }
-.ffr { fill: none; stroke: var(--ink); stroke-width: 1.2; } .fft { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; } .ffn { fill: var(--ink); font-size: 12px; font-weight: 600; }
-.flg { fill: var(--sheet); stroke: var(--rule); stroke-width: 1; } .flt { fill: var(--ink); font-size: 11.5px; }
-.fna { fill: var(--ink); font-size: 12px; font-weight: 600; }
-'''
-if '.fna {' not in t:
-    t = t.replace('</style>', css + '</style>', 1)
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bizspec-concept-overview.html')
+t = open(OUT, encoding='utf-8').read()
 
 
 def path(pts, cls, marker):
@@ -84,8 +71,8 @@ svg2 = (f'<svg viewBox="0 -38 800 368" role="img" aria-label="{aria}"><defs>'
         + FRAME + ''.join(q) + '</svg>')
 
 
-def allp(pts):
-    return path(pts, 'fl', 'm-all')
+def allp(pts, marker='m-ui'):
+    return path(pts, 'fl', marker)
 
 
 u = []
@@ -107,7 +94,7 @@ aria_ui = ('経費精算システムのステートマシン図。開始の黒�
            '検索画面から新規作成で申請画面へ、確認へ進むで申請確認画面へ進む。申請確認画面から修正するで申請画面へ、申請するで検索画面へ進む。'
            '申請画面からやめるで検索画面へ戻る。検索画面から申請を選ぶで承認画面へ進み、承認画面から承認する、差し戻す、却下する、検索画面へ戻るで検索画面へ戻る。')
 svg_ui = (f'<svg viewBox="0 -38 800 368" role="img" aria-label="{aria_ui}"><defs>'
-          '<marker id="m-all" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="9" markerHeight="9" '
+          '<marker id="m-ui" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="9" markerHeight="9" '
           'orient="auto-start-reverse"><path class="fmo" d="M1.5 1.5 L11 6 L1.5 10.5"/></marker></defs>'
           + FRAME + ''.join(u) + '</svg>')
 
@@ -122,14 +109,6 @@ scen = tb(['シナリオ', '目的', '終わり方（作業結果）'], [
     ['経費を申請する', '入力した内容を確かめて申請できることを確かめる', '申請'],
     ['入力を直してから申請する', '申請確認画面から申請画面へ戻って直せることを確かめる', '申請'],
     ['入力をやめる', '入力の途中でやめたとき、経費申請が作られないことを確かめる', '取下げ']])
-attrs = tb(['仕様書の項目', '加えた先', '属性・関連'], [
-    ['概要、きっかけ、事前条件', 'システムユースケース', '概要、きっかけ、事前条件'],
-    ['ユースケースの範囲と始点', 'ユーザーユースケース', '画面遷移への関連（範囲、始点）'],
-    ['画面の説明', '画面', '説明'],
-    ['アクターの操作', '画面遷移', 'イベント'],
-    ['処理の説明', '処理', '説明'],
-    ['分岐の条件', '処理遷移', '条件'],
-    ['シナリオの事前条件、手順、終わり方', 'システムユースケースシナリオ', '事前条件、手順、終わり方（作業結果を指す）']])
 
 
 # ===== サービスユースケースの記述例 =====
@@ -146,14 +125,14 @@ def dia(cx, cy):
 
 
 v = []
-v.append(allp([(45, 100), (63, 100)]))
-v.append(allp([(235, 100), (257, 100)]))
-v.append(allp([(275, 84), (275, 45), (353, 45)]) + lab(283, 62, '[振込]', 'start'))
-v.append(allp([(275, 116), (275, 155), (353, 155)]) + lab(283, 146, '[給与と合算]', 'start'))
-v.append(allp([(525, 45), (600, 45), (600, 82)]))
-v.append(allp([(525, 155), (600, 155), (600, 118)]))
-v.append(allp([(616, 100), (653, 100)]))
-v.append(allp([(825, 100), (858, 100)]))
+v.append(allp([(45, 100), (63, 100)], 'm-sv'))
+v.append(allp([(235, 100), (257, 100)], 'm-sv'))
+v.append(allp([(275, 84), (275, 45), (353, 45)], 'm-sv') + lab(283, 62, '[振込]', 'start'))
+v.append(allp([(275, 116), (275, 155), (353, 155)], 'm-sv') + lab(283, 146, '[給与と合算]', 'start'))
+v.append(allp([(525, 45), (600, 45), (600, 82)], 'm-sv'))
+v.append(allp([(525, 155), (600, 155), (600, 118)], 'm-sv'))
+v.append(allp([(616, 100), (653, 100)], 'm-sv'))
+v.append(allp([(825, 100), (858, 100)], 'm-sv'))
 v.append('<circle class="fk" cx="36" cy="100" r="9"/>')
 v.append(act(150, 100, '承認済みの経費申請を読む'))
 v.append(dia(275, 100))
@@ -166,7 +145,7 @@ aria_sv = ('サービスユースケース「支払データ作成」のアク�
            '支払方法が振込なら振込データを作り、給与と合算なら給与合算データを作る。'
            'どちらの場合も、支払データを保存して終わる。')
 svg_sv = (f'<svg viewBox="0 -38 900 240" role="img" aria-label="{aria_sv}"><defs>'
-          '<marker id="m-all" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="9" markerHeight="9" '
+          '<marker id="m-sv" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="9" markerHeight="9" '
           'orient="auto-start-reverse"><path class="fmo" d="M1.5 1.5 L11 6 L1.5 10.5"/></marker></defs>'
           '<rect class="ffr" x="1" y="-37" width="898" height="238"/>'
           '<polygon class="fft" points="1,-37 204,-37 204,-22 192,-11 1,-11"/>'
@@ -265,13 +244,5 @@ sec2 = f'''<section class="ex" id="sysex">
   </section>
 '''
 
-i = t.find('<section class="ex" id="sysex">')
-if i >= 0:
-    j = t.index('</section>', i) + len('</section>')
-    t = t[:i] + sec2.rstrip() + t[j:]
-else:
-    j = t.rindex('</section>') + len('</section>')
-    t = t[:j] + '\n  ' + sec2.rstrip() + t[j:]
-
-open(TEMPLATE, 'w').write(t)
-print('ok')
+t = t.replace('<!--SYSEX-->', sec2.rstrip(), 1)
+open(OUT, 'w', encoding='utf-8').write(t)
