@@ -28,6 +28,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     private readonly ClassDiagramLayoutPatcher _layoutPatcher = new();
 
     private readonly Lock _stateLock = new();
+    private readonly Lock _reloadLock = new();
     private readonly ConcurrentDictionary<Guid, Channel<string>> _clients = new();
 
     private ValidationResult _latest;
@@ -35,6 +36,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     private WebApplication? _app;
     private FileSystemWatcher? _watcher;
     private Timer? _debounceTimer;
+    private volatile bool _disposed;
 
     public string Url { get; private set; } = "";
 
@@ -118,11 +120,14 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             var editResult = _patcher.ApplyEdit(_modelDir, req);
             if (!editResult.Success)
             {
-                return Results.Json(new { ok = false, error = editResult.ErrorMessage }, JsonOptions, statusCode: 400);
+                return Results.Json(
+                    new { ok = false, conflict = editResult.IsConflict, error = editResult.ErrorMessage },
+                    JsonOptions,
+                    statusCode: editResult.IsConflict ? 409 : 400);
             }
 
             ReloadAndNotify();
-            return Results.Json(new { ok = true }, JsonOptions);
+            return Results.Json(new { ok = true, version = FileRevision.Read(Path.Combine(_modelDir, req.File)) }, JsonOptions);
         });
 
         app.MapPost("/api/layout/class-diagram", async (HttpContext ctx) =>
@@ -145,11 +150,14 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             var res = _layoutPatcher.ApplyUpdate(_modelDir, req);
             if (!res.Success)
             {
-                return Results.Json(new { ok = false, error = res.ErrorMessage }, JsonOptions, statusCode: 400);
+                return Results.Json(
+                    new { ok = false, conflict = res.IsConflict, error = res.ErrorMessage },
+                    JsonOptions,
+                    statusCode: res.IsConflict ? 409 : 400);
             }
 
             ReloadAndNotify();
-            return Results.Json(new { ok = true }, JsonOptions);
+            return Results.Json(new { ok = true, version = FileRevision.Read(Path.Combine(_modelDir, "layouts/class-diagram.yaml")) }, JsonOptions);
         });
 
         app.MapGet("/events", async (HttpContext ctx) =>
@@ -216,8 +224,10 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
     private void ScheduleReload()
     {
+        if (_disposed) return;
         lock (_stateLock)
         {
+            if (_disposed) return;
             _debounceTimer ??= new Timer(_ => ReloadAndNotify(), null, Timeout.Infinite, Timeout.Infinite);
             _debounceTimer.Change(120, Timeout.Infinite);
         }
@@ -225,26 +235,31 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
     public void ReloadAndNotify()
     {
-        ValidationResult next;
-        try
+        if (_disposed) return;
+        lock (_reloadLock)
         {
-            next = _validator.LoadAndValidate(_modelDir);
-        }
-        catch
-        {
-            // Transient file lock during editor save; wait for next event
-            return;
-        }
+            if (_disposed) return;
+            ValidationResult next;
+            try
+            {
+                next = _validator.LoadAndValidate(_modelDir);
+            }
+            catch
+            {
+                // Transient file lock during editor save; wait for next event
+                return;
+            }
 
-        lock (_stateLock)
-        {
-            _latest = next;
-            if (next.IsValid) _lastValidModel = next.Model;
-        }
+            lock (_stateLock)
+            {
+                _latest = next;
+                if (next.IsValid) _lastValidModel = next.Model;
+            }
 
-        foreach (var ch in _clients.Values)
-        {
-            ch.Writer.TryWrite("reload");
+            foreach (var ch in _clients.Values)
+            {
+                ch.Writer.TryWrite("reload");
+            }
         }
     }
 
@@ -272,8 +287,28 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _watcher?.Dispose();
-        _debounceTimer?.Dispose();
+        _disposed = true;
+        if (_watcher is not null)
+        {
+            _watcher.EnableRaisingEvents = false;
+            _watcher.Dispose();
+            _watcher = null;
+        }
+
+        Timer? timer;
+        lock (_stateLock)
+        {
+            timer = _debounceTimer;
+            _debounceTimer = null;
+        }
+        if (timer is not null)
+        {
+            await timer.DisposeAsync();
+        }
+
+        // Wait for any in-flight reload to finish before callers delete temporary model directories.
+        lock (_reloadLock) { }
+
         foreach (var ch in _clients.Values) ch.Writer.TryComplete();
         _clients.Clear();
         if (_app is not null)

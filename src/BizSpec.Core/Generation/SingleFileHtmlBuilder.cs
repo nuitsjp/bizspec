@@ -43,6 +43,8 @@ public sealed class SingleFileHtmlBuilder
         var orderedSystems = model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
 
         var sb = new StringBuilder();
+        if (isDevMode)
+            sb.Append($"<span hidden data-file-versions=\"{SvgHelper.Esc(JsonSerializer.Serialize(model.FileVersions))}\"></span>");
         sb.Append(RenderSidebar(model, orderedSystems, isDevMode));
         sb.Append("<div class=\"content-area\">");
 
@@ -623,8 +625,9 @@ public sealed class SingleFileHtmlBuilder
             ["シナリオ", "目的", "終わり方"],
             buc.Scenarios.Select(sc =>
             {
-                var endName = sc.Path.Count > 0 && transitionsById.TryGetValue(sc.Path[^1], out var lastTr) && nodesById.TryGetValue(lastTr.To, out var endNode)
-                    ? endNode.Name ?? "—"
+                var ends = ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc).EndNodes;
+                var endName = ends.Count > 0
+                    ? string.Join("、", ends.Distinct(StringComparer.Ordinal).Select(id => nodesById[id].Name ?? "—"))
                     : "—";
                 var href = $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}";
                 return new[]
@@ -748,11 +751,11 @@ public sealed class SingleFileHtmlBuilder
         var parentHref = $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}";
         var prevHref = index > 0 ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index - 1].Id)}" : null;
         var nextHref = index + 1 < buc.Scenarios.Count ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index + 1].Id)}" : null;
-        var endName = sc.Path.Count > 0 && transitionsById.TryGetValue(sc.Path[^1], out var lastTr) && nodesById.TryGetValue(lastTr.To, out var endNode)
-            ? endNode.Name ?? "—"
+        var analysis = ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc);
+        var endName = analysis.EndNodes.Count > 0
+            ? string.Join("、", analysis.EndNodes.Distinct(StringComparer.Ordinal).Select(id => nodesById[id].Name ?? "—"))
             : "—";
-
-        var pathSet = sc.Path.ToHashSet(StringComparer.Ordinal);
+        var pathSet = analysis.ExecutedTransitions.ToHashSet(StringComparer.Ordinal);
         var highlightedSvg = _bpmn.Render(model, buc, pathSet, markerSuffix: sc.Id);
 
         var sb = new StringBuilder();
@@ -912,7 +915,7 @@ public sealed class SingleFileHtmlBuilder
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(suc.Preconditions, suc.SourceFile, ["preconditions"], isDevMode)}</dd>");
         sb.Append("</dl>");
 
-        var coveredSet = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var coveredSet = suc.Scenarios.SelectMany(s => ScenarioFlowAnalyzer.AnalyzeSystem(suc, s, sys.UserInterfaces.FirstOrDefault(u => u.Id == suc.Ui)).ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
         var coverage = CoverageEvaluator.EvaluateSystemUseCase(model, sys, suc);
         var statusBar = RenderCoverageBadges(coverage);
 
@@ -998,8 +1001,8 @@ public sealed class SingleFileHtmlBuilder
         var prevHref = index > 0 ? $"{baseHref}/scenarios/{SvgHelper.Esc(suc.Scenarios[index - 1].Id)}" : null;
         var nextHref = index + 1 < suc.Scenarios.Count ? $"{baseHref}/scenarios/{SvgHelper.Esc(suc.Scenarios[index + 1].Id)}" : null;
 
-        var pathSet = sc.Path.ToHashSet(StringComparer.Ordinal);
-        var coveredSet = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var pathSet = ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc, sys.UserInterfaces.FirstOrDefault(u => u.Id == suc.Ui)).ExecutedTransitions.ToHashSet(StringComparer.Ordinal);
+        var coveredSet = suc.Scenarios.SelectMany(s => ScenarioFlowAnalyzer.AnalyzeSystem(suc, s, sys.UserInterfaces.FirstOrDefault(u => u.Id == suc.Ui)).ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
         string diagramSvg;
         string sysFrameTitle;
         if (suc.Kind == "service")
@@ -1419,6 +1422,15 @@ public sealed class SingleFileHtmlBuilder
         var devScript = isDevMode
             ? """
               var isEditMode = false;
+              var pendingReload = false;
+              function isEditingActive(){
+                return !!document.querySelector('.inline-editor, .is-layout-edit');
+              }
+              function fileVersion(file){
+                var holder = document.querySelector('[data-file-versions]');
+                var versions = holder ? JSON.parse(holder.getAttribute('data-file-versions')) : {};
+                return Object.prototype.hasOwnProperty.call(versions, file) ? versions[file] : 'missing';
+              }
               function syncEditModeUI(){
                 document.body.classList.toggle('is-edit-mode', isEditMode);
                 document.querySelectorAll('[data-edit-toggle]').forEach(function(btn){
@@ -1427,17 +1439,32 @@ public sealed class SingleFileHtmlBuilder
                   btn.setAttribute('aria-pressed', isEditMode ? 'true' : 'false');
                 });
               }
-              function renderErrors(errors){
-                var banner = document.getElementById('error-banner');
-                if (!errors || errors.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
-                var items = errors.map(function(e){
+              function formatDiagnosticItems(list){
+                return list.map(function(e){
                   var loc = e.element ? (e.filePath + ' (' + e.element + ')') : e.filePath;
                   return '<li><b>' + loc.replace(/</g,'&lt;') + '</b>: ' + e.message.replace(/</g,'&lt;') + '</li>';
                 }).join('');
-                banner.innerHTML = '<h4>構造エラーが検出されました（直前の図を表示しています）</h4><ul>' + items + '</ul>';
+              }
+              function renderErrors(errors){
+                var banner = document.getElementById('error-banner');
+                if (!errors || errors.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
+                banner.innerHTML = '<h4>構造エラーが検出されました（直前の図を表示しています）</h4><ul>' + formatDiagnosticItems(errors) + '</ul>';
                 banner.hidden = false;
               }
-              function refreshSnapshot(){
+              function renderWarnings(warnings){
+                var banner = document.getElementById('warning-banner');
+                if (!banner) return;
+                if (!warnings || warnings.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
+                banner.innerHTML = '<h4>警告が検出されました（論理モデルの表示は継続しています）</h4><ul>' + formatDiagnosticItems(warnings) + '</ul>';
+                banner.hidden = false;
+              }
+              function flushPendingReload(){
+                if (pendingReload && !isEditingActive()){
+                  refreshSnapshot(true, function(){ showToast('外部の YAML 変更を反映しました'); });
+                }
+              }
+              function refreshSnapshot(force, onUpdated){
+                if (!force && isEditingActive()){ pendingReload = true; return false; }
                 var activeTabBtn = document.querySelector('[data-tab-group] .tab-btn.is-active');
                 var activeTabTarget = activeTabBtn ? activeTabBtn.getAttribute('data-tab-target') : null;
                 var openTrees = [];
@@ -1445,7 +1472,10 @@ public sealed class SingleFileHtmlBuilder
                   openTrees.push(t.getAttribute('data-nav-tree'));
                 });
                 fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
+                  if (!force && isEditingActive()){ pendingReload = true; return; }
+                  pendingReload = false;
                   renderErrors(data.errors || []);
+                  renderWarnings(data.warnings || []);
                   if (data.ok && data.appHtml){
                     var scrollY = window.scrollY;
                     var app = document.getElementById('app');
@@ -1466,12 +1496,15 @@ public sealed class SingleFileHtmlBuilder
                     }
                     syncEditModeUI();
                     window.scrollTo(0, scrollY);
+                    if (typeof onUpdated === 'function') onUpdated();
                   }
                 }).catch(function(){});
+                return true;
               }
               function bindLayoutEditing(root){
                 root.querySelectorAll('[data-layout-view]').forEach(function(card){
                   var viewKey = card.getAttribute('data-layout-view');
+                  var layoutVersion = fileVersion('layouts/class-diagram.yaml');
                   var viewLabel = card.getAttribute('data-layout-label') || viewKey;
                   var toggleBtn = card.querySelector('[data-layout-toggle]');
                   var saveBtn = card.querySelector('[data-layout-save]');
@@ -1494,6 +1527,7 @@ public sealed class SingleFileHtmlBuilder
                     editing = !editing;
                     syncLayoutUI();
                     showToast(editing ? 'レイアウト編集 ON：クラス箱をドラッグして配置し「配置を保存」を押してください' : 'レイアウト編集 OFF');
+                    if (!editing) flushPendingReload();
                   });
 
                   svg.querySelectorAll('.cd-box[data-node-id]').forEach(function(box){
@@ -1556,14 +1590,16 @@ public sealed class SingleFileHtmlBuilder
                       fetch('/api/layout/class-diagram', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ view: viewKey, nodes: nodes, reset: false })
+                        body: JSON.stringify({ view: viewKey, nodes: nodes, reset: false, expectedVersion: layoutVersion })
                       }).then(function(r){ return r.json(); }).then(function(res){
                         saveBtn.disabled = false;
                         if (!res.ok){
                           alert('レイアウト保存エラー: ' + (res.error || '不明なエラー'));
+                          if (res.conflict) refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
                         } else {
+                          layoutVersion = res.version;
                           showToast('layouts/class-diagram.yaml へ配置を保存しました');
-                          refreshSnapshot();
+                          refreshSnapshot(true);
                         }
                       }).catch(function(err){
                         saveBtn.disabled = false;
@@ -1578,13 +1614,15 @@ public sealed class SingleFileHtmlBuilder
                       fetch('/api/layout/class-diagram', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ view: viewKey, nodes: {}, reset: true })
+                        body: JSON.stringify({ view: viewKey, nodes: {}, reset: true, expectedVersion: layoutVersion })
                       }).then(function(r){ return r.json(); }).then(function(res){
                         if (!res.ok){
                           alert('リセットエラー: ' + (res.error || '不明なエラー'));
+                          if (res.conflict) refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
                         } else {
+                          layoutVersion = res.version;
                           showToast('自動レイアウトへ戻しました');
-                          refreshSnapshot();
+                          refreshSnapshot(true);
                         }
                       }).catch(function(err){ alert('通信エラー: ' + err); });
                     });
@@ -1616,6 +1654,7 @@ public sealed class SingleFileHtmlBuilder
                     var isEmpty = span.getAttribute('data-empty') === '1';
                     var original = isEmpty ? '' : span.textContent;
                     var file = span.getAttribute('data-edit-file');
+                    var expectedVersion = fileVersion(file);
                     var editPath = JSON.parse(span.getAttribute('data-edit-path'));
                     var isLong = original.length > 48;
                     var wrap = document.createElement('span');
@@ -1638,6 +1677,7 @@ public sealed class SingleFileHtmlBuilder
                       span.textContent = val;
                       if (!val){ span.classList.add('is-empty'); span.setAttribute('data-empty', '1'); }
                       else { span.classList.remove('is-empty'); span.removeAttribute('data-empty'); }
+                      flushPendingReload();
                     }
                     wrap._cancel = function(){ restore(original); };
                     function commit(ev){
@@ -1648,14 +1688,15 @@ public sealed class SingleFileHtmlBuilder
                       fetch('/api/edit', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ file: file, path: editPath, value: next })
+                        body: JSON.stringify({ file: file, path: editPath, value: next, expectedVersion: expectedVersion })
                       }).then(function(r){ return r.json(); }).then(function(res){
                         if (!res.ok){
                           alert('YAML 書き戻しエラー: ' + (res.error || '不明なエラー'));
                           restore(original);
+                          if (res.conflict) refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
                         } else {
                           showToast('YAML へ書き戻しました: ' + file);
-                          refreshSnapshot();
+                          refreshSnapshot(true);
                         }
                       }).catch(function(err){
                         alert('通信エラー: ' + err);
@@ -1671,10 +1712,18 @@ public sealed class SingleFileHtmlBuilder
                   });
                 });
               }
+              fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
+                renderErrors(data.errors || []);
+                renderWarnings(data.warnings || []);
+              }).catch(function(){});
               var es = new EventSource('/events');
               es.addEventListener('reload', function(){
-                refreshSnapshot();
-                showToast('YAML の変更を反映しました');
+                if (isEditingActive()){
+                  pendingReload = true;
+                  showToast('外部で YAML が変更されました（編集終了後に反映されます）');
+                  return;
+                }
+                refreshSnapshot(false, function(){ showToast('YAML の変更を反映しました'); });
               });
               """
             : "function bindDevEditing(){}";
@@ -1783,10 +1832,13 @@ public sealed class SingleFileHtmlBuilder
         .col-name{min-width:185px}
         details.ref-fold{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff}
         details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--muted)}
-        /* Error overlay in dev mode */
+        /* Error & warning overlays in dev mode */
         .error-banner{position:sticky;top:0;z-index:5000;background:var(--err-soft);border-bottom:2px solid var(--err);color:#7f1d1d;padding:12px 20px;font-size:13px}
         .error-banner h4{margin:0 0 6px;font-size:14px;color:var(--err)}
         .error-banner ul{margin:0;padding-left:18px}
+        .warning-banner{position:sticky;top:0;z-index:4999;background:var(--warn-soft);border-bottom:2px solid var(--warn);color:#78350f;padding:10px 20px;font-size:13px}
+        .warning-banner h4{margin:0 0 6px;font-size:13.5px;color:#b45309}
+        .warning-banner ul{margin:0;padding-left:18px}
         /* Subtle inline editing cue */
         body.is-edit-mode .editable{border-bottom:1.5px dotted #94a3b8;cursor:text;padding-bottom:1px;transition:background .12s,border-color .12s}
         body.is-edit-mode .editable:hover{background:#fef9c3;border-bottom-color:#ca8a04;border-radius:3px}
@@ -1926,6 +1978,7 @@ public sealed class SingleFileHtmlBuilder
         </head>
         <body>
         <div id="error-banner" class="error-banner" hidden></div>
+        <div id="warning-banner" class="warning-banner" hidden></div>
         <div id="app" class="app-shell">{{{appHtml}}}</div>
         <div id="toast" class="toast" hidden></div>
         <script>

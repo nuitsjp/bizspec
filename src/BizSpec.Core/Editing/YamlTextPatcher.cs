@@ -1,4 +1,6 @@
 using System.Text;
+using BizSpec.Core.Validation;
+using BizSpec.Core.Loading;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
@@ -8,11 +10,13 @@ namespace BizSpec.Core.Editing;
 public sealed record YamlEditRequest(
     string File,
     IReadOnlyList<string> Path,
-    string Value);
+    string Value,
+    string? ExpectedVersion = null);
 
 public sealed record YamlEditResult(
     bool Success,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    bool IsConflict = false);
 
 /// <summary>
 /// 分割 YAML ファイルの対象スカラー値だけを最小差分で書き戻すパッチャー。
@@ -28,7 +32,7 @@ public sealed class YamlTextPatcher
 
     public YamlEditResult ApplyEdit(string modelRootDir, YamlEditRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.File) || request.Path.Count == 0)
+        if (string.IsNullOrWhiteSpace(request.File) || request.Path is null || request.Path.Count == 0)
         {
             return new YamlEditResult(false, "ファイルパスまたは編集パスが空です。");
         }
@@ -50,14 +54,22 @@ public sealed class YamlTextPatcher
         }
 
         var original = File.ReadAllText(candidate, Encoding.UTF8);
+        if (request.ExpectedVersion is null || FileRevision.Hash(original) != request.ExpectedVersion)
+            return new YamlEditResult(false, "外部でファイルが変更されています。再読み込みして変更内容を確認してください。", IsConflict: true);
         var patched = PatchText(original, request.Path, request.Value, out var error);
         if (patched is null)
         {
             return new YamlEditResult(false, error);
         }
 
-        File.WriteAllText(candidate, patched, Utf8NoBom);
-        return new YamlEditResult(true);
+        var relative = Path.GetRelativePath(fullRoot, candidate).Replace('\\', '/');
+        var errors = relative == "layouts/class-diagram.yaml"
+            ? YamlSchemaValidator.Validate(relative, patched).Where(d => d.Severity == DiagnosticSeverity.Error).ToList()
+            : new ModelValidator().LoadAndValidate(fullRoot, new Dictionary<string, string> { [relative] = patched }).Errors.ToList();
+        if (errors.Count > 0)
+            return new YamlEditResult(false, string.Join("\n", errors.Select(d => $"{d.FilePath} ({d.Element}): {d.Message}")));
+        var (saveError, isConflict) = FileRevision.Commit(candidate, request.ExpectedVersion, patched);
+        return new YamlEditResult(saveError is null, saveError, isConflict);
     }
 
     public string? PatchText(string yamlText, IReadOnlyList<string> pathSegments, string newValue, out string? error)

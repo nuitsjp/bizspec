@@ -1,0 +1,13 @@
+{
+  "yaml.schemas": {
+    "./schemas/manifest.schema.json": ["**/bizspec.yaml"],
+    "./schemas/actors.schema.json": ["**/business/actors.yaml"],
+    "./schemas/objects.schema.json": ["**/business/objects.yaml"],
+    "./schemas/task.schema.json": ["**/business/tasks/*.yaml"],
+    "./schemas/business-use-case.schema.json": ["**/business/use-cases/*.yaml"],
+    "./schemas/system.schema.json": ["**/systems/*/system.yaml"],
+    "./schemas/ui.schema.json": ["**/systems/*/ui/*.yaml"],
+    "./schemas/system-use-case.schema.json": ["**/systems/*/use-cases/*.yaml"],
+    "./schemas/class-diagram.schema.json": ["**/layouts/class-diagram.yaml"]
+  }
+}

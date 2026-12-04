@@ -1,5 +1,6 @@
 using System.Text;
 using BizSpec.Core.Models;
+using BizSpec.Core.Validation;
 
 namespace BizSpec.Core.Generation;
 
@@ -28,7 +29,7 @@ public sealed class BpmnSvgRenderer
         var tasksById = model.Tasks.ToDictionary(t => t.Id, StringComparer.Ordinal);
         var actorsById = model.Actors.ToDictionary(a => a.Id, StringComparer.Ordinal);
         var sucByTaskId = model.SystemUseCases.ToDictionary(s => s.Refines, StringComparer.Ordinal);
-        var coveredTids = buc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var coveredTids = buc.Scenarios.SelectMany(s => ScenarioFlowAnalyzer.AnalyzeBusiness(buc, s).ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
 
         // 1. Expand task nodes with >= 2 outcomes into task + exclusive gateway (ADR-10, concept-model)
         var vNodes = new Dictionary<string, VNode>(StringComparer.Ordinal);

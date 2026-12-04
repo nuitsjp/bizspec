@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using BizSpec.Cli;
+using BizSpec.Core.Editing;
 
 namespace BizSpec.Tests;
 
@@ -63,6 +64,7 @@ public sealed class DevServerTests : IDisposable
         var editResp = await http.PostAsJsonAsync("/api/edit", new
         {
             file = "bizspec.yaml",
+            expectedVersion = FileRevision.Read(Path.Combine(modelDir, "bizspec.yaml")),
             path = new[] { "summary" },
             value = "UIから直接更新された概要文です。",
         });
@@ -102,6 +104,7 @@ public sealed class DevServerTests : IDisposable
         var layoutResp = await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {
             view = "group:モデル全体・成果物",
+            expectedVersion = FileRevision.Read(Path.Combine(modelDir, "layouts/class-diagram.yaml")),
             nodes = new Dictionary<string, object>
             {
                 ["logical-model"] = new { x = 120, y = 140 },
@@ -117,6 +120,7 @@ public sealed class DevServerTests : IDisposable
         var resetResp = await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {
             view = "group:モデル全体・成果物",
+            expectedVersion = FileRevision.Read(Path.Combine(modelDir, "layouts/class-diagram.yaml")),
             nodes = new Dictionary<string, object>(),
             reset = true,
         });
@@ -148,6 +152,7 @@ public sealed class DevServerTests : IDisposable
         var editResp = await http.PostAsJsonAsync("/api/edit", new
         {
             file = "business/objects.yaml",
+            expectedVersion = FileRevision.Read(Path.Combine(dir, "business/objects.yaml")),
             path = new[] { "objects", "id=o1", "description" },
             value = "追記した説明",
         });
@@ -159,6 +164,7 @@ public sealed class DevServerTests : IDisposable
         (await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {
             view = "all",
+            expectedVersion = FileRevision.Read(Path.Combine(dir, "layouts/class-diagram.yaml")),
             nodes = new Dictionary<string, object> { ["o1"] = new { x = 100, y = 100 } },
             reset = false,
         })).EnsureSuccessStatusCode();
@@ -166,6 +172,7 @@ public sealed class DevServerTests : IDisposable
         (await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {
             view = "group:all",
+            expectedVersion = FileRevision.Read(Path.Combine(dir, "layouts/class-diagram.yaml")),
             nodes = new Dictionary<string, object> { ["o1"] = new { x = 320, y = 240 } },
             reset = false,
         })).EnsureSuccessStatusCode();
@@ -173,13 +180,18 @@ public sealed class DevServerTests : IDisposable
         (await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {
             view = "group:all",
+            expectedVersion = FileRevision.Read(Path.Combine(dir, "layouts/class-diagram.yaml")),
             nodes = new Dictionary<string, object>(),
             reset = true,
         })).EnsureSuccessStatusCode();
 
         var layoutYaml = await File.ReadAllTextAsync(Path.Combine(dir, "layouts", "class-diagram.yaml"));
-        Assert.Contains("  all:\n", layoutYaml);
-        Assert.Contains("o1: { x: 100, y: 100 }", layoutYaml);
-        Assert.DoesNotContain("group:all", layoutYaml);
+        var parsedLayout = new YamlDotNet.Serialization.DeserializerBuilder()
+            .WithNamingConvention(YamlDotNet.Serialization.NamingConventions.UnderscoredNamingConvention.Instance)
+            .Build().Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(layoutYaml);
+        Assert.True(parsedLayout.Views.ContainsKey("all"));
+        Assert.Equal(100, parsedLayout.Views["all"].Nodes["o1"].X);
+        Assert.Equal(100, parsedLayout.Views["all"].Nodes["o1"].Y);
+        Assert.False(parsedLayout.Views.ContainsKey("group:all"));
     }
 }

@@ -1,6 +1,9 @@
 using System.Globalization;
-using System.Text;
+using System.Text.Json;
+using BizSpec.Core.Loading;
 using BizSpec.Core.Models;
+using BizSpec.Core.Validation;
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -9,41 +12,55 @@ namespace BizSpec.Core.Editing;
 public sealed record ClassDiagramLayoutUpdateRequest(
     string View,
     Dictionary<string, NodeLayoutUpdate> Nodes,
-    bool Reset = false);
+    bool Reset = false,
+    string? ExpectedVersion = null);
 
 public sealed record NodeLayoutUpdate(double X, double Y, double? W = null, double? H = null);
 
-public sealed record LayoutWriteResult(bool Success, string? ErrorMessage = null);
+public sealed record LayoutWriteResult(bool Success, string? ErrorMessage = null, bool IsConflict = false);
 
 /// <summary>
-/// layouts/class-diagram.yaml に対して、既存の edges / inheritances / 他ビューを保ったまま
+/// layouts/class-diagram.yaml に対して、既存の edges / inheritances / 他ビュー・コメントを保ったまま
 /// 指定ビューのノード座標を更新（またはビューをリセット）して書き出す。
 /// </summary>
 public sealed class ClassDiagramLayoutPatcher
 {
-    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-
     private readonly IDeserializer _deserializer = new DeserializerBuilder()
         .WithNamingConvention(UnderscoredNamingConvention.Instance)
         .Build();
 
     public LayoutWriteResult ApplyUpdate(string modelRootDir, ClassDiagramLayoutUpdateRequest req)
     {
-        if (string.IsNullOrWhiteSpace(req.View))
+        if (string.IsNullOrWhiteSpace(req.View) || req.Nodes is null)
         {
             return new LayoutWriteResult(false, "ビュー名が空です。");
         }
 
         var fullRoot = Path.GetFullPath(modelRootDir);
         var layoutPath = Path.Combine(fullRoot, "layouts", "class-diagram.yaml");
+        var original = File.Exists(layoutPath) ? File.ReadAllText(layoutPath) : null;
+        var version = original is null ? FileRevision.Missing : FileRevision.Hash(original);
+        if (req.ExpectedVersion is null || req.ExpectedVersion != version)
+            return new LayoutWriteResult(false, "外部で配置ファイルが変更されています。再読み込みして変更内容を確認してください。", IsConflict: true);
+        if (original is not null)
+        {
+            var existingErrors = YamlSchemaValidator.Validate("layouts/class-diagram.yaml", original)
+                .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+            if (existingErrors.Count > 0)
+                return new LayoutWriteResult(false, string.Join("\n", existingErrors.Select(d => d.Message)));
+        }
+        if (req.Nodes.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value is null ||
+            !double.IsFinite(p.Value.X) || !double.IsFinite(p.Value.Y) ||
+            (p.Value.W.HasValue && (!double.IsFinite(p.Value.W.Value) || p.Value.W.Value <= 0)) ||
+            (p.Value.H.HasValue && (!double.IsFinite(p.Value.H.Value) || p.Value.H.Value <= 0))))
+            return new LayoutWriteResult(false, "座標は有限の数値、幅と高さは正の数値で指定してください。");
 
         ClassDiagramLayout layout;
-        if (File.Exists(layoutPath))
+        if (original is not null)
         {
             try
             {
-                var existing = File.ReadAllText(layoutPath);
-                layout = _deserializer.Deserialize<ClassDiagramLayout>(existing) ?? new ClassDiagramLayout();
+                layout = _deserializer.Deserialize<ClassDiagramLayout>(original) ?? new ClassDiagramLayout();
             }
             catch (Exception ex)
             {
@@ -54,6 +71,13 @@ public sealed class ClassDiagramLayoutPatcher
         {
             layout = new ClassDiagramLayout();
         }
+
+        var existingViewNodes = layout.Views.TryGetValue(req.View, out var existingView)
+            ? existingView.Nodes.ToDictionary(
+                p => p.Key,
+                p => new NodeLayout { X = p.Value.X, Y = p.Value.Y, W = p.Value.W, H = p.Value.H },
+                StringComparer.Ordinal)
+            : new Dictionary<string, NodeLayout>(StringComparer.Ordinal);
 
         if (req.Reset)
         {
@@ -81,9 +105,49 @@ public sealed class ClassDiagramLayoutPatcher
             }
         }
 
-        var serialized = SerializeLayout(layout);
+        var serialized = original ?? "views: {}\n";
         try
         {
+            if (req.Reset)
+            {
+                serialized = YamlMappingPatcher.Set(serialized, ["views", req.View], null);
+            }
+            else
+            {
+                var existingKeys = ReadExistingNodeKeys(serialized, req.View);
+                foreach (var (id, _) in req.Nodes)
+                {
+                    var node = layout.Views[req.View].Nodes[id];
+                    if (existingKeys.Contains(id) && existingViewNodes.TryGetValue(id, out var prev))
+                    {
+                        // Patch only changed scalar fields individually so comments survive and unchanged nodes stay untouched.
+                        if (prev.X != node.X)
+                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "x"],
+                                node.X.ToString(CultureInfo.InvariantCulture));
+                        if (prev.Y != node.Y)
+                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "y"],
+                                node.Y.ToString(CultureInfo.InvariantCulture));
+                        if (node.W.HasValue && prev.W != node.W)
+                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "w"],
+                                node.W.Value.ToString(CultureInfo.InvariantCulture));
+                        if (node.H.HasValue && prev.H != node.H)
+                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "h"],
+                                node.H.Value.ToString(CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        var values = new Dictionary<string, double> { ["x"] = node.X, ["y"] = node.Y };
+                        if (node.W.HasValue) values["w"] = node.W.Value;
+                        if (node.H.HasValue) values["h"] = node.H.Value;
+                        serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id], JsonSerializer.Serialize(values));
+                        existingKeys.Add(id);
+                    }
+                }
+            }
+            var errors = YamlSchemaValidator.Validate("layouts/class-diagram.yaml", serialized)
+                .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+            if (errors.Count > 0)
+                return new LayoutWriteResult(false, string.Join("\n", errors.Select(d => d.Message)));
             var verified = _deserializer.Deserialize<ClassDiagramLayout>(serialized);
             if (verified is null)
             {
@@ -95,149 +159,30 @@ public sealed class ClassDiagramLayoutPatcher
             return new LayoutWriteResult(false, $"書き出し前検証に失敗しました: {ex.Message}");
         }
 
-        var dir = Path.GetDirectoryName(layoutPath);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        File.WriteAllText(layoutPath, serialized, Utf8NoBom);
-        return new LayoutWriteResult(true);
+        var (saveError, isConflict) = FileRevision.Commit(layoutPath, req.ExpectedVersion, serialized);
+        return new LayoutWriteResult(saveError is null, saveError, isConflict);
     }
 
-    public static string SerializeLayout(ClassDiagramLayout layout)
+    private static HashSet<string> ReadExistingNodeKeys(string yaml, string viewKey)
     {
-        var sb = new StringBuilder();
-        sb.Append("# クラス図の手動レイアウト定義（論理モデル SSOT から分離されたビュー設定）\n");
-        sb.Append("views:\n");
-        if (layout.Views.Count == 0)
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var stream = new YamlStream();
+        stream.Load(new StringReader(yaml));
+        if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root)
+            return keys;
+        if (root.Children.TryGetValue(new YamlScalarNode("views"), out var viewsNode)
+            && viewsNode is YamlMappingNode views
+            && views.Children.TryGetValue(new YamlScalarNode(viewKey), out var viewNode)
+            && viewNode is YamlMappingNode viewMap
+            && viewMap.Children.TryGetValue(new YamlScalarNode("nodes"), out var nodesNode)
+            && nodesNode is YamlMappingNode nodesMap)
         {
-            sb.Append("  {}\n");
-            return sb.ToString();
-        }
-
-        foreach (var (viewKey, view) in layout.Views)
-        {
-            sb.Append($"  {QuoteKey(viewKey)}:\n");
-
-            if (view.Bands.Count > 0)
+            foreach (var key in nodesMap.Children.Keys)
             {
-                sb.Append("    bands:\n");
-                foreach (var (bKey, b) in view.Bands)
-                {
-                    sb.Append($"      {QuoteKey(bKey)}: {{ x: {N(b.X)}, y: {N(b.Y)}, w: {N(b.W)}, h: {N(b.H)} }}\n");
-                }
-            }
-
-            if (view.Nodes.Count > 0)
-            {
-                sb.Append("    nodes:\n");
-                foreach (var (id, n) in view.Nodes)
-                {
-                    var parts = new List<string> { $"x: {N(n.X)}", $"y: {N(n.Y)}" };
-                    if (n.W.HasValue) parts.Add($"w: {N(n.W.Value)}");
-                    if (n.H.HasValue) parts.Add($"h: {N(n.H.Value)}");
-                    sb.Append($"      {QuoteKey(id)}: {{ {string.Join(", ", parts)} }}\n");
-                }
-            }
-
-            if (view.Inheritances.Count > 0)
-            {
-                sb.Append("    inheritances:\n");
-                foreach (var (pid, inh) in view.Inheritances)
-                {
-                    sb.Append($"      {QuoteKey(pid)}:\n");
-                    if (!string.IsNullOrWhiteSpace(inh.Side)) sb.Append($"        side: {QuoteScalar(inh.Side)}\n");
-                    if (inh.Anchor.HasValue) sb.Append($"        anchor: {N(inh.Anchor.Value)}\n");
-                    if (inh.Bus.HasValue) sb.Append($"        bus: {N(inh.Bus.Value)}\n");
-                    if (inh.BusX.HasValue) sb.Append($"        bus_x: {N(inh.BusX.Value)}\n");
-                    if (!string.IsNullOrWhiteSpace(inh.ChildSide)) sb.Append($"        child_side: {QuoteScalar(inh.ChildSide)}\n");
-                    if (inh.ChildSides is { Count: > 0 })
-                    {
-                        sb.Append("        child_sides:\n");
-                        foreach (var (ck, cv) in inh.ChildSides) sb.Append($"          {QuoteKey(ck)}: {QuoteScalar(cv)}\n");
-                    }
-                    if (inh.ChildAnchors is { Count: > 0 })
-                    {
-                        sb.Append("        child_anchors:\n");
-                        foreach (var (ck, cv) in inh.ChildAnchors) sb.Append($"          {QuoteKey(ck)}: {N(cv)}\n");
-                    }
-                    if (!string.IsNullOrWhiteSpace(inh.Label)) sb.Append($"        label: {QuoteScalar(inh.Label)}\n");
-                    if (inh.LabelPos is { Count: 2 }) sb.Append($"        label_pos: [{N(inh.LabelPos[0])}, {N(inh.LabelPos[1])}]\n");
-                }
-            }
-
-            if (view.Edges.Count > 0)
-            {
-                sb.Append("    edges:\n");
-                foreach (var e in view.Edges)
-                {
-                    sb.Append($"      - from: {QuoteScalar(e.From)}\n");
-                    sb.Append($"        to: {QuoteScalar(e.To)}\n");
-                    if (!string.IsNullOrWhiteSpace(e.Label)) sb.Append($"        label: {QuoteScalar(e.Label)}\n");
-                    if (!string.IsNullOrWhiteSpace(e.FromSide)) sb.Append($"        from_side: {QuoteScalar(e.FromSide)}\n");
-                    if (!string.IsNullOrWhiteSpace(e.ToSide)) sb.Append($"        to_side: {QuoteScalar(e.ToSide)}\n");
-                    if (e.FromPos.HasValue) sb.Append($"        from_pos: {N(e.FromPos.Value)}\n");
-                    if (e.ToPos.HasValue) sb.Append($"        to_pos: {N(e.ToPos.Value)}\n");
-                    if (e.Points.Count > 0)
-                    {
-                        var pts = string.Join(", ", e.Points.Where(p => p.Count >= 2).Select(p => $"[{N(p[0])}, {N(p[1])}]"));
-                        sb.Append($"        points: [{pts}]\n");
-                    }
-                    if (e.LabelPos is { Count: 2 }) sb.Append($"        label_pos: [{N(e.LabelPos[0])}, {N(e.LabelPos[1])}]\n");
-                    if (e.Hide) sb.Append("        hide: true\n");
-                }
+                if (key is YamlScalarNode s && s.Value is not null)
+                    keys.Add(s.Value);
             }
         }
-
-        return sb.ToString();
-    }
-
-    private static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
-
-    private static string QuoteKey(string key) =>
-        key.Length > 0 && IsSafeUnquotedToken(key)
-            ? key
-            : DoubleQuoteYaml(key);
-
-    private static string QuoteScalar(string val) =>
-        val.Length > 0 && IsSafeUnquotedToken(val)
-            ? val
-            : DoubleQuoteYaml(val);
-
-    private static bool IsSafeUnquotedToken(string s) =>
-        s.All(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c is '-' or '_')
-        && !s.Equals("true", StringComparison.OrdinalIgnoreCase)
-        && !s.Equals("false", StringComparison.OrdinalIgnoreCase)
-        && !s.Equals("null", StringComparison.OrdinalIgnoreCase)
-        && !s.Equals("yes", StringComparison.OrdinalIgnoreCase)
-        && !s.Equals("no", StringComparison.OrdinalIgnoreCase)
-        && !s.Equals("on", StringComparison.OrdinalIgnoreCase)
-        && !s.Equals("off", StringComparison.OrdinalIgnoreCase);
-
-    private static string DoubleQuoteYaml(string value)
-    {
-        var sb = new StringBuilder(value.Length + 4);
-        sb.Append('"');
-        foreach (var ch in value)
-        {
-            switch (ch)
-            {
-                case '\\': sb.Append("\\\\"); break;
-                case '"': sb.Append("\\\""); break;
-                case '\n': sb.Append("\\n"); break;
-                case '\r': sb.Append("\\r"); break;
-                case '\t': sb.Append("\\t"); break;
-                case '\0': sb.Append("\\0"); break;
-                default:
-                    if (char.IsControl(ch))
-                    {
-                        sb.Append($"\\u{(int)ch:X4}");
-                    }
-                    else
-                    {
-                        sb.Append(ch);
-                    }
-                    break;
-            }
-        }
-        sb.Append('"');
-        return sb.ToString();
+        return keys;
     }
 }

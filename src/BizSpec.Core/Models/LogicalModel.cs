@@ -2,6 +2,7 @@ namespace BizSpec.Core.Models;
 
 public sealed class BizSpecModel
 {
+    public IReadOnlyDictionary<string, string> FileVersions { get; init; } = new Dictionary<string, string>();
     public required Manifest Manifest { get; init; }
     public required IReadOnlyList<Actor> Actors { get; init; }
     public required IReadOnlyList<BusinessObject> Objects { get; init; }

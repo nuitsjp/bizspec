@@ -1,0 +1,165 @@
+using BizSpec.Core.Loading;
+using BizSpec.Core.Validation;
+
+namespace BizSpec.Tests;
+
+public sealed class SchemaTests
+{
+    public static TheoryData<string, string> ValidDocuments => new()
+    {
+        { "bizspec.yaml", "schema_version: \"0.1\"\nname: sample" },
+        { "business/actors.yaml", "actors: [{id: clerk, name: Clerk}]" },
+        { "business/objects.yaml", "objects: [{id: order, name: Order}]" },
+        { "business/tasks/approve.yaml", "id: approve\nname: Approve\nkind: user\nactor: clerk\noutcomes: [{id: approved, name: Approved}]" },
+        { "business/use-cases/order.yaml", "id: order\nname: Order\nnodes: [{id: begin, kind: start}, {id: done, kind: end, name: Done}]\ntransitions: [{id: finish, from: begin, to: done}]" },
+        { "systems/orders/system.yaml", "id: orders\nname: Orders" },
+        { "systems/orders/ui/main.yaml", "id: main\nname: Main\ninitial_screen: form\nscreens: [{id: form, name: Form}]\ntransitions: []" },
+        { "systems/orders/use-cases/approve.yaml", "id: approve\nname: Approve\nkind: user\nrefines: approve\nui: main\nscope: [submit]\nentry: submit" },
+        { "systems/orders/use-cases/process.yaml", "id: process\nname: Process\nkind: service\nrefines: process\nnodes: []\ntransitions: []" },
+        { "layouts/class-diagram.yaml", "views: {all: {nodes: {order: {x: 0, y: 1}}}}" }
+    };
+
+    [Theory]
+    [MemberData(nameof(ValidDocuments))]
+    public void EveryFileKindAcceptsMinimalDocument(string path, string yaml) =>
+        Assert.Empty(YamlSchemaValidator.Validate(path, yaml));
+
+    [Theory]
+    [MemberData(nameof(ValidDocuments))]
+    public void EveryFileKindRejectsUnknownKeys(string path, string yaml)
+    {
+        var result = YamlSchemaValidator.Validate(path, yaml + "\nunknown: value");
+        Assert.Contains(result, d => d.FilePath == path && d.Message.Contains("additionalProperties"));
+    }
+
+    [Theory]
+    [InlineData("name: sample", "required")]
+    [InlineData("schema_version: \"9.9\"\nname: sample", "const")]
+    [InlineData("schema_version: 0.1\nname: sample", "const")]
+    [InlineData("schema_version: \"0.1\"\nname: null", "type")]
+    [InlineData("schema_version: \"0.1\"\nname: ''", "pattern")]
+    [InlineData("schema_version: \"0.1\"\nname: 123", "type")]
+    public void ManifestChecksRawValuesBeforeDefaults(string yaml, string keyword)
+    {
+        var result = YamlSchemaValidator.Validate("bizspec.yaml", yaml);
+        Assert.Contains(result, d => d.Message.Contains(keyword));
+    }
+
+    [Theory]
+    [InlineData("outcomes: []")]
+    [InlineData("outcomes: null")]
+    public void TaskRejectsMissingResultsAndUnknownKind(string suffix)
+    {
+        var yaml = "id: approve\nname: Approve\nkind: user\nactor: clerk\n" + suffix;
+        Assert.NotEmpty(YamlSchemaValidator.Validate("business/tasks/approve.yaml", yaml));
+    }
+
+    [Fact]
+    public void TaskRejectsUnknownKind()
+    {
+        var yaml = "id: approve\nname: Approve\nkind: human\nactor: clerk\noutcomes: [{id: ok, name: OK}]";
+        Assert.Contains(YamlSchemaValidator.Validate("business/tasks/approve.yaml", yaml),
+            d => d.Element == "/kind" && d.Message.Contains("enum"));
+    }
+
+    [Theory]
+    [InlineData("0xff")]
+    [InlineData("0o77")]
+    [InlineData("1e100")]
+    [InlineData("1e999")]
+    [InlineData("99999999999999999999999999999999999999999")]
+    [InlineData(".inf")]
+    [InlineData(".NaN")]
+    [InlineData("!!int '123'")]
+    public void YamlNumbersCannotMasqueradeAsStringNames(string value) =>
+        Assert.NotEmpty(YamlSchemaValidator.Validate("bizspec.yaml", $"schema_version: \"0.1\"\nname: {value}"));
+
+    [Fact]
+    public void ExplicitStringTagPreservesNumericText() =>
+        Assert.Empty(YamlSchemaValidator.Validate("bizspec.yaml", "schema_version: \"0.1\"\nname: !!str 123"));
+
+    [Theory]
+    [InlineData("!!float true")]
+    [InlineData("!!float null")]
+    [InlineData("!!int 1.5")]
+    [InlineData("!!int true")]
+    public void ExplicitNumericTagsRejectNonNumericValues(string taggedValue) =>
+        Assert.NotEmpty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
+            $"views: {{ all: {{ nodes: {{ a: {{ x: {taggedValue}, y: 0 }} }} }} }}"));
+
+    [Fact]
+    public void DuplicateMappingKeysReportDiagnosticInsteadOfThrowing()
+    {
+        var result = YamlSchemaValidator.Validate("bizspec.yaml", "schema_version: \"0.1\"\nname: first\nname: second\n");
+        Assert.NotEmpty(result);
+        Assert.Contains(result, d => d.Message.Contains("重複") || d.Message.Contains("YAML"));
+    }
+
+    [Fact]
+    public void RecursiveAliasesAreRejected() =>
+        Assert.NotEmpty(YamlSchemaValidator.Validate("business/objects.yaml", "objects: &recursive [*recursive]"));
+
+    [Theory]
+    [InlineData("user", "nodes: []\ntransitions: []", "/nodes")]
+    [InlineData("service", "ui: main\nscope: [submit]\nentry: submit", "/ui")]
+    public void SystemUseCaseRejectsOppositeKindFields(string kind, string fields, string forbiddenPointer)
+    {
+        var yaml = $"id: approve\nname: Approve\nrefines: approve\nkind: {kind}\n{fields}";
+        var result = YamlSchemaValidator.Validate("systems/orders/use-cases/approve.yaml", yaml);
+        Assert.NotEmpty(result);
+        Assert.Contains(result, d => d.Element == forbiddenPointer && d.Message.Contains("スキーマ違反"));
+    }
+
+    [Fact]
+    public void MissingKindDoesNotTriggerSpuriousBranchErrors()
+    {
+        var yaml = "id: approve\nname: Approve\nrefines: approve\nnodes: []\ntransitions: []";
+        var result = YamlSchemaValidator.Validate("systems/orders/use-cases/approve.yaml", yaml);
+        Assert.Contains(result, d => d.Message.Contains("required") && d.Message.Contains("kind"));
+        Assert.DoesNotContain(result, d => d.Element == "/nodes" || d.Element == "/transitions");
+    }
+
+    [Fact]
+    public void SchemaEnforcesNonEmptyPathsScreensWildcardToStepTextAndViewKeyPattern()
+    {
+        Assert.NotEmpty(YamlSchemaValidator.Validate("business/use-cases/order.yaml",
+            "id: order\nname: Order\nnodes: [{id: s, kind: start}, {id: e, kind: end, name: Done}]\ntransitions: [{id: go, from: s, to: e}]\nscenarios: [{id: sc, name: S, path: []}]"));
+        Assert.NotEmpty(YamlSchemaValidator.Validate("systems/orders/ui/main.yaml",
+            "id: main\nname: Main\ninitial_screen: form\nscreens: []\ntransitions: []"));
+        Assert.NotEmpty(YamlSchemaValidator.Validate("systems/orders/ui/main.yaml",
+            "id: main\nname: Main\ninitial_screen: form\nscreens: [{id: form, name: Form}]\ntransitions: [{id: bad, from: form, to: '*', event: Close}]"));
+        Assert.NotEmpty(YamlSchemaValidator.Validate("systems/orders/use-cases/process.yaml",
+            "id: process\nname: Process\nkind: service\nrefines: process\nnodes: []\ntransitions: []\nscenarios: [{id: sc, name: S, outcome: ok, path: [go], steps: [{actor: ''}]}]"));
+        Assert.NotEmpty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
+            "views: { other: { nodes: { a: { x: 0, y: 0 } } } }"));
+        Assert.Empty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
+            "views: { \"group:other\": { nodes: { a: { x: 0, y: 0 } } } }"));
+    }
+
+    [Fact]
+    public void LayoutDiagnosticsCanBeWarnings()
+    {
+        var result = YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
+            "views: {all: {nodes: {order: {x: false, y: 0}}}}", DiagnosticSeverity.Warning);
+        Assert.NotEmpty(result);
+        Assert.All(result, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
+        Assert.Contains(result, d => d.Element.Contains("/views/all/nodes/order/x"));
+    }
+
+    [Fact]
+    public void LoaderRejectsInvalidVersionBeforeReturningModel()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "bizspec-schema-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "business"));
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "bizspec.yaml"), "schema_version: \"9.9\"\nname: Sample");
+            File.WriteAllText(Path.Combine(root, "business", "actors.yaml"), "actors: []");
+            File.WriteAllText(Path.Combine(root, "business", "objects.yaml"), "objects: []");
+            var (model, diagnostics) = new ModelLoader().Load(root);
+            Assert.Null(model);
+            Assert.Contains(diagnostics, d => d.FilePath == "bizspec.yaml" && d.Element == "/schema_version");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}

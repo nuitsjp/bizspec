@@ -44,6 +44,7 @@ dotnet test bizspec.slnx
 | [決定記録](docs/decisions.md) | 決定とその理由、採用しなかった案 |
 | [未決事項](docs/open-issues.md) | これから決める事項 |
 | [モデルの記述形式](docs/model-format.md) | 論理モデル（SSOT）のファイル分割・参照規約・YAMLスキーマ |
+| [モデルの記述・検証・保存](docs/model-validation.md) | JSON Schemaの適用、エディター補完、経路解釈、保存時の検証と競合検出 |
 | [レビューチェックリスト](docs/review-checklist.md) | 仕様書・記述例・概念モデル図の点検項目 |
 | [bizspec自身の論理モデル](spec/bizspec.yaml) | bizspecの記述形式で作成したbizspec自身のSSOT |
 

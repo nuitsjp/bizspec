@@ -3,6 +3,8 @@ using BizSpec.Core.Models;
 namespace BizSpec.Core.Validation;
 
 internal sealed record BusinessFlowSimulationResult(
+    IReadOnlyList<string> ExecutedTransitions,
+    IReadOnlyList<string> EndNodes,
     IReadOnlyList<(string First, string Second)> CausalPairs,
     IReadOnlyList<string> Errors);
 
@@ -20,10 +22,12 @@ internal static class BusinessFlowSimulator
     {
         var errors = new List<string>();
         var causalPairs = new List<(string First, string Second)>();
+        var executed = new List<string>();
+        var endNodes = new List<string>();
 
         if (sc.Path.Count == 0)
         {
-            return new BusinessFlowSimulationResult(causalPairs, errors);
+            return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, errors);
         }
 
         var outgoingByNode = buc.Transitions
@@ -159,6 +163,8 @@ internal static class BusinessFlowSimulator
             }
 
             if (!fired) continue;
+            executed.Add(tr.Id);
+            if (toNode.Kind == "end") endNodes.Add(toNode.Id);
 
             foreach (var srcTid in sourceTids)
             {
@@ -224,6 +230,6 @@ internal static class BusinessFlowSimulator
             }
         }
 
-        return new BusinessFlowSimulationResult(causalPairs, errors);
+        return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, errors);
     }
 }

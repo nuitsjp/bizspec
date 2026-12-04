@@ -8,11 +8,19 @@ namespace BizSpec.Core.Loading;
 
 public sealed class ModelLoader
 {
+    private readonly IReadOnlyDictionary<string, string>? _overrides;
+    private readonly Dictionary<string, string> _fileVersions = new(StringComparer.Ordinal);
+
+    public ModelLoader() { }
+    private ModelLoader(IReadOnlyDictionary<string, string>? overrides) => _overrides = overrides;
     private readonly IDeserializer _deserializer = new DeserializerBuilder()
         .WithNamingConvention(UnderscoredNamingConvention.Instance)
         .Build();
 
-    public (BizSpecModel? Model, List<Diagnostic> Diagnostics) Load(string rootDir)
+    public (BizSpecModel? Model, List<Diagnostic> Diagnostics) Load(string rootDir,
+        IReadOnlyDictionary<string, string>? overrides = null) => new ModelLoader(overrides).LoadCore(rootDir);
+
+    private (BizSpecModel? Model, List<Diagnostic> Diagnostics) LoadCore(string rootDir)
     {
         var diagnostics = new List<Diagnostic>();
         var fullRoot = Path.GetFullPath(rootDir);
@@ -34,8 +42,6 @@ public sealed class ModelLoader
         if (manifest is not null)
         {
             manifest.SourceFile = "bizspec.yaml";
-            RequireNonEmpty(manifest.SchemaVersion, "bizspec.yaml", "schema_version", diagnostics);
-            RequireNonEmpty(manifest.Name, "bizspec.yaml", "name", diagnostics);
         }
 
         var actorsPath = Path.Combine(fullRoot, "business", "actors.yaml");
@@ -52,8 +58,6 @@ public sealed class ModelLoader
                 foreach (var a in file.Actors)
                 {
                     a.SourceFile = "business/actors.yaml";
-                    RequireNonEmpty(a.Id, a.SourceFile, "actors[].id", diagnostics);
-                    RequireNonEmpty(a.Name, a.SourceFile, $"actor:{a.Id}.name", diagnostics);
                     actors.Add(a);
                 }
             }
@@ -73,8 +77,6 @@ public sealed class ModelLoader
                 foreach (var o in file.Objects)
                 {
                     o.SourceFile = "business/objects.yaml";
-                    RequireNonEmpty(o.Id, o.SourceFile, "objects[].id", diagnostics);
-                    RequireNonEmpty(o.Name, o.SourceFile, $"object:{o.Id}.name", diagnostics);
                     objects.Add(o);
                 }
             }
@@ -84,26 +86,14 @@ public sealed class ModelLoader
             fullRoot,
             Path.Combine(fullRoot, "business", "tasks"),
             t => t.Id,
-            (t, rel) =>
-            {
-                t.SourceFile = rel;
-                RequireNonEmpty(t.Id, rel, "id", diagnostics);
-                RequireNonEmpty(t.Name, rel, "name", diagnostics);
-                RequireNonEmpty(t.Kind, rel, "kind", diagnostics);
-                RequireNonEmpty(t.Actor, rel, "actor", diagnostics);
-            },
+            (t, rel) => t.SourceFile = rel,
             diagnostics);
 
         var bucs = LoadEntities<BusinessUseCase>(
             fullRoot,
             Path.Combine(fullRoot, "business", "use-cases"),
             b => b.Id,
-            (b, rel) =>
-            {
-                b.SourceFile = rel;
-                RequireNonEmpty(b.Id, rel, "id", diagnostics);
-                RequireNonEmpty(b.Name, rel, "name", diagnostics);
-            },
+            (b, rel) => b.SourceFile = rel,
             diagnostics);
 
         var systems = LoadSystems(fullRoot, diagnostics);
@@ -135,6 +125,7 @@ public sealed class ModelLoader
             BusinessUseCases = bucs,
             Systems = systems,
             ClassDiagramLayout = classLayout,
+            FileVersions = _fileVersions,
         };
         return (model, diagnostics);
     }
@@ -168,8 +159,6 @@ public sealed class ModelLoader
             if (sys is null) continue;
 
             sys.SourceFile = relManifest;
-            RequireNonEmpty(sys.Id, relManifest, "id", diagnostics);
-            RequireNonEmpty(sys.Name, relManifest, "name", diagnostics);
             if (!string.IsNullOrEmpty(sys.Id) && !string.Equals(sys.Id, dirName, StringComparison.Ordinal))
             {
                 diagnostics.Add(new Diagnostic(
@@ -189,9 +178,6 @@ public sealed class ModelLoader
                 {
                     u.SystemId = sysId;
                     u.SourceFile = rel;
-                    RequireNonEmpty(u.Id, rel, "id", diagnostics);
-                    RequireNonEmpty(u.Name, rel, "name", diagnostics);
-                    RequireNonEmpty(u.InitialScreen, rel, "initial_screen", diagnostics);
                 },
                 diagnostics);
 
@@ -203,10 +189,6 @@ public sealed class ModelLoader
                 {
                     s.SystemId = sysId;
                     s.SourceFile = rel;
-                    RequireNonEmpty(s.Id, rel, "id", diagnostics);
-                    RequireNonEmpty(s.Kind, rel, "kind", diagnostics);
-                    RequireNonEmpty(s.Refines, rel, "refines", diagnostics);
-                    RequireNonEmpty(s.Name, rel, "name", diagnostics);
                 },
                 diagnostics);
 
@@ -261,7 +243,11 @@ public sealed class ModelLoader
         var rel = ToRelativePosix(fullRoot, filePath);
         try
         {
-            var text = File.ReadAllText(filePath);
+            var text = _overrides?.GetValueOrDefault(rel) ?? File.ReadAllText(filePath);
+            _fileVersions[rel] = BizSpec.Core.Editing.FileRevision.Hash(text);
+            var schemaDiagnostics = YamlSchemaValidator.Validate(rel, text, errorSeverity);
+            diagnostics.AddRange(schemaDiagnostics);
+            if (schemaDiagnostics.Count > 0) return null;
             var result = _deserializer.Deserialize<T>(text);
             if (result is null)
             {
@@ -282,14 +268,6 @@ public sealed class ModelLoader
         {
             diagnostics.Add(new Diagnostic(errorSeverity, rel, "", $"読み込みエラー: {ex.Message}"));
             return null;
-        }
-    }
-
-    private static void RequireNonEmpty(string? value, string file, string element, List<Diagnostic> diagnostics)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, file, element, "必須項目が空です。"));
         }
     }
 

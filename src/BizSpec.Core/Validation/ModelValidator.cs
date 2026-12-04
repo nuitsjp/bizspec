@@ -14,9 +14,9 @@ public sealed class ModelValidator
 
     private readonly ModelLoader _loader = new();
 
-    public ValidationResult LoadAndValidate(string rootDir)
+    public ValidationResult LoadAndValidate(string rootDir, IReadOnlyDictionary<string, string>? overrides = null)
     {
-        var (model, diagnostics) = _loader.Load(rootDir);
+        var (model, diagnostics) = _loader.Load(rootDir, overrides);
         if (model is null)
         {
             return new ValidationResult(null, diagnostics);
@@ -485,23 +485,8 @@ public sealed class ModelValidator
                 Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", $"シナリオ ID '{sc.Id}' が重複しています。");
                 continue;
             }
-            if (sc.Path.Count == 0)
-            {
-                Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", "シナリオの path が空です。");
-                continue;
-            }
-            var validPath = true;
-            foreach (var tid in sc.Path)
-            {
-                if (!transitions.ContainsKey(tid))
-                {
-                    Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", $"path に未定義の遷移 ID '{tid}' が含まれています。");
-                    validPath = false;
-                }
-            }
-            if (!validPath) continue;
 
-            var sim = BusinessFlowSimulator.Simulate(buc, sc, nodes, transitions);
+            var sim = ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc);
             foreach (var err in sim.Errors)
             {
                 Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", err);
@@ -607,48 +592,9 @@ public sealed class ModelValidator
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"シナリオの outcome '{sc.Outcome}' が詳細化先作業 '{task.Id}' の作業結果に存在しません。");
             }
             ValidateSystemScenarioSteps(suc.SourceFile, sc, diagnostics);
-            if (sc.Path.Count == 0)
-            {
-                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", "シナリオの path が空です。");
-                continue;
-            }
-            var validPath = true;
-            foreach (var tid in sc.Path)
-            {
-                if (!transitions.ContainsKey(tid))
-                {
-                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path に未定義の処理遷移 ID '{tid}' が含まれています。");
-                    validPath = false;
-                }
-            }
-            if (!validPath) continue;
-
-            var firstFrom = transitions[sc.Path[0]].From;
-            if (nodes.TryGetValue(firstFrom, out var firstNode) && firstNode.Kind != "start")
-            {
-                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path が開始節点から始まっていません（先頭節点: '{firstFrom}'）。");
-            }
-            var lastTo = transitions[sc.Path[^1]].To;
-            if (nodes.TryGetValue(lastTo, out var lastNode))
-            {
-                if (lastNode.Kind != "end")
-                {
-                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path が終了節点で終わっていません（終端節点: '{lastTo}'）。");
-                }
-                else if (!string.Equals(lastNode.Outcome, sc.Outcome, StringComparison.Ordinal))
-                {
-                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"終端節点の outcome '{lastNode.Outcome}' とシナリオ宣言 '{sc.Outcome}' が一致しません。");
-                }
-            }
-            for (var i = 0; i < sc.Path.Count - 1; i++)
-            {
-                var cur = transitions[sc.Path[i]];
-                var next = transitions[sc.Path[i + 1]];
-                if (!string.Equals(cur.To, next.From, StringComparison.Ordinal))
-                {
-                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path の遷移 '{cur.Id}' (→{cur.To}) と '{next.Id}' ({next.From}→) が連続していません。");
-                }
-            }
+            var analysis = ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc);
+            foreach (var error in analysis.Errors)
+                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", error);
         }
 
         ValidateExcludedPairs(
@@ -704,46 +650,9 @@ public sealed class ModelValidator
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"シナリオの outcome '{sc.Outcome}' が詳細化先作業 '{task.Id}' の作業結果に存在しません。");
             }
             ValidateSystemScenarioSteps(suc.SourceFile, sc, diagnostics);
-            if (sc.Path.Count == 0)
-            {
-                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", "シナリオの path が空です。");
-                continue;
-            }
-            var validPath = true;
-            foreach (var tid in sc.Path)
-            {
-                if (!scopeSet.Contains(tid))
-                {
-                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path の画面遷移 '{tid}' が scope に含まれていません。");
-                    validPath = false;
-                }
-            }
-            if (!validPath) continue;
-
-            if (!string.IsNullOrWhiteSpace(suc.Entry) && !string.Equals(sc.Path[0], suc.Entry, StringComparison.Ordinal))
-            {
-                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path が始点画面遷移 '{suc.Entry}' から始まっていません。");
-            }
-            string? curScreen = null;
-            for (var i = 0; i < sc.Path.Count; i++)
-            {
-                var cur = transMap[sc.Path[i]];
-                if (cur.From == "*" && cur.To == "*")
-                {
-                    continue;
-                }
-                if (cur.From == "*")
-                {
-                    curScreen = cur.To;
-                    continue;
-                }
-                if (curScreen is not null && !string.Equals(curScreen, cur.From, StringComparison.Ordinal))
-                {
-                    var prev = transMap[sc.Path[i - 1]];
-                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path の画面遷移 '{prev.Id}' (→{curScreen}) と '{cur.Id}' ({cur.From}→) が連続していません。");
-                }
-                curScreen = cur.To;
-            }
+            var analysis = ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc, ui);
+            foreach (var error in analysis.Errors)
+                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", error);
         }
 
         ValidateExcludedPairs(

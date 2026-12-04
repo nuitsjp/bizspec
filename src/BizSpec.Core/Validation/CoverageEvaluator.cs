@@ -122,12 +122,14 @@ public static class CoverageEvaluator
             return $"{NodeName(tr.From)} → {NodeName(tr.To)}";
         }
 
-        var coveredTids = buc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var analyses = buc.Scenarios
+            .Select(sc => (Scenario: sc, Analysis: ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc)))
+            .ToList();
+        var coveredTids = analyses.SelectMany(a => a.Analysis.ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
         var coveredPairMap = new Dictionary<(string First, string Second), List<string>>();
-        foreach (var sc in buc.Scenarios)
+        foreach (var (sc, sim) in analyses)
         {
-            if (sc.Path.Count == 0 || sc.Path.Any(tid => !transitionsById.ContainsKey(tid))) continue;
-            var sim = BusinessFlowSimulator.Simulate(buc, sc, nodesById, transitionsById);
+            if (sim.Errors.Count > 0) continue;
             foreach (var key in sim.CausalPairs)
             {
                 if (!coveredPairMap.TryGetValue(key, out var list))
@@ -196,26 +198,28 @@ public static class CoverageEvaluator
 
     public static UseCaseCoverageReport EvaluateSystemUseCase(BizSpecModel model, SystemDefinition sys, SystemUseCase suc)
     {
+        var uiForAnalysis = sys.UserInterfaces.FirstOrDefault(u => u.Id == suc.Ui);
+        var analyses = suc.Scenarios.Select(sc => (Scenario: sc, Analysis: ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc, uiForAnalysis))).ToList();
         var task = model.Tasks.FirstOrDefault(t => string.Equals(t.Id, suc.Refines, StringComparison.Ordinal));
         var outcomeEntries = new List<OutcomeCoverageEntry>();
         if (task is not null)
         {
             foreach (var oc in task.Outcomes)
             {
-                var matched = suc.Scenarios
-                    .Where(sc => string.Equals(sc.Outcome, oc.Id, StringComparison.Ordinal))
-                    .Select(sc => sc.Name)
+                var matched = analyses
+                    .Where(a => a.Analysis.Errors.Count == 0 && string.Equals(a.Analysis.Outcome, oc.Id, StringComparison.Ordinal))
+                    .Select(a => a.Scenario.Name)
                     .ToList();
                 outcomeEntries.Add(new OutcomeCoverageEntry(oc.Id, oc.Name, matched.Count > 0, matched));
             }
         }
 
         var coveredPairMap = new Dictionary<(string First, string Second), List<string>>();
-        foreach (var sc in suc.Scenarios)
+        foreach (var (sc, analysis) in analyses)
         {
-            for (var i = 0; i < sc.Path.Count - 1; i++)
+            if (analysis.Errors.Count > 0) continue;
+            foreach (var key in analysis.CausalPairs)
             {
-                var key = (sc.Path[i], sc.Path[i + 1]);
                 if (!coveredPairMap.TryGetValue(key, out var list))
                 {
                     list = [];
@@ -232,7 +236,7 @@ public static class CoverageEvaluator
             excludedMap.TryAdd((ex.First, ex.Second), (ex.Reason, i));
         }
 
-        var coveredTids = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var coveredTids = analyses.SelectMany(a => a.Analysis.ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
         var pairs = new List<TransitionPairEntry>();
 
         if (suc.Kind == "service")
@@ -367,7 +371,7 @@ public static class CoverageEvaluator
             foreach (var sc in buc.Scenarios)
             {
                 var seq = new List<string>();
-                foreach (var tid in sc.Path)
+                foreach (var tid in ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc).ExecutedTransitions)
                 {
                     if (!transitionsById.TryGetValue(tid, out var tr)) continue;
                     if (nodesById.TryGetValue(tr.To, out var tn) && tn.Kind == "task" && tn.Task is not null)
@@ -444,7 +448,7 @@ public static class CoverageEvaluator
 
             foreach (var sc in buc.Scenarios)
             {
-                foreach (var tid in sc.Path)
+                foreach (var tid in ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc).ExecutedTransitions)
                 {
                     if (!transitionsById.TryGetValue(tid, out var tr)) continue;
                     if (nodesById.TryGetValue(tr.From, out var fn)
@@ -541,7 +545,7 @@ public static class CoverageEvaluator
 
         foreach (var buc in model.BusinessUseCases)
         {
-            var coveredTids = buc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+            var coveredTids = buc.Scenarios.SelectMany(s => ScenarioFlowAnalyzer.AnalyzeBusiness(buc, s).ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
             foreach (var tr in buc.Transitions)
             {
                 RecordTransition($"buc:{buc.Id}:{tr.Id}", coveredTids.Contains(tr.Id));
@@ -557,7 +561,8 @@ public static class CoverageEvaluator
         {
             foreach (var suc in sys.SystemUseCases)
             {
-                var coveredTids = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+                var ui = sys.UserInterfaces.FirstOrDefault(u => u.Id == suc.Ui);
+                var coveredTids = suc.Scenarios.SelectMany(sc => ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc, ui).ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
                 var report = EvaluateSystemUseCase(model, sys, suc);
                 if (suc.Kind == "service")
                 {

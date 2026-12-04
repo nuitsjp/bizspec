@@ -1,5 +1,6 @@
 using System.Text;
 using BizSpec.Core.Models;
+using BizSpec.Core.Validation;
 
 namespace BizSpec.Core.Generation;
 
@@ -269,7 +270,7 @@ public sealed class ActivitySvgRenderer
         sb.Append($"<defs><marker id=\"{markerId}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmo\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker></defs>");
 
         // Edges
-        var coveredTids = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var coveredTids = suc.Scenarios.SelectMany(s => ScenarioFlowAnalyzer.AnalyzeSystem(suc, s).ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
         var labels = new List<string>();
 
         string BuildEdgeClass(string tid, bool isLoop)

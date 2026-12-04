@@ -184,7 +184,7 @@ public sealed class YamlPatcherTests : IDisposable
         var patcher = new ClassDiagramLayoutPatcher();
         var res = patcher.ApplyUpdate(root, new ClassDiagramLayoutUpdateRequest(
             "all",
-            new Dictionary<string, NodeLayoutUpdate> { ["a"] = new(150, 120) }));
+            new Dictionary<string, NodeLayoutUpdate> { ["a"] = new(150, 120) }, ExpectedVersion: FileRevision.Read(Path.Combine(layoutDir, "class-diagram.yaml"))));
 
         Assert.True(res.Success, res.ErrorMessage);
         var written = File.ReadAllText(Path.Combine(layoutDir, "class-diagram.yaml"));

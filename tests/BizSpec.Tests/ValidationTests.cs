@@ -319,7 +319,7 @@ public sealed class ValidationTests : IDisposable
 
         var result = new ModelValidator().LoadAndValidate(dir);
         Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-a/use-cases/uc-a.yaml" && e.Message.Contains("actor と system が両方空"));
+        Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-a/use-cases/uc-a.yaml" && e.Element == "/scenarios/0/steps/0");
     }
 
     [Fact]
@@ -355,7 +355,6 @@ public sealed class ValidationTests : IDisposable
             transitions:
               - { id: tr-common, from: "*", event: 共通操作, to: "*" }
               - { id: tr-move, from: s1, event: 移動, to: s2 }
-              - { id: tr-bad, from: s1, event: 不正, to: "*" }
             """);
         File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "use-cases", "uc-a.yaml"), """
             id: uc-a
@@ -379,10 +378,15 @@ public sealed class ValidationTests : IDisposable
                 expected: "完了"
             """);
 
-        var result = new ModelValidator().LoadAndValidate(dir);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-a/ui/ui-a.yaml" && e.Message.Contains("遷移先画面 '*'"));
-        Assert.DoesNotContain(result.Errors, e => e.Message.Contains("連続していません"));
+        var valid = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(valid.IsValid, string.Join(Environment.NewLine, valid.Errors));
+
+        // from != "*" なのに to: "*" を指定した遷移はスキーマで拒否されること
+        var uiPath = Path.Combine(dir, "systems", "sys-a", "ui", "ui-a.yaml");
+        File.AppendAllText(uiPath, "\n  - { id: tr-bad, from: s1, event: 不正, to: \"*\" }\n");
+        var invalid = new ModelValidator().LoadAndValidate(dir);
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Errors, e => e.FilePath == "systems/sys-a/ui/ui-a.yaml" && e.Element == "/transitions/2/from");
     }
 
     [Fact]
@@ -448,15 +452,18 @@ public sealed class ValidationTests : IDisposable
               - { id: tr1, from: s, to: t1 }
               - { id: tr2, from: t1, outcome: ok, to: e }
             excluded_pairs:
-              - { first: tr1, second: tr2, reason: "" }
+              - { first: tr1, second: tr2, reason: "対象外の理由" }
               - { first: tr2, second: tr1, reason: "非連続" }
             scenarios: []
             """);
 
         var result = new ModelValidator().LoadAndValidate(dir);
         Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.Message.Contains("reason（除外理由）が必要"));
         Assert.Contains(result.Errors, e => e.Message.Contains("連続する遷移ではありません"));
+        var file = Path.Combine(dir, "business", "use-cases", "b1.yaml");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("対象外の理由", ""));
+        var invalidShape = new ModelValidator().LoadAndValidate(dir);
+        Assert.Contains(invalidShape.Errors, e => e.Element == "/excluded_pairs/0/reason");
     }
 
     [Fact]
