@@ -1,41 +1,67 @@
 id: bizspec-cli-viewer
-name: bizspec ライブUI・CLI
-description: 分割 YAML の編集をリアルタイムに BPMN/UML 図へ反映し、軽微な文言を UI から YAML へ書き戻せる開発者向け UI。配布時は単一の自己完結 HTML を書き出す。
-initial_screen: workspace
+name: bizspec ライブUI
+description: 分割 YAML の編集をリアルタイムに BPMN/UML 図へ反映する開発者向けライブ仕様ビューアー。全画面共通のサイドメニューから任意の画面へ直接移動でき、文言編集モード（ON/OFF）や配布用単一 HTML の書き出しも行える。ビジネスオブジェクト画面ではクラス図のレイアウト編集モード（ON/OFF）を備える。
+initial_screen: business-top
 
 screens:
-  - id: workspace
-    name: 作業ディレクトリー
-    description: 対象プロジェクトのモデルリポジトリーの起点状態。bizspec serve の起動や bizspec export による単一 HTML 出力を行う。
-  - id: model-edit
-    name: YAML編集（エディター）
-    description: 分割された YAML ファイル（ビジネス・システム・シナリオ・レイアウト定義）をエディターや AI で編集・保存する状態。保存すると即座にライブ UI へ反映される。
-  - id: error-overlay
-    name: 構造エラー表示（ライブUI）
-    description: YAML 保存時に検出された構文違反・ファイル名不一致・参照切れ・構造規則違反を、直前の図を保ったままライブ UI 上に一覧表示する状態。
-  - id: business-view
-    name: ビジネス仕様・BPMN（ライブUI）
-    description: ユースケース図、クラス図（ドラッグ配置保存付き）、BPMN 図（拡大縮小・全画面・シナリオ経路と未網羅遷移ハイライト）、作業一覧を表示する状態。文言レベルの軽微な修正は UI 上から直接 YAML へ書き戻せる。
-  - id: system-view
-    name: システム仕様・UML（ライブUI）
-    description: UI ステートマシン図、ユーザーUC 範囲強調図、サービスUC アクティビティ図、シナリオ経路ハイライトを表示する状態。文言レベルの軽微な修正は UI 上から直接 YAML へ書き戻せる。
-  - id: exported-html
-    name: 配布用HTML確認（ブラウザー）
-    description: bizspec export またはライブ UI の書き出し操作で出力された単一自己完結 HTML をブラウザーで開き、編集 UI 非表示・図・シナリオ経路の表示を確かめる状態。
+  - id: business-top
+    name: 1. ビジネス
+    description: ライブ UI の初期画面。ビジネスユースケース図、ビジネスユースケース一覧、アクター一覧、作業一覧を表示する。
+  - id: business-objects
+    name: ビジネスオブジェクト
+    description: ビジネスオブジェクトの UML クラス図（全体・グループ別タブ、レイアウト編集機能付き）とオブジェクト一覧を表示する画面。
+  - id: business-uc
+    name: ビジネスユースケース
+    description: ビジネスユースケースの概要・前提・BPMN 図（確認済み経路・作業詳細リンク付き）・シナリオ一覧・作業一覧を表示する画面。
+  - id: business-scenario
+    name: ビジネスシナリオ
+    description: 選択したビジネスシナリオの目的・事前条件・通過経路を強調した BPMN 図・手順と期待結果を表示する画面。
+  - id: systems-top
+    name: 2. システム
+    description: 対象システムの一覧（概要・担う作業・構成）を表示する画面。
+  - id: system-detail
+    name: 個別システム
+    description: 選択したシステムのシステムユースケース図・システムユースケース一覧・ユーザーインターフェース一覧を表示する画面。
+  - id: ui-transitions
+    name: 画面遷移
+    description: 対象システムの画面遷移ステートマシン図、内部遷移・ダイレクト遷移一覧、および画面一覧を表示する画面。
+  - id: system-uc
+    name: システムユースケース
+    description: 詳細化元の作業情報・範囲付きステートマシン図（またはアクティビティ図）・シナリオ一覧を表示する画面。
+  - id: system-scenario
+    name: システムシナリオ
+    description: 選択したシステムシナリオの目的・事前条件・通過経路を強調した UML 図・2 列の手順（アクター・システム）と期待結果を表示する画面。
 
 transitions:
-  - { id: tr-start,       from: workspace,     event: ライブプレビュー起動・編集開始, to: model-edit }
-  - { id: tr-cancel,      from: model-edit,    event: 作成を中止,                     to: workspace }
-  - { id: tr-err,         from: model-edit,    event: YAML保存（構造エラー検出）,     to: error-overlay }
-  - { id: tr-fix,         from: error-overlay, event: エラー箇所を確認してYAML修正,   to: model-edit }
-  - { id: tr-sync-biz,    from: model-edit,    event: YAML保存（ビジネスへ即時反映）, to: business-view }
-  - { id: tr-revise-biz,  from: business-view, event: BPMN・網羅状況を見てYAML修正,   to: model-edit }
-  - { id: tr-inline-biz,  from: business-view, event: UI上で文言を直接編集・書戻し,   to: business-view }
-  - { id: tr-done-biz,    from: business-view, event: ビジネス設計を完了,             to: workspace }
-  - { id: tr-open-sys,    from: business-view, event: 作業・一覧からシステム図を開く, to: system-view }
-  - { id: tr-revise-sys,  from: system-view,   event: UML・網羅状況を見てYAML修正,    to: model-edit }
-  - { id: tr-inline-sys,  from: system-view,   event: UI上で文言を直接編集・書戻し,   to: system-view }
-  - { id: tr-done-sys,    from: system-view,   event: システム詳細化を終了,           to: workspace }
-  - { id: tr-export,      from: workspace,     event: 単一HTMLを書き出す,             to: exported-html }
-  - { id: tr-verify-dist, from: exported-html, event: 配布用HTMLの表示・経路を確認,   to: exported-html }
-  - { id: tr-share-done,  from: exported-html, event: 配布用HTMLを関係者へ共有,       to: workspace }
+  # 複合状態の内部遷移（現在画面を維持）
+  - { id: tr-yaml-reload,       from: "*",              event: "YAMLを保存 [検証合格]",            effect: 最新図をライブ反映,             to: "*" }
+  - { id: tr-yaml-error,        from: "*",              event: "YAMLを保存 [検証エラー]",          effect: 構造エラー一覧を表示,           to: "*" }
+  - { id: tr-yaml-fix,          from: "*",              event: "YAMLを修正保存 [エラー解消]",      effect: エラーを閉じて再描画,           to: "*" }
+  - { id: tr-text-edit-on,      from: "*",              event: 文言編集モードをON,                 effect: 編集可能箇所を表示,             to: "*" }
+  - { id: tr-text-save,         from: "*",              event: 文言を修正して保存,                 effect: YAMLへ書き戻し再描画,           to: "*" }
+  - { id: tr-text-edit-off,     from: "*",              event: 文言編集モードをOFF,                effect: 通常閲覧へ戻す,                 to: "*" }
+  - { id: tr-export-html,       from: "*",              event: 単一HTMLを書き出す,                 effect: 配布用HTMLを出力,               to: "*" }
+
+  # 複合状態の内壁からのローカル遷移（サイドメニューから任意画面へ直接遷移）
+  - { id: tr-nav-biz-top,       from: "*",              event: メニュー「1. ビジネス」を選択,      effect: ビジネス画面を表示,             to: business-top }
+  - { id: tr-nav-objects,       from: "*",              event: メニュー「ビジネスオブジェクト」を選択, effect: オブジェクト画面を表示,      to: business-objects }
+  - { id: tr-nav-buc,           from: "*",              event: メニューからビジネスUCを選択,       effect: ビジネスUC画面を表示,           to: business-uc }
+  - { id: tr-nav-bsc,           from: "*",              event: メニューからビジネスシナリオを選択, effect: ビジネスシナリオを表示,         to: business-scenario }
+  - { id: tr-nav-systems,       from: "*",              event: メニュー「2. システム」を選択,      effect: システム一覧を表示,             to: systems-top }
+  - { id: tr-nav-sys-detail,    from: "*",              event: メニューからシステムを選択,         effect: 個別システムを表示,             to: system-detail }
+  - { id: tr-nav-ui,            from: "*",              event: メニュー「画面遷移」を選択,         effect: 画面遷移を表示,                 to: ui-transitions }
+  - { id: tr-nav-suc,           from: "*",              event: メニューからシステムUCを選択,       effect: システムUC画面を表示,           to: system-uc }
+  - { id: tr-nav-ssc,           from: "*",              event: メニューからシステムシナリオを選択, effect: システムシナリオを表示,         to: system-scenario }
+
+  # 画面内コンテンツからの文脈遷移・画面固有操作
+  - { id: tr-layout-edit,       from: business-objects, event: 配置をドラッグ調整し保存,           effect: レイアウト定義を保存し再描画,   to: business-objects }
+  - { id: tr-open-buc,          from: business-top,     event: 楕円・一覧からBUCを選択,            effect: ビジネスUC画面を表示,           to: business-uc }
+  - { id: tr-open-bsc,          from: business-uc,      event: 一覧からシナリオを選択,             effect: ビジネスシナリオを表示,         to: business-scenario }
+  - { id: tr-back-buc,          from: business-scenario,event: 戻るリンクを押す,                   effect: ビジネスUC画面を表示,           to: business-uc }
+  - { id: tr-open-sys-detail,   from: systems-top,      event: 一覧からシステムを選択,             effect: 個別システムを表示,             to: system-detail }
+  - { id: tr-open-ui,           from: system-detail,    event: 一覧からUIを選択,                   effect: 画面遷移を表示,                 to: ui-transitions }
+  - { id: tr-back-sys-detail,   from: ui-transitions,   event: パンくずからシステムを選択,         effect: 個別システムを表示,             to: system-detail }
+  - { id: tr-open-suc,          from: system-detail,    event: 楕円・一覧からシステムUCを選択,     effect: システムUC画面を表示,           to: system-uc }
+  - { id: tr-open-ssc,          from: system-uc,        event: 一覧からシナリオを選択,             effect: システムシナリオを表示,         to: system-scenario }
+  - { id: tr-back-suc,          from: system-scenario,  event: 戻るリンクを押す,                   effect: システムUC画面を表示,           to: system-uc }
+  - { id: tr-back-buc-from-suc, from: system-uc,        event: 使用元ビジネスUCリンクを押す,       effect: ビジネスUC画面を表示,           to: business-uc }

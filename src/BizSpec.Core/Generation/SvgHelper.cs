@@ -157,6 +157,28 @@ internal static class SvgHelper
         return $"<g class=\"pill\"><rect x=\"{F(rx)}\" y=\"{F(ry)}\" width=\"{F(w)}\" height=\"{F(h)}\" rx=\"4\"/><text class=\"{cssClass}\" x=\"{F(x)}\" y=\"{F(y + 4)}\" text-anchor=\"middle\">{Esc(text)}</text></g>";
     }
 
+    public static string LabelPillLines(double x, double y, IReadOnlyList<string> lines, string cssClass = "ft", string? secondaryCssClass = null)
+    {
+        if (lines.Count == 0 || lines.All(string.IsNullOrWhiteSpace)) return "";
+        if (lines.Count == 1) return LabelPill(x, y, lines[0], cssClass);
+        const double lineH = 14.5;
+        var maxW = lines.Max(l => EstimateTextWidth(l, 11.0));
+        var w = maxW + 12;
+        var h = lines.Count * lineH + 6;
+        var rx = x - w / 2.0;
+        var ry = y - h / 2.0;
+        var sb = new StringBuilder();
+        sb.Append($"<g class=\"pill\"><rect x=\"{F(rx)}\" y=\"{F(ry)}\" width=\"{F(w)}\" height=\"{F(h)}\" rx=\"4\"/>");
+        var firstY = ry + 13.5;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var cls = i == 0 || string.IsNullOrEmpty(secondaryCssClass) ? cssClass : secondaryCssClass;
+            sb.Append($"<text class=\"{cls}\" x=\"{F(x)}\" y=\"{F(firstY + i * lineH)}\" text-anchor=\"middle\">{Esc(lines[i])}</text>");
+        }
+        sb.Append("</g>");
+        return sb.ToString();
+    }
+
     public static string PolylinePath(
         IReadOnlyList<(double X, double Y)> pts,
         string cssClass,

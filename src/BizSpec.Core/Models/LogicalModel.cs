@@ -258,7 +258,11 @@ public sealed class ScreenTransition
     public string Id { get; set; } = "";
     public string From { get; set; } = "";
     public string Event { get; set; } = "";
+    public string? Effect { get; set; }
     public string To { get; set; } = "";
+
+    public string FormatLabel() =>
+        string.IsNullOrWhiteSpace(Effect) ? Event : $"{Event} / {Effect}";
 }
 
 public sealed class SystemUseCase
@@ -317,6 +321,12 @@ public sealed class SystemScenario
     public List<string> Preconditions { get; set; } = [];
     public string Outcome { get; set; } = "";
     public List<string> Path { get; set; } = [];
-    public List<string> Steps { get; set; } = [];
+    public List<SystemScenarioStep> Steps { get; set; } = [];
     public string Expected { get; set; } = "";
+}
+
+public sealed class SystemScenarioStep
+{
+    public string? Actor { get; set; }
+    public string? System { get; set; }
 }

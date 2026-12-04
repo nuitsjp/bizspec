@@ -5,17 +5,29 @@ namespace BizSpec.Core.Generation;
 
 public sealed class StateMachineSvgRenderer
 {
+    private enum WallSide { Left, Right }
+
     private sealed class ScreenBox
     {
         public required Screen Screen { get; init; }
         public required List<string> Lines { get; init; }
+        public required List<ScreenTransition> InternalTransitions { get; init; }
         public int Col { get; set; }
-        public int Row { get; set; }
+        public int Slot { get; set; }
         public double Cx { get; set; }
         public double Cy { get; set; }
         public double W { get; set; }
         public double H { get; set; }
+        public double HeaderH { get; set; }
     }
+
+    private static List<string> TransitionLines(ScreenTransition tr) =>
+        string.IsNullOrWhiteSpace(tr.Effect)
+            ? [tr.Event]
+            : [tr.Event, $"/ {tr.Effect}"];
+
+    private static double TransitionLabelWidth(ScreenTransition tr, double fontSize = 11.0) =>
+        TransitionLines(tr).Max(l => SvgHelper.EstimateTextWidth(l, fontSize));
 
     public string Render(
         UserInterface ui,
@@ -26,139 +38,234 @@ public sealed class StateMachineSvgRenderer
         string? markerSuffix = null)
     {
         var isScoped = scopeTransitions is not null;
+
+        // 1. Classify transitions by UML 2.5 semantics:
+        //    - Composite internal transitions (from="*", to="*"): stay in current screen
+        //    - Local transitions (from="*", to=screen): direct jump from composite inner border
+        //    - Screen internal transitions (from=X, to=X): stay in screen X (no screen change)
+        //    - Inter-screen transitions (from=X, to=Y, X!=Y): move between screens
+        var commonInternal = ui.Transitions
+            .Where(t => t.From == "*" && t.To == "*")
+            .ToList();
+        var localTransitions = ui.Transitions
+            .Where(t => t.From == "*" && t.To != "*")
+            .ToList();
+        var screenInternalsByScreen = ui.Transitions
+            .Where(t => t.From != "*" && t.To != "*" && string.Equals(t.From, t.To, StringComparison.Ordinal))
+            .GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var interScreenTransitions = ui.Transitions
+            .Where(t => t.From != "*" && t.To != "*" && !string.Equals(t.From, t.To, StringComparison.Ordinal))
+            .ToList();
+
+        // 2. Build screen boxes (including internal transition compartment height/width for screens with self transitions)
         var boxes = new Dictionary<string, ScreenBox>(StringComparer.Ordinal);
         foreach (var sc in ui.Screens)
         {
             var lines = SvgHelper.WrapText(sc.Name, 12);
-            var maxW = lines.Max(l => SvgHelper.EstimateTextWidth(l, 12.5));
+            var titleW = lines.Max(l => SvgHelper.EstimateTextWidth(l, 12.5));
+            var internals = screenInternalsByScreen.TryGetValue(sc.Id, out var list) ? list : [];
+
+            double w;
+            double h;
+            double headerH;
+            if (internals.Count == 0)
+            {
+                w = Math.Clamp(titleW + 28, 152, 210);
+                h = lines.Count > 1 ? 60 : 48;
+                headerH = h;
+            }
+            else
+            {
+                var maxInternalW = internals.Max(tr =>
+                    TransitionLabelWidth(tr, 10.5) + (isScoped && tr.Id == entryTransitionId ? 44 : 0));
+                w = Math.Clamp(Math.Max(titleW + 28, maxInternalW + 26), 176, 260);
+                headerH = lines.Count > 1 ? 42 : 30;
+                double bodyH = 10;
+                foreach (var tr in internals)
+                {
+                    bodyH += string.IsNullOrWhiteSpace(tr.Effect) ? 20 : 33;
+                }
+                h = headerH + bodyH;
+            }
+
             boxes[sc.Id] = new ScreenBox
             {
                 Screen = sc,
                 Lines = lines,
-                W = Math.Clamp(maxW + 28, 148, 210),
-                H = lines.Count > 1 ? 60 : 48,
+                InternalTransitions = internals,
+                W = w,
+                H = h,
+                HeaderH = headerH,
             };
         }
 
-        // BFS from initial_screen to arrange screens left-to-right
-        var adj = ui.Transitions.GroupBy(t => t.From, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        var q = new Queue<string>();
-        if (boxes.ContainsKey(ui.InitialScreen))
-        {
-            boxes[ui.InitialScreen].Col = 0;
-            visited.Add(ui.InitialScreen);
-            q.Enqueue(ui.InitialScreen);
-        }
-        while (q.Count > 0)
-        {
-            var u = q.Dequeue();
-            if (!adj.TryGetValue(u, out var outs)) continue;
-            foreach (var tr in outs)
-            {
-                if (visited.Add(tr.To))
-                {
-                    boxes[tr.To].Col = boxes[u].Col + 1;
-                    q.Enqueue(tr.To);
-                }
-            }
-        }
-        foreach (var sc in ui.Screens.Where(s => !visited.Contains(s.Id))) boxes[sc.Id].Col = 0;
+        // 3. Assign screens to 2 columns (Left = Col 0, Right = Col 1)
+        AssignTwoColumns(ui, boxes, interScreenTransitions);
 
-        var byCol = ui.Screens.GroupBy(s => boxes[s.Id].Col).OrderBy(g => g.Key).ToList();
-        var maxCol = byCol.Count > 0 ? byCol[^1].Key : 0;
-        var colWidths = new double[maxCol + 1];
-        foreach (var grp in byCol)
-        {
-            var list = grp.ToList();
-            for (var r = 0; r < list.Count; r++) boxes[list[r].Id].Row = r;
-            colWidths[grp.Key] = list.Max(s => boxes[s.Id].W);
-        }
+        var leftScreens = ui.Screens.Where(s => boxes[s.Id].Col == 0).OrderBy(s => boxes[s.Id].Slot).ToList();
+        var rightScreens = ui.Screens.Where(s => boxes[s.Id].Col == 1).OrderBy(s => boxes[s.Id].Slot).ToList();
+        var hasRightCol = rightScreens.Count > 0;
+        var maxSlot = ui.Screens.Count > 0 ? ui.Screens.Max(s => boxes[s.Id].Slot) : 0;
 
-        // Classify transitions: self-loops, adjacent-column, and long-span
-        var selfLoops = new List<ScreenTransition>();
-        var longTop = new List<ScreenTransition>();
-        var longBottom = new List<ScreenTransition>();
-        var adjacent = new List<ScreenTransition>();
-        foreach (var tr in ui.Transitions)
+        var leftColW = leftScreens.Count > 0 ? leftScreens.Max(s => boxes[s.Id].W) : 160;
+        var rightColW = rightScreens.Count > 0 ? rightScreens.Max(s => boxes[s.Id].W) : 0;
+
+        // 4. Classify inter-screen transitions
+        var crossCol = new List<ScreenTransition>();
+        var sameColAdj = new List<ScreenTransition>();
+        var sameColLong = new List<ScreenTransition>();
+        foreach (var tr in interScreenTransitions)
         {
-            if (string.Equals(tr.From, tr.To, StringComparison.Ordinal))
+            var f = boxes[tr.From];
+            var t = boxes[tr.To];
+            if (f.Col != t.Col)
             {
-                selfLoops.Add(tr);
-                continue;
+                crossCol.Add(tr);
             }
-            var dc = boxes[tr.To].Col - boxes[tr.From].Col;
-            if (Math.Abs(dc) == 1)
+            else if (Math.Abs(f.Slot - t.Slot) == 1)
             {
-                adjacent.Add(tr);
-            }
-            else if (boxes[tr.From].Row == 0 && boxes[tr.To].Row == 0 && dc > 1)
-            {
-                longTop.Add(tr);
+                sameColAdj.Add(tr);
             }
             else
             {
-                longBottom.Add(tr);
+                sameColLong.Add(tr);
             }
         }
 
-        // Dynamic column gaps based on adjacent transition label widths
-        const double minColGap = 136;
-        var colGaps = new double[maxCol + 1];
-        for (var c = 0; c < maxCol; c++)
+        // 5. Assign local transitions strictly to Left or Right inner border based on target screen's column
+        var localWallMap = new Dictionary<string, WallSide>(StringComparer.Ordinal);
+        foreach (var tr in localTransitions)
         {
-            double gap = minColGap;
-            foreach (var tr in adjacent)
+            if (!boxes.TryGetValue(tr.To, out var b)) continue;
+            localWallMap[tr.Id] = b.Col == 0 ? WallSide.Left : WallSide.Right;
+        }
+        var leftLocals = localTransitions.Where(t => localWallMap.TryGetValue(t.Id, out var w) && w == WallSide.Left).ToList();
+        var rightLocals = localTransitions.Where(t => localWallMap.TryGetValue(t.Id, out var w) && w == WallSide.Right).ToList();
+
+        // 6. Compute horizontal geometry
+        var hasComposite = commonInternal.Count > 0 || localTransitions.Count > 0;
+        const double compMarginX = 18;
+        var leftLocalPad = leftLocals.Count > 0
+            ? Math.Max(192, leftLocals.Max(t => TransitionLabelWidth(t, 11.0)) + 48)
+            : (hasComposite ? 32.0 : 0.0);
+        var rightLocalPad = rightLocals.Count > 0
+            ? Math.Max(192, rightLocals.Max(t => TransitionLabelWidth(t, 11.0)) + 48)
+            : (hasComposite ? 32.0 : 0.0);
+
+        double centerGap = 0;
+        if (hasRightCol)
+        {
+            centerGap = 210;
+            foreach (var tr in crossCol)
             {
-                var minC = Math.Min(boxes[tr.From].Col, boxes[tr.To].Col);
-                if (minC == c)
-                {
-                    var needed = SvgHelper.EstimateTextWidth(tr.Event, 11.5) + 46;
-                    if (tr.Id == entryTransitionId) needed += 36;
-                    if (needed > gap) gap = needed;
-                }
+                var needed = TransitionLabelWidth(tr, 11.0) + 76;
+                if (tr.Id == entryTransitionId) needed += 36;
+                if (needed > centerGap) centerGap = needed;
             }
-            colGaps[c] = gap;
+            foreach (var tr in sameColLong)
+            {
+                var needed = TransitionLabelWidth(tr, 11.0) + 86;
+                if (needed > centerGap) centerGap = needed;
+            }
         }
 
+        var compX = compMarginX;
+        var leftColX = hasComposite ? compX + leftLocalPad : (isScoped ? 46.0 : 100.0);
+        var rightColX = hasRightCol ? leftColX + leftColW + centerGap : leftColX;
+        var minContentRight = hasRightCol ? rightColX + rightColW : leftColX + leftColW;
+
+        var minTotalW = minContentRight + (hasComposite ? rightLocalPad + compMarginX : 54);
+        var internalCols = commonInternal.Count >= 5 ? 2 : 1;
+        if (commonInternal.Count > 0)
+        {
+            var maxInternalW = commonInternal.Max(t =>
+                SvgHelper.EstimateTextWidth(t.FormatLabel(), 11.5) + (isScoped && t.Id == entryTransitionId ? 54 : 18));
+            var neededInternalW = compMarginX * 2 + 40 + internalCols * (maxInternalW + 24);
+            if (neededInternalW > minTotalW) minTotalW = neededInternalW;
+        }
+
+        var totalW = Math.Max(minTotalW, 920);
+        var compW = totalW - compMarginX * 2;
+        // If totalW grew due to internal transition text width, center the two columns neatly within the composite box
+        var actualContentSpan = minContentRight - leftColX;
+        var innerSpan = compW - leftLocalPad - rightLocalPad;
+        if (hasComposite && innerSpan > actualContentSpan + 2)
+        {
+            var extra = innerSpan - actualContentSpan;
+            if (hasRightCol)
+            {
+                centerGap += extra;
+                rightColX = leftColX + leftColW + centerGap;
+            }
+            else
+            {
+                leftColX += extra / 2.0;
+            }
+        }
+
+        // 7. Compute vertical geometry
         const double frameTop = 34;
-        const double trackSpacing = 32;
-        var hasTopSelfLoop = selfLoops.Any(tr => boxes[tr.From].Row == 0);
-        var topTrackSpace = Math.Max(longTop.Count > 0 ? longTop.Count * trackSpacing + 22 : 18, hasTopSelfLoop ? 56 : 18);
-        var bottomTrackSpace = longBottom.Count > 0 ? longBottom.Count * trackSpacing + 26 : 18;
+        const double compHeaderH = 28;
+        const double internalRowH = 24;
+        const double internalPadY = 10;
+        var compY = frameTop + 10;
+        var internalRows = commonInternal.Count > 0
+            ? (int)Math.Ceiling(commonInternal.Count / (double)internalCols)
+            : 0;
+        var internalCompH = commonInternal.Count > 0
+            ? internalPadY * 2 + internalRows * internalRowH
+            : 0;
+        var compSubTop = hasComposite ? compY + compHeaderH + internalCompH : frameTop;
 
-        const double startX = 44;
-        const double rowStep = 156;
-        var maxRows = byCol.Count > 0 ? byCol.Max(g => g.Count()) : 1;
-
-        double curX = isScoped ? 46 : startX + 66;
-        foreach (var grp in byCol)
+        var topPad = !isScoped ? 68.0 : 30.0;
+        const double minSlotGap = 96; // comfortable vertical room for 2-line vertical labels between stacked boxes
+        var slotHeights = new double[maxSlot + 1];
+        for (var s = 0; s <= maxSlot; s++)
         {
-            var list = grp.ToList();
-            var c = grp.Key;
-            var colW = colWidths[c];
-            var startY = frameTop + topTrackSpace + 34 + ((maxRows - list.Count) * rowStep) / 2.0;
-            for (var r = 0; r < list.Count; r++)
-            {
-                var b = boxes[list[r].Id];
-                b.Cx = curX + colW / 2.0;
-                b.Cy = startY + r * rowStep;
-            }
-            curX += colW + (c < maxCol ? colGaps[c] : 0);
+            var inSlot = ui.Screens.Where(sc => boxes[sc.Id].Slot == s).ToList();
+            slotHeights[s] = inSlot.Count > 0 ? inSlot.Max(sc => boxes[sc.Id].H) : 48;
         }
 
-        var contentBottom = frameTop + topTrackSpace + 34 + (maxRows - 1) * rowStep + 52;
-        var totalW = Math.Max(curX + 54, 480);
-        var totalH = contentBottom + bottomTrackSpace + (isScoped ? 74 : 20);
+        var slotCy = new double[maxSlot + 1];
+        var curY = compSubTop + topPad;
+        for (var s = 0; s <= maxSlot; s++)
+        {
+            slotCy[s] = curY + slotHeights[s] / 2.0;
+            curY += slotHeights[s] + (s < maxSlot ? minSlotGap : 0);
+        }
 
+        foreach (var sc in ui.Screens)
+        {
+            var b = boxes[sc.Id];
+            b.Cx = b.Col == 0 ? leftColX + leftColW / 2.0 : rightColX + rightColW / 2.0;
+            b.Cy = slotCy[b.Slot];
+        }
+
+        var maxBoxBottom = boxes.Values.Count > 0 ? boxes.Values.Max(b => b.Cy + b.H / 2.0) : curY;
+        var compBottom = maxBoxBottom + 32;
+        var legendH = isScoped ? (highlightTransitions is not null ? 72 : 54) : 0;
+        var totalH = compBottom + (isScoped ? legendH + 22 : (hasComposite ? 22 : 20));
+
+        // 8. Scoped screens (include targets of local transitions and screens owning internal transitions in scope)
         var scopedScreens = new HashSet<string>(StringComparer.Ordinal);
         if (isScoped)
         {
-            foreach (var tr in ui.Transitions.Where(t => scopeTransitions!.Contains(t.Id)))
+            foreach (var tr in interScreenTransitions.Where(t => scopeTransitions!.Contains(t.Id)))
             {
                 scopedScreens.Add(tr.From);
                 scopedScreens.Add(tr.To);
+            }
+            foreach (var tr in localTransitions.Where(t => scopeTransitions!.Contains(t.Id)))
+            {
+                scopedScreens.Add(tr.To);
+            }
+            foreach (var kv in screenInternalsByScreen)
+            {
+                if (kv.Value.Any(t => scopeTransitions!.Contains(t.Id)))
+                {
+                    scopedScreens.Add(kv.Key);
+                }
             }
         }
 
@@ -167,33 +274,112 @@ public sealed class StateMachineSvgRenderer
         var mIn = $"min-{idSuffix}";
         var mOut = $"mout-{idSuffix}";
         var mUi = $"mui-{idSuffix}";
+        var mHi = $"mhi-{idSuffix}";
         sb.Append($"<svg class=\"diagram-svg\" viewBox=\"0 0 {SvgHelper.F(totalW)} {SvgHelper.F(totalH)}\" role=\"img\" aria-label=\"{SvgHelper.Esc(ui.Name + " のステートマシン図")}\">");
         sb.Append("<defs>");
         sb.Append($"<marker id=\"{mIn}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmi\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker>");
         sb.Append($"<marker id=\"{mOut}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmm\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker>");
         sb.Append($"<marker id=\"{mUi}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmo\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker>");
+        sb.Append($"<marker id=\"{mHi}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmhi\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker>");
         sb.Append("</defs>");
 
-        // Frame
+        // Outer UML Frame
         var frameTitle = $"stm {ui.Name}";
         var tabW = Math.Max(SvgHelper.EstimateTextWidth(frameTitle, 12) + 28, 160);
         sb.Append($"<rect class=\"ffr\" x=\"1\" y=\"1\" width=\"{SvgHelper.F(totalW - 2)}\" height=\"{SvgHelper.F(totalH - 2)}\"/>");
         sb.Append($"<polygon class=\"fft\" points=\"1,1 {SvgHelper.F(tabW)},1 {SvgHelper.F(tabW)},18 {SvgHelper.F(tabW - 12)},29 1,29\"/>");
         sb.Append($"<text class=\"ffn\" x=\"10\" y=\"19\">{SvgHelper.Esc(frameTitle)}</text>");
 
-        // Initial pseudostate (for UI overview diagram)
+        // Composite State wrapper + UML 2.5 Internal Transition compartment
+        if (hasComposite)
+        {
+            var compH = compBottom - compY;
+            sb.Append($"<rect class=\"stm-comp\" x=\"{SvgHelper.F(compX)}\" y=\"{SvgHelper.F(compY)}\" width=\"{SvgHelper.F(compW)}\" height=\"{SvgHelper.F(compH)}\" rx=\"12\"/>");
+            sb.Append($"<path class=\"stm-comp-hdr\" d=\"M{SvgHelper.F(compX + 12)},{SvgHelper.F(compY)} H{SvgHelper.F(compX + compW - 12)} Q{SvgHelper.F(compX + compW)},{SvgHelper.F(compY)} {SvgHelper.F(compX + compW)},{SvgHelper.F(compY + 12)} V{SvgHelper.F(compY + compHeaderH)} H{SvgHelper.F(compX)} V{SvgHelper.F(compY + 12)} Q{SvgHelper.F(compX)},{SvgHelper.F(compY)} {SvgHelper.F(compX + 12)},{SvgHelper.F(compY)} Z\"/>");
+            sb.Append($"<text class=\"stm-comp-title\" x=\"{SvgHelper.F(compX + 14)}\" y=\"{SvgHelper.F(compY + 18.5)}\">{SvgHelper.Esc(ui.Name)}</text>");
+            sb.Append($"<line class=\"stm-comp-div\" x1=\"{SvgHelper.F(compX)}\" y1=\"{SvgHelper.F(compY + compHeaderH)}\" x2=\"{SvgHelper.F(compX + compW)}\" y2=\"{SvgHelper.F(compY + compHeaderH)}\"/>");
+
+            if (commonInternal.Count > 0)
+            {
+                sb.Append($"<line class=\"stm-comp-div\" x1=\"{SvgHelper.F(compX)}\" y1=\"{SvgHelper.F(compSubTop)}\" x2=\"{SvgHelper.F(compX + compW)}\" y2=\"{SvgHelper.F(compSubTop)}\"/>");
+
+                var cellW = (compW - 36) / internalCols;
+                for (var i = 0; i < commonInternal.Count; i++)
+                {
+                    var tr = commonInternal[i];
+                    var colIdx = i / internalRows;
+                    var rowIdx = i % internalRows;
+                    var ix = compX + 16 + colIdx * (cellW + 8);
+                    var iy = compY + compHeaderH + internalPadY + rowIdx * internalRowH;
+
+                    var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
+                    var isUncovered = inScope && coveredTransitions is not null && !coveredTransitions.Contains(tr.Id);
+                    var isHi = highlightTransitions is not null && highlightTransitions.Contains(tr.Id);
+                    var isDim = highlightTransitions is not null && !isHi;
+                    var isEntry = isScoped && tr.Id == entryTransitionId;
+
+                    if (isHi || isUncovered || (isScoped && inScope))
+                    {
+                        var bgCls = isHi
+                            ? "stm-it-bg stm-it-hi"
+                            : isUncovered
+                                ? "stm-it-bg stm-it-uncovered"
+                                : "stm-it-bg stm-it-in";
+                        if (isDim) bgCls += " is-dimmed";
+                        sb.Append($"<rect class=\"{bgCls}\" x=\"{SvgHelper.F(ix - 4)}\" y=\"{SvgHelper.F(iy)}\" width=\"{SvgHelper.F(cellW)}\" height=\"{SvgHelper.F(internalRowH - 3)}\" rx=\"4\"/>");
+                    }
+
+                    var tx = ix + 2;
+                    if (isEntry)
+                    {
+                        var dotCls = isDim ? "fa2c is-dimmed" : "fa2c";
+                        var entryCls = isDim ? "stm-ci-entry is-dimmed" : "stm-ci-entry";
+                        sb.Append($"<circle class=\"{dotCls}\" cx=\"{SvgHelper.F(tx + 5)}\" cy=\"{SvgHelper.F(iy + 10.5)}\" r=\"4.5\"/>");
+                        sb.Append($"<text class=\"{entryCls}\" x=\"{SvgHelper.F(tx + 14)}\" y=\"{SvgHelper.F(iy + 14.5)}\">始点</text>");
+                        tx += 42;
+                    }
+
+                    var eventCls = isHi
+                        ? "stm-it-ev stm-it-txt-hi"
+                        : isScoped
+                            ? (inScope ? "stm-it-ev stm-it-txt-in" : "stm-it-ev stm-it-txt-out")
+                            : "stm-it-ev";
+                    var effCls = isHi
+                        ? "stm-it-ef stm-it-txt-hi"
+                        : isScoped
+                            ? (inScope ? "stm-it-ef stm-it-txt-in" : "stm-it-ef stm-it-txt-out")
+                            : "stm-it-ef";
+                    if (isDim)
+                    {
+                        eventCls += " is-dimmed";
+                        effCls += " is-dimmed";
+                    }
+
+                    sb.Append($"<text x=\"{SvgHelper.F(tx)}\" y=\"{SvgHelper.F(iy + 14.5)}\">");
+                    sb.Append($"<tspan class=\"{eventCls}\">{SvgHelper.Esc(tr.Event)}</tspan>");
+                    if (!string.IsNullOrWhiteSpace(tr.Effect))
+                    {
+                        sb.Append($"<tspan class=\"{effCls}\"> / {SvgHelper.Esc(tr.Effect)}</tspan>");
+                    }
+                    sb.Append("</text>");
+                }
+            }
+        }
+
+        // Initial pseudostate (for UI overview diagram: above initial screen)
         if (!isScoped && boxes.TryGetValue(ui.InitialScreen, out var initBox))
         {
-            sb.Append($"<circle class=\"fk\" cx=\"{SvgHelper.F(startX)}\" cy=\"{SvgHelper.F(initBox.Cy)}\" r=\"9\"/>");
-            sb.Append(SvgHelper.PolylinePath([(startX + 9, initBox.Cy), (initBox.Cx - initBox.W / 2.0 - 2, initBox.Cy)], "fl", mUi));
+            var initY = initBox.Cy - initBox.H / 2.0 - 40;
+            sb.Append($"<circle class=\"fk\" cx=\"{SvgHelper.F(initBox.Cx)}\" cy=\"{SvgHelper.F(initY)}\" r=\"8\"/>");
+            sb.Append(SvgHelper.PolylinePath([(initBox.Cx, initY + 8), (initBox.Cx, initBox.Cy - initBox.H / 2.0 - 2)], "fl", mUi));
         }
 
         var labels = new List<string>();
         var markers = new List<string>();
 
-        string EdgeClass(string tid, bool inScope)
+        string EdgeClass(string tid, bool inScope, bool isLocal = false)
         {
-            var baseCls = isScoped ? (inScope ? "fl2" : "fo") : "fl";
+            var baseCls = isScoped ? (inScope ? "fl2" : "fo") : (isLocal ? "fl fl-local" : "fl");
             if (inScope && coveredTransitions is not null && !coveredTransitions.Contains(tid))
             {
                 baseCls += " fl-uncovered";
@@ -205,115 +391,341 @@ public sealed class StateMachineSvgRenderer
             return baseCls;
         }
 
-        // 1. Adjacent-column transitions
-        foreach (var tr in adjacent)
+        string EdgeMarker(string tid, bool inScope)
+        {
+            if (highlightTransitions is not null && highlightTransitions.Contains(tid)) return mHi;
+            return isScoped ? (inScope ? mIn : mOut) : mUi;
+        }
+
+        string LabelMainClass(string tid, bool inScope)
+        {
+            if (highlightTransitions is not null)
+            {
+                return highlightTransitions.Contains(tid) ? "ft ft-hi" : "fs is-dimmed";
+            }
+            return inScope ? "ft" : "fs";
+        }
+
+        string LabelEffClass(string tid, bool inScope)
+        {
+            if (highlightTransitions is not null)
+            {
+                return highlightTransitions.Contains(tid) ? "ft-eff ft-hi" : "fs is-dimmed";
+            }
+            return inScope ? "ft-eff" : "fs";
+        }
+
+        // 0. UML 2.5 Local Transitions strictly from Left / Right inner borders
+        var orderedLocals = highlightTransitions is null
+            ? localTransitions
+            : localTransitions.OrderBy(tr => highlightTransitions.Contains(tr.Id) ? 1 : 0).ToList();
+        foreach (var tr in orderedLocals)
+        {
+            if (!boxes.TryGetValue(tr.To, out var b) || !localWallMap.TryGetValue(tr.Id, out var wall)) continue;
+            var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
+            var cls = EdgeClass(tr.Id, inScope, isLocal: true);
+            var marker = EdgeMarker(tr.Id, inScope);
+            var mainCls = LabelMainClass(tr.Id, inScope);
+            var effCls = LabelEffClass(tr.Id, inScope);
+            var lines = TransitionLines(tr);
+
+            double x1, x2, lx, entryX;
+            var y = b.Cy;
+            if (wall == WallSide.Left)
+            {
+                x1 = compX;
+                x2 = b.Cx - b.W / 2.0 - 2;
+                lx = (x1 + x2) / 2.0;
+                entryX = x1 + 14;
+            }
+            else
+            {
+                x1 = compX + compW;
+                x2 = b.Cx + b.W / 2.0 + 2;
+                lx = (x1 + x2) / 2.0;
+                entryX = x1 - 14;
+            }
+
+            sb.Append(SvgHelper.PolylinePath([(x1, y), (x2, y)], cls, marker, tr.Id));
+
+            if (isScoped && tr.Id == entryTransitionId)
+            {
+                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(entryX)}\" cy=\"{SvgHelper.F(y)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(entryX, y - 17, "始点", "ft"));
+            }
+
+            labels.Add(SvgHelper.LabelPillLines(lx, y, lines, mainCls, effCls));
+        }
+
+        // 1. Cross-column transitions (between Left Col 0 and Right Col 1 across center gap)
+        var orderedCross = highlightTransitions is null
+            ? crossCol
+            : crossCol.OrderBy(tr => highlightTransitions.Contains(tr.Id) ? 1 : 0).ToList();
+        foreach (var tr in orderedCross)
         {
             var f = boxes[tr.From];
             var t = boxes[tr.To];
             var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
             var cls = EdgeClass(tr.Id, inScope);
-            var marker = isScoped ? (inScope ? mIn : mOut) : mUi;
+            var marker = EdgeMarker(tr.Id, inScope);
+            var mainCls = LabelMainClass(tr.Id, inScope);
+            var effCls = LabelEffClass(tr.Id, inScope);
+            var lines = TransitionLines(tr);
+            var labelOffsetY = lines.Count > 1 ? 21.0 : 14.0;
 
             var forward = t.Col > f.Col;
-            var hasReverse = adjacent.Any(o => o.From == tr.To && o.To == tr.From);
-            var yShift = hasReverse ? (forward ? -13 : 13) : 0;
+            var hasReverse = crossCol.Any(o => o.From == tr.To && o.To == tr.From);
+            var yShift = hasReverse ? (forward ? -15.0 : 15.0) : 0.0;
 
             List<(double X, double Y)> pts;
             double lx, ly;
-
-            if (Math.Abs(f.Cy - t.Cy) < 1.0)
+            if (f.Slot == t.Slot)
             {
                 var x1 = forward ? f.Cx + f.W / 2.0 : f.Cx - f.W / 2.0;
                 var x2 = forward ? t.Cx - t.W / 2.0 - 2 : t.Cx + t.W / 2.0 + 2;
                 var y = f.Cy + yShift;
                 pts = [(x1, y), (x2, y)];
                 lx = (x1 + x2) / 2.0;
-                ly = forward ? y - 14 : y + 15;
+                ly = forward ? y - labelOffsetY : y + labelOffsetY;
             }
             else if (forward)
             {
                 var x1 = f.Cx + f.W / 2.0;
                 var x2 = t.Cx - t.W / 2.0 - 2;
-                var y1 = f.Cy + (t.Cy < f.Cy ? -10 : 10);
+                var y1 = f.Cy + (t.Cy < f.Cy ? -12 : 12);
                 var y2 = t.Cy + yShift;
-                var bendX = x1 + 18;
+                var bendX = x1 + 26;
                 pts = [(x1, y1), (bendX, y1), (bendX, y2), (x2, y2)];
                 lx = (bendX + x2) / 2.0;
-                ly = y2 - 14;
+                ly = y2 - labelOffsetY;
             }
             else
             {
                 var x1 = f.Cx - f.W / 2.0;
                 var x2 = t.Cx + t.W / 2.0 + 2;
                 var y1 = f.Cy + yShift;
-                var y2 = t.Cy + (f.Cy < t.Cy ? -6 : 6);
-                var bendX = x2 + 28;
+                var y2 = t.Cy + (f.Cy < t.Cy ? -10 : 10);
+                var bendX = x2 + 34;
                 pts = [(x1, y1), (bendX, y1), (bendX, y2), (x2, y2)];
                 lx = (x1 + bendX) / 2.0;
-                ly = y1 + 15;
+                ly = y1 + labelOffsetY;
             }
 
             sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
 
             if (isScoped && tr.Id == entryTransitionId)
             {
-                var mx = pts[0].X + 18;
+                var mx = pts[0].X + (forward ? 18 : -18);
                 var my = pts[0].Y;
-                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(mx)}\" cy=\"{SvgHelper.F(my)}\" r=\"6\"/>");
+                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(mx)}\" cy=\"{SvgHelper.F(my)}\" r=\"5.5\"/>");
                 labels.Add(SvgHelper.LabelPill(mx, my - 19, "始点", "ft"));
-                lx = Math.Max(lx + 14, mx + SvgHelper.EstimateTextWidth(tr.Event, 11.5) / 2.0 + 28);
             }
 
-            labels.Add(SvgHelper.LabelPill(lx, ly, tr.Event, inScope ? "ft" : "fs"));
+            labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
         }
 
-        // 2. Self-loop transitions (routed neatly above each screen box)
-        for (var i = 0; i < selfLoops.Count; i++)
+        // 2. Same-column adjacent-slot vertical transitions
+        var orderedSameAdj = highlightTransitions is null
+            ? sameColAdj
+            : sameColAdj.OrderBy(tr => highlightTransitions.Contains(tr.Id) ? 1 : 0).ToList();
+        foreach (var tr in orderedSameAdj)
         {
-            var tr = selfLoops[i];
-            var b = boxes[tr.From];
+            var f = boxes[tr.From];
+            var t = boxes[tr.To];
             var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
             var cls = EdgeClass(tr.Id, inScope);
-            var marker = isScoped ? (inScope ? mIn : mOut) : mUi;
+            var marker = EdgeMarker(tr.Id, inScope);
+            var mainCls = LabelMainClass(tr.Id, inScope);
+            var effCls = LabelEffClass(tr.Id, inScope);
+            var lines = TransitionLines(tr);
 
-            var loopH = 30.0;
-            var x1 = b.Cx - 24;
-            var x2 = b.Cx + 24;
-            var topY = b.Cy - b.H / 2.0;
-            var apexY = topY - loopH;
-            var pts = new List<(double X, double Y)>
+            var down = t.Slot > f.Slot;
+            var hasReverse = sameColAdj.Any(o => o.From == tr.To && o.To == tr.From);
+            var xShift = hasReverse ? (down ? -22.0 : 22.0) : 0.0;
+            var x = f.Cx + xShift;
+            var y1 = down ? f.Cy + f.H / 2.0 : f.Cy - f.H / 2.0;
+            var y2 = down ? t.Cy - t.H / 2.0 - 2 : t.Cy + t.H / 2.0 + 2;
+
+            sb.Append(SvgHelper.PolylinePath([(x, y1), (x, y2)], cls, marker, tr.Id));
+
+            if (isScoped && tr.Id == entryTransitionId)
             {
-                (x1, topY),
-                (x1, apexY),
-                (x2, apexY),
-                (x2, topY - 2),
-            };
-            sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
-            labels.Add(SvgHelper.LabelPill(b.Cx, apexY - 12, tr.Event, inScope ? "ft" : "fs"));
+                var my = y1 + (down ? 14 : -14);
+                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(x)}\" cy=\"{SvgHelper.F(my)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(x + 26, my, "始点", "ft"));
+            }
+
+            var midY = (y1 + y2) / 2.0;
+            var lx = hasReverse
+                ? (down ? x - TransitionLabelWidth(tr, 11.0) / 2.0 - 12 : x + TransitionLabelWidth(tr, 11.0) / 2.0 + 12)
+                : x;
+            labels.Add(SvgHelper.LabelPillLines(lx, midY, lines, mainCls, effCls));
         }
 
-        // 3. Long-span transitions routed cleanly via dedicated top/bottom tracks
-        RouteLongTransitions(sb, labels, boxes, longTop, isTop: true, baseY: frameTop + 16, trackSpacing, isScoped, scopeTransitions, coveredTransitions, highlightTransitions, mIn, mOut, mUi);
-        RouteLongTransitions(sb, labels, boxes, longBottom, isTop: false, baseY: contentBottom + 20, trackSpacing, isScoped, scopeTransitions, coveredTransitions, highlightTransitions, mIn, mOut, mUi);
+        // 3. Same-column long-span transitions routed cleanly via inner side of center channel
+        var occupiedSlotsByCol = new Dictionary<int, HashSet<int>>
+        {
+            [0] = leftScreens.Select(s => boxes[s.Id].Slot).ToHashSet(),
+            [1] = rightScreens.Select(s => boxes[s.Id].Slot).ToHashSet(),
+        };
 
-        // 3. Draw screen boxes
+        for (var i = 0; i < sameColLong.Count; i++)
+        {
+            var tr = sameColLong[i];
+            var f = boxes[tr.From];
+            var t = boxes[tr.To];
+            var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
+            var cls = EdgeClass(tr.Id, inScope);
+            var marker = EdgeMarker(tr.Id, inScope);
+            var mainCls = LabelMainClass(tr.Id, inScope);
+            var effCls = LabelEffClass(tr.Id, inScope);
+            var lines = TransitionLines(tr);
+
+            var sideSign = f.Col == 0 ? 1.0 : -1.0; // Left col routes into center gap (+1), Right col routes into center gap (-1)
+            var edgeXFrom = f.Cx + sideSign * (f.W / 2.0);
+            var edgeXTo = t.Cx + sideSign * (t.W / 2.0 + 2.0);
+            var laneBaseX = f.Col == 0
+                ? leftColX + leftColW + 22.0 + i * 16.0
+                : rightColX - 22.0 - i * 16.0;
+
+            var y1 = f.Cy + (t.Cy < f.Cy ? -10 : 10);
+            var y2 = t.Cy + (f.Cy < t.Cy ? -10 : 10);
+
+            // If there is a cross-col transition on the same side of f/t, offset vertically to avoid overlapping endpoints
+            if (crossCol.Any(c => c.From == f.Screen.Id || c.To == f.Screen.Id))
+            {
+                y1 = f.Cy + (t.Cy < f.Cy ? -18 : 18);
+            }
+            if (crossCol.Any(c => c.From == t.Screen.Id || c.To == t.Screen.Id))
+            {
+                y2 = t.Cy + (f.Cy < t.Cy ? -18 : 18);
+            }
+
+            var pts = new List<(double X, double Y)>
+            {
+                (edgeXFrom, y1),
+                (laneBaseX, y1),
+                (laneBaseX, y2),
+                (edgeXTo, y2),
+            };
+            sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
+
+            // Pick a clean vertical position for the label: prefer an intermediate slot where the opposite column is empty
+            var minS = Math.Min(f.Slot, t.Slot);
+            var maxS = Math.Max(f.Slot, t.Slot);
+            var oppCol = f.Col == 0 ? 1 : 0;
+            var freeOppSlot = Enumerable.Range(minS + 1, Math.Max(0, maxS - minS - 1))
+                .FirstOrDefault(s => !occupiedSlotsByCol[oppCol].Contains(s), -1);
+
+            double ly;
+            double lx;
+            var labelW = TransitionLabelWidth(tr, 11.0);
+            if (freeOppSlot >= 0)
+            {
+                ly = slotCy[freeOppSlot];
+                lx = f.Col == 0 ? laneBaseX + labelW / 2.0 + 12 : laneBaseX - labelW / 2.0 - 12;
+            }
+            else
+            {
+                ly = (y1 + y2) / 2.0;
+                lx = f.Col == 0 ? laneBaseX + labelW / 2.0 + 10 : laneBaseX - labelW / 2.0 - 10;
+            }
+
+            if (isScoped && tr.Id == entryTransitionId)
+            {
+                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(laneBaseX)}\" cy=\"{SvgHelper.F(y1)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(laneBaseX, y1 - 17, "始点", "ft"));
+            }
+
+            labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
+        }
+
+        // 4. Draw screen boxes (substates) — including internal transition compartment when screen has self transitions
         foreach (var sc in ui.Screens)
         {
             var b = boxes[sc.Id];
             var active = !isScoped || scopedScreens.Contains(sc.Id);
             var rc = active ? "fb" : "fbo";
             var tc = active ? "fn" : "fno";
-            sb.Append($"<rect class=\"{rc}\" x=\"{SvgHelper.F(b.Cx - b.W / 2.0)}\" y=\"{SvgHelper.F(b.Cy - b.H / 2.0)}\" width=\"{SvgHelper.F(b.W)}\" height=\"{SvgHelper.F(b.H)}\" rx=\"10\"/>");
+            var bx = b.Cx - b.W / 2.0;
+            var by = b.Cy - b.H / 2.0;
+
+            sb.Append($"<rect class=\"{rc}\" x=\"{SvgHelper.F(bx)}\" y=\"{SvgHelper.F(by)}\" width=\"{SvgHelper.F(b.W)}\" height=\"{SvgHelper.F(b.H)}\" rx=\"10\"/>");
+
+            var titleCenterY = by + b.HeaderH / 2.0;
             if (b.Lines.Count == 1)
             {
-                sb.Append($"<text class=\"{tc}\" x=\"{SvgHelper.F(b.Cx)}\" y=\"{SvgHelper.F(b.Cy + 4.5)}\" text-anchor=\"middle\">{SvgHelper.Esc(b.Lines[0])}</text>");
+                sb.Append($"<text class=\"{tc}\" x=\"{SvgHelper.F(b.Cx)}\" y=\"{SvgHelper.F(titleCenterY + 4.5)}\" text-anchor=\"middle\">{SvgHelper.Esc(b.Lines[0])}</text>");
             }
             else
             {
-                var startY = b.Cy - (b.Lines.Count - 1) * 7.5 + 4;
+                var startY = titleCenterY - (b.Lines.Count - 1) * 7.5 + 4;
                 for (var i = 0; i < b.Lines.Count; i++)
                 {
                     sb.Append($"<text class=\"{tc}\" x=\"{SvgHelper.F(b.Cx)}\" y=\"{SvgHelper.F(startY + i * 16)}\" text-anchor=\"middle\">{SvgHelper.Esc(b.Lines[i])}</text>");
+                }
+            }
+
+            if (b.InternalTransitions.Count > 0)
+            {
+                var divY = by + b.HeaderH;
+                sb.Append($"<line class=\"stm-sub-div\" x1=\"{SvgHelper.F(bx)}\" y1=\"{SvgHelper.F(divY)}\" x2=\"{SvgHelper.F(bx + b.W)}\" y2=\"{SvgHelper.F(divY)}\"/>");
+
+                var iy = divY + 5;
+                foreach (var tr in b.InternalTransitions)
+                {
+                    var hasEff = !string.IsNullOrWhiteSpace(tr.Effect);
+                    var itemH = hasEff ? 31.0 : 18.0;
+                    var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
+                    var isUncovered = inScope && coveredTransitions is not null && !coveredTransitions.Contains(tr.Id);
+                    var isHi = highlightTransitions is not null && highlightTransitions.Contains(tr.Id);
+                    var isDim = highlightTransitions is not null && !isHi;
+                    var isEntry = isScoped && tr.Id == entryTransitionId;
+
+                    if (isHi || isUncovered || (isScoped && inScope))
+                    {
+                        var bgCls = isHi
+                            ? "stm-it-bg stm-it-hi"
+                            : isUncovered
+                                ? "stm-it-bg stm-it-uncovered"
+                                : "stm-it-bg stm-it-in";
+                        if (isDim) bgCls += " is-dimmed";
+                        sb.Append($"<rect class=\"{bgCls}\" x=\"{SvgHelper.F(bx + 6)}\" y=\"{SvgHelper.F(iy)}\" width=\"{SvgHelper.F(b.W - 12)}\" height=\"{SvgHelper.F(itemH)}\" rx=\"4\"/>");
+                    }
+
+                    var tx = bx + 11;
+                    if (isEntry)
+                    {
+                        var dotCls = isDim ? "fa2c is-dimmed" : "fa2c";
+                        var entryCls = isDim ? "stm-ci-entry is-dimmed" : "stm-ci-entry";
+                        sb.Append($"<circle class=\"{dotCls}\" cx=\"{SvgHelper.F(tx + 4)}\" cy=\"{SvgHelper.F(iy + 9)}\" r=\"4\"/>");
+                        sb.Append($"<text class=\"{entryCls}\" x=\"{SvgHelper.F(tx + 12)}\" y=\"{SvgHelper.F(iy + 12.5)}\">始点</text>");
+                        tx += 38;
+                    }
+
+                    var evCls = isHi
+                        ? "stm-sub-ev stm-it-txt-hi"
+                        : isScoped
+                            ? (inScope ? "stm-sub-ev stm-it-txt-in" : "stm-sub-ev stm-it-txt-out")
+                            : "stm-sub-ev";
+                    var efCls = isHi
+                        ? "stm-sub-ef stm-it-txt-hi"
+                        : isScoped
+                            ? (inScope ? "stm-sub-ef stm-it-txt-in" : "stm-sub-ef stm-it-txt-out")
+                            : "stm-sub-ef";
+                    if (isDim)
+                    {
+                        evCls += " is-dimmed";
+                        efCls += " is-dimmed";
+                    }
+
+                    sb.Append($"<text class=\"{evCls}\" x=\"{SvgHelper.F(tx)}\" y=\"{SvgHelper.F(iy + 12.5)}\">{SvgHelper.Esc(tr.Event)}</text>");
+                    if (hasEff)
+                    {
+                        sb.Append($"<text class=\"{efCls}\" x=\"{SvgHelper.F(bx + 11)}\" y=\"{SvgHelper.F(iy + 26)}\">/ {SvgHelper.Esc(tr.Effect)}</text>");
+                    }
+
+                    iy += itemH + 2;
                 }
             }
         }
@@ -321,78 +733,151 @@ public sealed class StateMachineSvgRenderer
         foreach (var mk in markers) sb.Append(mk);
         foreach (var l in labels) sb.Append(l);
 
-        // Legend for scoped user use case
+        // Legend for scoped user use case / scenario
         if (isScoped)
         {
-            var ly = totalH - 60;
-            var lx = totalW - 252;
-            sb.Append($"<rect class=\"flg\" x=\"{SvgHelper.F(lx)}\" y=\"{SvgHelper.F(ly)}\" width=\"238\" height=\"50\" rx=\"4\"/>");
+            var ly = totalH - legendH - 8;
+            var lx = totalW - 256;
+            sb.Append($"<rect class=\"flg\" x=\"{SvgHelper.F(lx)}\" y=\"{SvgHelper.F(ly)}\" width=\"242\" height=\"{SvgHelper.F(legendH)}\" rx=\"4\"/>");
             sb.Append($"<path class=\"fl2\" d=\"M{SvgHelper.F(lx + 12)} {SvgHelper.F(ly + 17)} L{SvgHelper.F(lx + 48)} {SvgHelper.F(ly + 17)}\"/>");
             sb.Append($"<text class=\"flt\" x=\"{SvgHelper.F(lx + 56)}\" y=\"{SvgHelper.F(ly + 21)}\">このユースケースの範囲</text>");
             sb.Append($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(lx + 30)}\" cy=\"{SvgHelper.F(ly + 36)}\" r=\"5.5\"/>");
             sb.Append($"<text class=\"flt\" x=\"{SvgHelper.F(lx + 56)}\" y=\"{SvgHelper.F(ly + 40)}\">始点となる画面遷移</text>");
+            if (highlightTransitions is not null)
+            {
+                sb.Append($"<path class=\"fl is-highlighted\" d=\"M{SvgHelper.F(lx + 12)} {SvgHelper.F(ly + 55)} L{SvgHelper.F(lx + 48)} {SvgHelper.F(ly + 55)}\"/>");
+                sb.Append($"<text class=\"flt\" x=\"{SvgHelper.F(lx + 56)}\" y=\"{SvgHelper.F(ly + 59)}\">このシナリオの通過経路</text>");
+            }
         }
 
         sb.Append("</svg>");
         return sb.ToString();
     }
 
-    private static void RouteLongTransitions(
-        StringBuilder sb,
-        List<string> labels,
+    private static void AssignTwoColumns(
+        UserInterface ui,
         Dictionary<string, ScreenBox> boxes,
-        List<ScreenTransition> list,
-        bool isTop,
-        double baseY,
-        double trackSpacing,
-        bool isScoped,
-        IReadOnlySet<string>? scopeTransitions,
-        IReadOnlySet<string>? coveredTransitions,
-        IReadOnlySet<string>? highlightTransitions,
-        string mIn,
-        string mOut,
-        string mUi)
+        List<ScreenTransition> interScreen)
     {
-        for (var i = 0; i < list.Count; i++)
+        if (ui.Screens.Count <= 1)
         {
-            var tr = list[i];
-            var f = boxes[tr.From];
-            var t = boxes[tr.To];
-            var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
-            var cls = isScoped ? (inScope ? "fl2 fl-sub" : "fo") : "fl fl-sub";
-            if (inScope && coveredTransitions is not null && !coveredTransitions.Contains(tr.Id))
+            foreach (var sc in ui.Screens)
             {
-                cls += " fl-uncovered";
+                boxes[sc.Id].Col = 0;
+                boxes[sc.Id].Slot = 0;
             }
-            if (highlightTransitions is not null)
+            return;
+        }
+
+        var outMap = interScreen.GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(t => t.To).Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+        var inMap = interScreen.GroupBy(t => t.To, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(t => t.From).Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+
+        // Identify right-column candidates:
+        // - Isolated screens (no inter-screen transitions)
+        // - Leaf detail screens (single incoming parent, and any outgoing edge only returns to that parent)
+        var rightSet = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sc in ui.Screens)
+        {
+            if (string.Equals(sc.Id, ui.InitialScreen, StringComparison.Ordinal)) continue;
+            var ins = inMap.TryGetValue(sc.Id, out var iList) ? iList : [];
+            var outs = outMap.TryGetValue(sc.Id, out var oList) ? oList : [];
+
+            if (ins.Count == 0 && outs.Count == 0)
             {
-                cls += highlightTransitions.Contains(tr.Id) ? " is-highlighted" : " is-dimmed";
+                rightSet.Add(sc.Id);
             }
-            var marker = isScoped ? (inScope ? mIn : mOut) : mUi;
-
-            var trackY = baseY + i * trackSpacing;
-            var sameTarget = list.Count(x => x.To == tr.To);
-            var idxTarget = list.Take(i).Count(x => x.To == tr.To);
-            var targetOffset = sameTarget > 1 ? (idxTarget - (sameTarget - 1) / 2.0) * 28 : 0;
-
-            var sameSource = list.Count(x => x.From == tr.From);
-            var idxSource = list.Take(i).Count(x => x.From == tr.From);
-            var sourceOffset = sameSource > 1 ? (idxSource - (sameSource - 1) / 2.0) * 28 : 0;
-
-            var x1 = f.Cx + sourceOffset;
-            var y1 = isTop ? f.Cy - f.H / 2.0 : f.Cy + f.H / 2.0;
-            var x2 = t.Cx + targetOffset;
-            var y2 = isTop ? t.Cy - t.H / 2.0 - 2 : t.Cy + t.H / 2.0 + 2;
-
-            var pts = new List<(double X, double Y)>
+            else if (ins.Count == 1 && outs.All(target => string.Equals(target, ins[0], StringComparison.Ordinal)))
             {
-                (x1, y1),
-                (x1, trackY),
-                (x2, trackY),
-                (x2, y2),
-            };
-            sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
-            labels.Add(SvgHelper.LabelPill((x1 + x2) / 2.0, trackY, tr.Event, inScope ? "ft" : "fs"));
+                rightSet.Add(sc.Id);
+            }
+        }
+
+        // Fallback for pure linear/cyclic chains with no leaf/isolated screens: split by BFS parity
+        if (rightSet.Count == 0)
+        {
+            var depth = new Dictionary<string, int>(StringComparer.Ordinal);
+            var q = new Queue<string>();
+            if (boxes.ContainsKey(ui.InitialScreen))
+            {
+                depth[ui.InitialScreen] = 0;
+                q.Enqueue(ui.InitialScreen);
+            }
+            while (q.Count > 0)
+            {
+                var u = q.Dequeue();
+                if (!outMap.TryGetValue(u, out var outs)) continue;
+                foreach (var v in outs)
+                {
+                    if (depth.TryAdd(v, depth[u] + 1)) q.Enqueue(v);
+                }
+            }
+            var idx = 0;
+            foreach (var sc in ui.Screens)
+            {
+                var d = depth.TryGetValue(sc.Id, out var dv) ? dv : idx;
+                if (d % 2 == 1) rightSet.Add(sc.Id);
+                idx++;
+            }
+        }
+
+        // Left column ordering: keep declaration/flow order starting from initial_screen
+        var leftIds = ui.Screens.Where(s => !rightSet.Contains(s.Id)).Select(s => s.Id).ToList();
+        if (leftIds.Contains(ui.InitialScreen))
+        {
+            leftIds.Remove(ui.InitialScreen);
+            leftIds.Insert(0, ui.InitialScreen);
+        }
+
+        for (var i = 0; i < leftIds.Count; i++)
+        {
+            boxes[leftIds[i]].Col = 0;
+            boxes[leftIds[i]].Slot = i;
+        }
+
+        // Right column ordering: align each screen to its connected left-column partner's slot when available
+        var usedRightSlots = new HashSet<int>();
+        var rightConnected = new List<(string Id, int TargetSlot)>();
+        var rightIsolated = new List<string>();
+
+        foreach (var sc in ui.Screens.Where(s => rightSet.Contains(s.Id)))
+        {
+            var partners = new List<int>();
+            if (inMap.TryGetValue(sc.Id, out var ins))
+            {
+                partners.AddRange(ins.Where(p => !rightSet.Contains(p)).Select(p => boxes[p].Slot));
+            }
+            if (outMap.TryGetValue(sc.Id, out var outs))
+            {
+                partners.AddRange(outs.Where(p => !rightSet.Contains(p)).Select(p => boxes[p].Slot));
+            }
+            if (partners.Count > 0)
+            {
+                rightConnected.Add((sc.Id, (int)Math.Round(partners.Average())));
+            }
+            else
+            {
+                rightIsolated.Add(sc.Id);
+            }
+        }
+
+        foreach (var (id, target) in rightConnected.OrderBy(x => x.TargetSlot))
+        {
+            var slot = target;
+            while (usedRightSlots.Contains(slot)) slot++;
+            usedRightSlots.Add(slot);
+            boxes[id].Col = 1;
+            boxes[id].Slot = slot;
+        }
+
+        foreach (var id in rightIsolated)
+        {
+            var slot = 0;
+            while (usedRightSlots.Contains(slot)) slot++;
+            usedRightSlots.Add(slot);
+            boxes[id].Col = 1;
+            boxes[id].Slot = slot;
         }
     }
 

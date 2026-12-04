@@ -33,3 +33,7 @@ outcomes:
       - object: logical-model
         axis: agreement
         state: unagreed
+  - id: cancelled
+    name: 中止
+    postconditions:
+      - 今回のシステム詳細化・更新作業を取りやめている

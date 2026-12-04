@@ -248,11 +248,18 @@ public sealed class ModelValidator
                 {
                     Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", $"画面遷移 ID '{tr.Id}' が重複しています。");
                 }
-                if (!screenIds.Contains(tr.From))
+                if (tr.From != "*" && !screenIds.Contains(tr.From))
                 {
                     Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", $"未定義の遷移元画面 '{tr.From}' を参照しています。");
                 }
-                if (!screenIds.Contains(tr.To))
+                if (tr.To == "*")
+                {
+                    if (tr.From != "*")
+                    {
+                        Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", "遷移先画面 '*' は遷移元画面 '*' の全画面共通内部遷移でのみ指定できます。");
+                    }
+                }
+                else if (!screenIds.Contains(tr.To))
                 {
                     Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", $"未定義の遷移先画面 '{tr.To}' を参照しています。");
                 }
@@ -574,6 +581,7 @@ public sealed class ModelValidator
             {
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"シナリオの outcome '{sc.Outcome}' が詳細化先作業 '{task.Id}' の作業結果に存在しません。");
             }
+            ValidateSystemScenarioSteps(suc.SourceFile, sc, diagnostics);
             if (sc.Path.Count == 0)
             {
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", "シナリオの path が空です。");
@@ -664,6 +672,7 @@ public sealed class ModelValidator
             {
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"シナリオの outcome '{sc.Outcome}' が詳細化先作業 '{task.Id}' の作業結果に存在しません。");
             }
+            ValidateSystemScenarioSteps(suc.SourceFile, sc, diagnostics);
             if (sc.Path.Count == 0)
             {
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", "シナリオの path が空です。");
@@ -684,14 +693,37 @@ public sealed class ModelValidator
             {
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path が始点画面遷移 '{suc.Entry}' から始まっていません。");
             }
-            for (var i = 0; i < sc.Path.Count - 1; i++)
+            string? curScreen = null;
+            for (var i = 0; i < sc.Path.Count; i++)
             {
                 var cur = transMap[sc.Path[i]];
-                var next = transMap[sc.Path[i + 1]];
-                if (!string.Equals(cur.To, next.From, StringComparison.Ordinal))
+                if (cur.From == "*" && cur.To == "*")
                 {
-                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path の画面遷移 '{cur.Id}' (→{cur.To}) と '{next.Id}' ({next.From}→) が連続していません。");
+                    continue;
                 }
+                if (cur.From == "*")
+                {
+                    curScreen = cur.To;
+                    continue;
+                }
+                if (curScreen is not null && !string.Equals(curScreen, cur.From, StringComparison.Ordinal))
+                {
+                    var prev = transMap[sc.Path[i - 1]];
+                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path の画面遷移 '{prev.Id}' (→{curScreen}) と '{cur.Id}' ({cur.From}→) が連続していません。");
+                }
+                curScreen = cur.To;
+            }
+        }
+    }
+
+    private static void ValidateSystemScenarioSteps(string sourceFile, SystemScenario sc, List<Diagnostic> diagnostics)
+    {
+        for (var i = 0; i < sc.Steps.Count; i++)
+        {
+            var step = sc.Steps[i];
+            if (string.IsNullOrWhiteSpace(step.Actor) && string.IsNullOrWhiteSpace(step.System))
+            {
+                Error(diagnostics, sourceFile, $"scenario:{sc.Id}", $"手順 {i + 1} の actor と system が両方空です。");
             }
         }
     }

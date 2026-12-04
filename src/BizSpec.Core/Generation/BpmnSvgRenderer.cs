@@ -183,6 +183,16 @@ public sealed class BpmnSvgRenderer
         {
             vn.Col = 0;
         }
+        // Place end nodes to the right of all incoming predecessors so merging end flows stay forward
+        foreach (var endNode in vNodes.Values.Where(v => v.Kind == "end"))
+        {
+            var maxPredCol = vEdges
+                .Where(e => e.To == endNode.Id)
+                .Select(e => vNodes[e.From].Col)
+                .DefaultIfEmpty(endNode.Col - 1)
+                .Max();
+            endNode.Col = Math.Max(endNode.Col, maxPredCol + 1);
+        }
 
         // 4. Resolve (lane, col) collisions by assigning SubRow within the lane
         foreach (var group in vNodes.Values.GroupBy(v => (v.ActorId, v.Col)))
@@ -325,8 +335,11 @@ public sealed class BpmnSvgRenderer
         // Draw edges first, labels after edges
         var labels = new List<string>();
 
-        // Forward edges
-        foreach (var e in forwardEdges)
+        // Forward edges (draw highlighted edges last so shared segments stay crisp on top)
+        var orderedForwardEdges = highlightTransitions is null
+            ? forwardEdges
+            : forwardEdges.OrderBy(e => !string.IsNullOrEmpty(e.TransitionId) && highlightTransitions.Contains(e.TransitionId) ? 1 : 0).ToList();
+        foreach (var e in orderedForwardEdges)
         {
             var f = vNodes[e.From];
             var t = vNodes[e.To];

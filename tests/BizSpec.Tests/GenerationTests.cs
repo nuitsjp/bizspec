@@ -52,7 +52,8 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-route=\"/\"", html);
         Assert.DoesNotContain("data-route=\"/business\"", html);
         Assert.Contains("data-route=\"/business/objects\"", html);
-        Assert.Contains("data-route=\"/business/tasks\"", html);
+        Assert.DoesNotContain("data-route=\"/business/tasks\"", html);
+        Assert.Contains("<h2>作業一覧</h2>", html);
         Assert.Contains("data-route=\"/business/use-cases/specification-agreement\"", html);
         Assert.Contains("data-route=\"/business/use-cases/specification-agreement/scenarios/happy-path\"", html);
         Assert.Contains("data-route=\"/systems\"", html);
@@ -68,10 +69,70 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("2. システム", html);
         Assert.Contains("2.1. bizspec ツール", html);
         Assert.Contains("uc bizspec", html);
-        Assert.Contains("ビジネスユースケース図", html);
+        Assert.Contains("<span class=\"diagram-title\">ビジネスユースケース図</span>", html);
         Assert.Contains("アクター一覧", html);
+        Assert.DoesNotContain("第 1 部", html);
+        Assert.DoesNotContain("第 2 部", html);
+        Assert.DoesNotContain("概念構造とクラス図は", html);
+        Assert.Contains("<span class=\"diagram-title\">システムユースケース図</span>", html);
+        Assert.Contains("uc bizspec ツール", html);
+        Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/design-business-layer\"", html);
+        Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/refine-system-layer\"", html);
+        Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/share-docs\"", html);
         Assert.Contains("class bizspec", html);
-        Assert.Contains("ビジネスオブジェクト図（クラス図）", html);
+        Assert.Contains("<span class=\"diagram-title\">ビジネスオブジェクト図（クラス図：全体）</span>", html);
+        Assert.Contains("<span class=\"diagram-title\">業務の流れ（BPMN）</span>", html);
+        Assert.Contains("<span class=\"diagram-title\">画面遷移（ステートマシン図）</span>", html);
+        Assert.DoesNotContain("class=\"doc\"", html);
+
+        // システムユースケース図には詳細化対象タスクのアクターのみが表示されること（bizspec ツールでは開発者のみ、関係者は非表示）
+        var sysUcSvgMatch = System.Text.RegularExpressions.Regex.Match(
+            html,
+            "<svg[^>]*aria-label=\"bizspec ツール システムユースケース図\"[^>]*>.*?</svg>");
+        Assert.True(sysUcSvgMatch.Success);
+        Assert.Contains(">開発者<", sysUcSvgMatch.Value);
+        Assert.DoesNotContain(">関係者<", sysUcSvgMatch.Value);
+
+        // ユースケース・シナリオ各ページで目的・事前条件が中心となる図より前に配置されていること
+        foreach (var route in new[]
+        {
+            "/business/use-cases/specification-agreement/scenarios/happy-path",
+            "/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy",
+        })
+        {
+            var articleMatch = System.Text.RegularExpressions.Regex.Match(
+                html,
+                $"<article class=\"view\" data-route=\"{System.Text.RegularExpressions.Regex.Escape(route)}\"[^>]*>.*?</article>",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            Assert.True(articleMatch.Success, $"Route not found: {route}");
+            var viewHtml = articleMatch.Value;
+            var purposeIdx = viewHtml.IndexOf("<dt>目的</dt>", StringComparison.Ordinal);
+            var precondIdx = viewHtml.IndexOf("<dt>事前条件</dt>", StringComparison.Ordinal);
+            var diagramIdx = viewHtml.IndexOf("<div class=\"diagram-card\"", StringComparison.Ordinal);
+            var stepsIdx = viewHtml.IndexOf("<dt>手順</dt>", StringComparison.Ordinal);
+            Assert.True(purposeIdx >= 0 && precondIdx > purposeIdx && diagramIdx > precondIdx && stepsIdx > diagramIdx,
+                $"Unexpected section order in {route}: purpose={purposeIdx}, precond={precondIdx}, diagram={diagramIdx}, steps={stepsIdx}");
+        }
+
+        // システムシナリオの手順が # / アクター / システム の2列表形式で描画されること
+        var sysScMatch = System.Text.RegularExpressions.Regex.Match(
+            html,
+            "<article class=\"view\" data-route=\"/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\"[^>]*>.*?</article>",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.True(sysScMatch.Success);
+        Assert.Contains("<table class=\"step-table\">", sysScMatch.Value);
+        Assert.Contains("<th class=\"step-num\">#</th><th class=\"step-col\">アクター</th><th class=\"step-col\">システム</th>", sysScMatch.Value);
+
+        // サイドメニューにビジネス・システムシナリオが含まれ、初期状態は2階層目まで展開（1階層目のみ is-open）であること
+        Assert.Contains("class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"business\"", html);
+        Assert.Contains("class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"systems\"", html);
+        Assert.Contains("class=\"nav-tree\" data-nav-tree=\"buc:specification-agreement\"", html);
+        Assert.Contains("class=\"nav-subgroup nav-tree\" data-nav-subgroup data-nav-tree=\"sys:bizspec-tool\"", html);
+        Assert.Contains("class=\"nav-tree\" data-nav-tree=\"suc:bizspec-tool:design-business-layer\"", html);
+        Assert.Contains("data-nav-route=\"/business/use-cases/specification-agreement/scenarios/happy-path\"", html);
+        Assert.Contains("data-nav-route=\"/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\"", html);
+        Assert.Contains("data-nav-route=\"/systems/bizspec-tool/ui/bizspec-cli-viewer\" href=\"#/systems/bizspec-tool/ui/bizspec-cli-viewer\">画面遷移</a>", html);
+        Assert.DoesNotContain("<div class=\"nav-subheading\">ユーザーインターフェース</div>", html);
         Assert.Contains("cd-tri", html);
         Assert.Contains("cd-dia-comp", html);
 
@@ -84,7 +145,13 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("次のシナリオ →", html);
         Assert.Contains("data-nav-search", html);
         Assert.Contains("詳細 ↗", html);
-        Assert.Contains("stm bizspec ライブUI・CLI", html);
+        Assert.Contains("stm bizspec ライブUI", html);
+        Assert.Contains("stm-it-ev", html);
+        Assert.Contains("stm-sub-div", html);
+        Assert.Contains("fl-local", html);
+        Assert.Contains(" / 最新図をライブ反映", html);
+        Assert.Contains("内部遷移（画面内操作）", html);
+        Assert.Contains("stm-comp", html);
         Assert.DoesNotContain(">ライブU<", html);
         Assert.DoesNotContain(">（ラ<", html);
 

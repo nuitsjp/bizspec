@@ -3,82 +3,124 @@ kind: user
 refines: design-business-layer
 ui: bizspec-cli-viewer
 name: ビジネスレイヤーの設計
-summary: 分割 YAML のビジネスレイヤー編集をライブ UI の BPMN 図へ即時反映し、網羅状況の確認と UI からの文言書き戻しを反復して仕上げる。
-trigger: 開発者が作業ディレクトリーでビジネスレイヤーの設計または修正に着手した。
+summary: ライブ UI でビジネス仕様・クラス図・BPMN 図を即時反映しながら分割 YAML とレイアウト定義を編集し、文言編集モードと網羅状況確認を反復して仕上げる。
+trigger: 開発者がライブ UI を起動してビジネスレイヤーの設計または修正に着手した。
 preconditions:
   - 対象業務の要件または修正指摘が把握されている
+  - bizspec serve でライブ UI が起動している
 objects:
   - object: logical-model
-    usage: ビジネスレイヤーの分割 YAML をエディターおよびライブ UI からの直接文言編集で更新する。
+    usage: ビジネスレイヤーの分割 YAML を手編集・AI コーディングエージェントまたは文言編集モードから更新する。
   - object: diagram-layout
-    usage: クラス図のノード配置をライブ UI 上のドラッグ操作または YAML 編集で更新する。
+    usage: ビジネスオブジェクト画面のレイアウト編集モードでクラス箱をドラッグ配置し、layouts/class-diagram.yaml へ保存する。
   - object: coverage-report
     usage: ライブ UI 上でシナリオ経路ハイライトと未網羅遷移の色分けを確認する。
 
-scope: [tr-start, tr-cancel, tr-err, tr-fix, tr-sync-biz, tr-revise-biz, tr-inline-biz, tr-done-biz]
-entry: tr-start
+scope: [tr-yaml-reload, tr-nav-objects, tr-layout-edit, tr-nav-buc, tr-open-buc, tr-open-bsc, tr-back-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-yaml-error, tr-yaml-fix]
+entry: tr-yaml-reload
 
 scenarios:
   - id: design-business-happy
-    name: YAML編集をライブ反映しBPMNと網羅状況を確認して完了する
-    purpose: 構造エラーや手戻りなくビジネスレイヤーを記述し、ライブ UI 上で BPMN 図とシナリオ経路ハイライトを確認して完了できることを確かめる。
+    name: YAML編集から設計完了
+    purpose: 構造エラーや手戻りなくビジネスレイヤーを記述し、ライブ UI 上で BPMN 図とシナリオ通過経路を確認して完了できることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
+      - bizspec serve でライブ UI が起動している
     outcome: completed
-    path: [tr-start, tr-sync-biz, tr-done-biz]
+    path: [tr-yaml-reload, tr-open-buc, tr-open-bsc, tr-back-buc]
     steps:
-      - 開発者が bizspec serve でライブ UI を起動し、ビジネスレイヤーの分割 YAML とシナリオを編集・保存する。
-      - ライブ UI が YAML 保存を検知し、最新のビジネス仕様・BPMN 図とシナリオ網羅状況をリアルタイムに反映する。
-      - 開発者が BPMN 図（拡大縮小・全画面・シナリオ経路ハイライト）を確認し、ビジネス設計を完了する。
+      - actor: ビジネスレイヤーの分割 YAML（アクター・ビジネスオブジェクト・作業・ビジネスユースケース・シナリオ）を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証を行い、最新のビジネス仕様・ユースケース図・BPMN 図と確認済み経路数をライブ UI へ自動反映する。
+      - actor: ビジネスユースケース図の楕円または一覧からビジネスユースケースを開く。
+        system: ビジネスユースケースの概要・前提・BPMN 図（確認済み経路付き）・シナリオ一覧を表示する。
+      - actor: シナリオ一覧から各ビジネスシナリオを開く。
+        system: 選択されたシナリオの通過経路を強調した BPMN 図と手順・期待結果を表示する。
+      - actor: 業務フローと網羅状況を確認し、ビジネスユースケース画面へ戻って設計を完了する。
+        system: ビジネスユースケース画面を表示する。
     expected: ビジネスレイヤーが検証済みかつ目視確認済みとなり、作業結果「設計完了」で終わる。
 
-  - id: design-business-inline-edit
-    name: ライブUI上で文言を直接修正してYAMLへ書き戻す
-    purpose: BPMN 図や仕様書本文を見ながら気づいた軽微な文言の誤りを UI 上で直接編集し、コメントや書式を保ったまま該当 YAML へ書き戻せることを確かめる。
+  - id: design-business-layout-edit
+    name: クラス図の配置調整と保存
+    purpose: サイドメニューからビジネスオブジェクト画面を直接開き、レイアウト編集モードでクラス箱をドラッグ配置して layouts/class-diagram.yaml へ保存できることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
+      - bizspec serve でライブ UI が起動している
     outcome: completed
-    path: [tr-start, tr-sync-biz, tr-inline-biz, tr-done-biz]
+    path: [tr-yaml-reload, tr-nav-objects, tr-layout-edit]
     steps:
-      - 開発者がビジネスレイヤーの YAML を保存してライブ UI で仕様書と BPMN 図を確認する。
-      - 開発者が仕様書上の概要や手順などの文言を UI 上で直接編集して確定する。
-      - システムが該当 YAML ファイルの対象箇所だけを最小差分で書き戻し、ライブ UI を即時更新する。
-      - 開発者が反映結果を確認してビジネス設計を完了する。
+      - actor: ビジネスオブジェクトの YAML を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、最新モデルをライブ UI へ自動反映する。
+      - actor: サイドメニューから「ビジネスオブジェクト」を直接開く。
+        system: UML クラス図（全体・グループ別タブ）とビジネスオブジェクト一覧を表示する。
+      - actor: 図ヘッダーの「レイアウト編集：OFF」を ON に切り替え、クラス箱をドラッグ配置して「配置を保存」を押し、確認後に OFF へ戻す。
+        system: 調整後のノード座標を layouts/class-diagram.yaml へ書き戻してクラス図を再描画し、OFF 切替で通常の閲覧状態へ戻る。
+    expected: 調整したクラス図配置が layouts/class-diagram.yaml へ保存された状態で、作業結果「設計完了」で終わる。
+
+  - id: design-business-inline-edit
+    name: UIからの文言書き戻し
+    purpose: サイドバーの文言編集モードを ON にして軽微な文言の誤りを直接編集し、コメントや書式を保ったまま該当 YAML へ書き戻せることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off]
+    steps:
+      - actor: ビジネスレイヤーの YAML を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、最新のビジネス仕様と BPMN 図をライブ UI へ自動反映する。
+      - actor: サイドメニューからビジネスユースケース画面を直接開く。
+        system: ビジネスユースケース仕様と BPMN 図を表示する。
+      - actor: サイドバーの「文言編集モード：OFF」を押して ON に切り替える。
+        system: 編集可能な文言に点線下線を表示し、インライン編集を受け付ける状態へ切り替える。
+      - actor: 仕様書上の概要や手順の文言をクリックして修正し、「保存」を押す。
+        system: 該当 YAML ファイルの対象箇所だけを最小差分で書き戻し、モデルを再読み込みしてライブ UI を即時更新する。
+      - actor: 修正後の文言を確認し、「文言編集モード：ON」を押して OFF へ戻す。
+        system: 開いている編集欄を閉じて通常の閲覧状態へ戻る。
     expected: UI 上の文言修正が該当 YAML へ直接反映された状態で、作業結果「設計完了」で終わる。
 
   - id: design-business-fix-error
-    name: 構造エラー表示を確認してYAMLを修正する
-    purpose: YAML 保存時に構文違反や参照切れ・作業結果遷移の過不足があるとき、ライブ UI 上のエラー表示を見て修正し、最新図へ復帰できることを確かめる。
+    name: 構造エラーの修正
+    purpose: YAML 保存時に構文違反や参照切れ・作業結果遷移の過不足があるとき、画面上部の構造エラー一覧バナーを見て修正し、最新図へ復帰できることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
+      - bizspec serve でライブ UI が起動している
     outcome: completed
-    path: [tr-start, tr-err, tr-fix, tr-sync-biz, tr-done-biz]
+    path: [tr-yaml-reload, tr-yaml-error, tr-yaml-fix]
     steps:
-      - 開発者が構造エラーを含むビジネスレイヤーの YAML を保存する。
-      - ライブ UI が直前の図を保ったまま構造エラー一覧（対象ファイル・要素・理由）を表示する。
-      - 開発者がエラー内容に基づき YAML を修正・保存し、リアルタイム更新された BPMN 図を確認して完了する。
+      - actor: ビジネスレイヤーの初期 YAML を保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、最新のビジネス仕様と BPMN 図をライブ UI へ自動反映する。
+      - actor: 追記・修正時に構文違反や参照切れを含む YAML を保存する（手編集または AI コーディングエージェント）。
+        system: 保存を検知して構造検証を実行し、直前の図を保ったまま画面上部に構造エラー一覧バナー（対象ファイル・要素・理由）を表示する。
+      - actor: エラー一覧で対象ファイルと原因を確認し、YAML を修正して保存する（手編集または AI コーディングエージェント）。
+        system: エラー解消を検知してエラーバナーを消し、最新のビジネス仕様と BPMN 図をライブ UI へ再描画する。
     expected: 構造エラー解消後にライブ UI が最新モデルへ復帰し、作業結果「設計完了」で終わる。
 
   - id: design-business-iterate
-    name: BPMN図と網羅状況を見てYAMLを見直して完了する
+    name: 未網羅の補完と再反映
     purpose: ライブ UI 上の BPMN 図や未網羅遷移の色分けを見て構造やシナリオを編集し直し、再反映を確認して仕上げられることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
+      - bizspec serve でライブ UI が起動している
     outcome: completed
-    path: [tr-start, tr-sync-biz, tr-revise-biz, tr-sync-biz, tr-done-biz]
+    path: [tr-yaml-reload, tr-nav-buc, tr-yaml-reload]
     steps:
-      - 開発者がビジネスレイヤーの初期モデルを保存してライブ UI で BPMN 図と未網羅遷移を確認する。
-      - 開発者が業務フローの抜けや不足シナリオを補うためエディターで YAML を更新・保存する。
-      - 開発者がリアルタイム反映された BPMN 図と網羅状況を確認し、ビジネス設計を完了する。
+      - actor: ビジネスレイヤーの初期モデルを編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を自動更新する。
+      - actor: サイドメニューからビジネスユースケース画面を直接開く。
+        system: BPMN 図と未網羅遷移の色分け、および確認済み経路数を表示する。
+      - actor: 未網羅遷移や流れの抜けを確認し、YAML とシナリオを追加・修正して保存する（手編集または AI コーディングエージェント）。
+        system: 更新を検知して再検証し、再計算した BPMN 図と更新後の確認済み経路数をライブ UI へ自動反映する。
     expected: 反復修正が反映されたビジネスモデルが揃い、作業結果「設計完了」で終わる。
 
   - id: design-business-cancel
-    name: ビジネスレイヤーの設計を途中で中止する
-    purpose: 編集途中で作業を取りやめたとき、作業ディレクトリーへ戻って中止できることを確かめる。
+    name: 設計の途中中止
+    purpose: 編集途中で作業を取りやめたとき、変更を破棄して中止できることを確かめる。
     preconditions:
       - 対象業務の要件検討に着手している
+      - bizspec serve でライブ UI が起動している
     outcome: cancelled
-    path: [tr-start, tr-cancel]
+    path: [tr-yaml-reload]
     steps:
-      - 開発者がモデル編集を開始した後、作成を中止する。
+      - actor: ビジネスレイヤーの YAML を途中まで編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して途中状態のモデルをライブ UI へ反映する。
+      - actor: 作成を途中で中止するため、作業ディレクトリーの未確定変更を取りやめる。
     expected: 作業結果「中止」で終わる。

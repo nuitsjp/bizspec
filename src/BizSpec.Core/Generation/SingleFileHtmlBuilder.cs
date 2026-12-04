@@ -47,17 +47,12 @@ public sealed class SingleFileHtmlBuilder
 
         // 1. Business overview (top page)
         sb.Append("<article class=\"view\" data-route=\"/\">");
-        sb.Append(RenderBusinessOverview(model, isDevMode));
+        sb.Append(RenderBusinessOverview(model, actorsById, sucByTaskId, isDevMode));
         sb.Append("</article>");
 
         // 1. Business -> Business objects (UML class diagram & table)
         sb.Append("<article class=\"view\" data-route=\"/business/objects\">");
         sb.Append(RenderBusinessObjects(model, objectsById, isDevMode));
-        sb.Append("</article>");
-
-        // 1. Business -> Cross-cutting task catalog
-        sb.Append("<article class=\"view\" data-route=\"/business/tasks\">");
-        sb.Append(RenderBusinessTasks(model, actorsById, sucByTaskId, isDevMode));
         sb.Append("</article>");
 
         // 1. Business -> Business use cases + dedicated scenario pages
@@ -94,7 +89,7 @@ public sealed class SingleFileHtmlBuilder
                 var sysRoute = $"/systems/{sys.Id}";
 
                 sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sysRoute)}\">");
-                sb.Append(RenderSystemOverview(sys, sysNumber, tasksById, isDevMode));
+                sb.Append(RenderSystemOverview(model, sys, sysNumber, tasksById, isDevMode));
                 sb.Append("</article>");
 
                 foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
@@ -153,51 +148,114 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("<input type=\"search\" class=\"nav-search\" data-nav-search placeholder=\"仕様を絞り込み...\" aria-label=\"仕様を絞り込み\">");
         sb.Append("</div>");
 
+        const string toggleChevron = "<svg class=\"nav-chev\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M5.5 3.5L10.5 8L5.5 12.5\"/></svg>";
+
         sb.Append("<nav class=\"nav\" data-nav-list>");
 
-        // 1. Business (top)
-        sb.Append("<div class=\"nav-group\" data-nav-group>");
+        // 1. Business (level 1: open by default -> shows level 2 items)
+        sb.Append("<div class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"business\">");
+        sb.Append("<div class=\"nav-row\">");
+        sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"true\" aria-label=\"1. ビジネス を開閉\">{toggleChevron}</button>");
         sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/\" href=\"#/\">1. ビジネス</a>");
-        sb.Append("<div class=\"nav-children\">");
-        sb.Append("<a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/objects\" href=\"#/business/objects\">ビジネスオブジェクト</a>");
-        sb.Append("<a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/tasks\" href=\"#/business/tasks\">作業一覧</a>");
+        sb.Append("</div>");
+        sb.Append("<div class=\"nav-children nav-branch\">");
+        sb.Append("<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/objects\" href=\"#/business/objects\">ビジネスオブジェクト</a></div>");
         foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
         {
-            sb.Append($"<a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/use-cases/{SvgHelper.Esc(buc.Id)}\" href=\"#/business/use-cases/{SvgHelper.Esc(buc.Id)}\">{SvgHelper.Esc(buc.Name)}</a>");
+            var bucRoute = $"/business/use-cases/{buc.Id}";
+            if (buc.Scenarios.Count > 0)
+            {
+                sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"buc:{SvgHelper.Esc(buc.Id)}\">");
+                sb.Append("<div class=\"nav-row\">");
+                sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(buc.Name)} のシナリオを開閉\">{toggleChevron}</button>");
+                sb.Append($"<a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(bucRoute)}\" href=\"#{SvgHelper.Esc(bucRoute)}\">{SvgHelper.Esc(buc.Name)}</a>");
+                sb.Append("</div>");
+                sb.Append("<div class=\"nav-branch nav-scenarios\">");
+                foreach (var sc in buc.Scenarios)
+                {
+                    var scRoute = $"{bucRoute}/scenarios/{sc.Id}";
+                    sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(scRoute)}\" href=\"#{SvgHelper.Esc(scRoute)}\">{SvgHelper.Esc(sc.Name)}</a>");
+                }
+                sb.Append("</div></div>");
+            }
+            else
+            {
+                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(bucRoute)}\" href=\"#{SvgHelper.Esc(bucRoute)}\">{SvgHelper.Esc(buc.Name)}</a></div>");
+            }
         }
         sb.Append("</div></div>");
 
-        // 2. Systems
+        // 2. Systems (level 1: open by default -> shows level 2 systems; level 2 systems collapsed by default)
         if (orderedSystems.Count > 0)
         {
-            sb.Append("<div class=\"nav-group\" data-nav-group>");
+            sb.Append("<div class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"systems\">");
+            sb.Append("<div class=\"nav-row\">");
+            sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"true\" aria-label=\"2. システム を開閉\">{toggleChevron}</button>");
             sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/systems\" href=\"#/systems\">2. システム</a>");
-            sb.Append("<div class=\"nav-children\">");
+            sb.Append("</div>");
+            sb.Append("<div class=\"nav-children nav-branch\">");
             for (var i = 0; i < orderedSystems.Count; i++)
             {
                 var sys = orderedSystems[i];
                 var sysNum = $"2.{i + 1}.";
                 var sysRoute = $"/systems/{sys.Id}";
-                sb.Append("<div class=\"nav-subgroup\" data-nav-subgroup>");
-                sb.Append($"<a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a>");
-                sb.Append("<div class=\"nav-subchildren\">");
-                if (sys.UserInterfaces.Count > 0)
+                var hasSysChildren = sys.UserInterfaces.Count > 0 || sys.SystemUseCases.Count > 0;
+                if (hasSysChildren)
                 {
-                    sb.Append("<div class=\"nav-subheading\">ユーザーインターフェース</div>");
-                    foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
+                    sb.Append($"<div class=\"nav-subgroup nav-tree\" data-nav-subgroup data-nav-tree=\"sys:{SvgHelper.Esc(sys.Id)}\">");
+                    sb.Append("<div class=\"nav-row\">");
+                    sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{sysNum} {SvgHelper.Esc(sys.Name)} を開閉\">{toggleChevron}</button>");
+                    sb.Append($"<a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a>");
+                    sb.Append("</div>");
+                    sb.Append("<div class=\"nav-subchildren nav-branch\">");
+                    if (sys.UserInterfaces.Count == 1)
                     {
-                        sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}/ui/{SvgHelper.Esc(ui.Id)}\" href=\"#{SvgHelper.Esc(sysRoute)}/ui/{SvgHelper.Esc(ui.Id)}\">{SvgHelper.Esc(ui.Name)}</a>");
+                        var ui = sys.UserInterfaces[0];
+                        var uiRoute = $"{sysRoute}/ui/{ui.Id}";
+                        sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(uiRoute)}\" href=\"#{SvgHelper.Esc(uiRoute)}\">画面遷移</a></div>");
                     }
+                    else if (sys.UserInterfaces.Count > 1)
+                    {
+                        sb.Append("<div class=\"nav-subheading\">画面遷移</div>");
+                        foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
+                        {
+                            var uiRoute = $"{sysRoute}/ui/{ui.Id}";
+                            sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(uiRoute)}\" href=\"#{SvgHelper.Esc(uiRoute)}\">{SvgHelper.Esc(ui.Name)}</a></div>");
+                        }
+                    }
+                    if (sys.SystemUseCases.Count > 0)
+                    {
+                        sb.Append("<div class=\"nav-subheading\">システムユースケース</div>");
+                        foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
+                        {
+                            var sucRoute = $"{sysRoute}/use-cases/{suc.Id}";
+                            if (suc.Scenarios.Count > 0)
+                            {
+                                sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"suc:{SvgHelper.Esc(sys.Id)}:{SvgHelper.Esc(suc.Id)}\">");
+                                sb.Append("<div class=\"nav-row\">");
+                                sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(suc.Name)} のシナリオを開閉\">{toggleChevron}</button>");
+                                sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a>");
+                                sb.Append("</div>");
+                                sb.Append("<div class=\"nav-branch nav-scenarios\">");
+                                foreach (var sc in suc.Scenarios)
+                                {
+                                    var scRoute = $"{sucRoute}/scenarios/{sc.Id}";
+                                    sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(scRoute)}\" href=\"#{SvgHelper.Esc(scRoute)}\">{SvgHelper.Esc(sc.Name)}</a>");
+                                }
+                                sb.Append("</div></div>");
+                            }
+                            else
+                            {
+                                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a></div>");
+                            }
+                        }
+                    }
+                    sb.Append("</div></div>");
                 }
-                if (sys.SystemUseCases.Count > 0)
+                else
                 {
-                    sb.Append("<div class=\"nav-subheading\">システムユースケース</div>");
-                    foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
-                    {
-                        sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}/use-cases/{SvgHelper.Esc(suc.Id)}\" href=\"#{SvgHelper.Esc(sysRoute)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>");
-                    }
+                    sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a></div>");
                 }
-                sb.Append("</div></div>");
             }
             sb.Append("</div></div>");
         }
@@ -206,19 +264,19 @@ public sealed class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private string RenderBusinessOverview(BizSpecModel model, bool isDevMode)
+    private string RenderBusinessOverview(
+        BizSpecModel model,
+        Dictionary<string, Actor> actorsById,
+        Dictionary<string, SystemUseCase> sucByTaskId,
+        bool isDevMode)
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"eyebrow\">第 1 部</div>");
         sb.Append("<h1>1. ビジネス</h1>");
-        sb.Append("<p class=\"lead\">業務の単位であるビジネスユースケースと、関わるアクターの全体像です。</p>");
         sb.Append("</header>");
 
-        sb.Append("<section class=\"doc\">");
-        sb.Append("<h2>ビジネスユースケース図</h2>");
-        sb.Append(RenderDiagramCard($"{model.Manifest.Name}（ユースケース図）", _useCaseDiagram.Render(model), ""));
-        sb.Append("<p class=\"note\">楕円をクリックすると、該当するビジネスユースケース仕様書へ移動できます。</p>");
+        sb.Append("<section class=\"section\">");
+        sb.Append(RenderDiagramCard("ビジネスユースケース図", _useCaseDiagram.Render(model), ""));
 
         sb.Append("<h2>ビジネスユースケース一覧</h2>");
         sb.Append(RenderTable(
@@ -245,7 +303,27 @@ public sealed class SingleFileHtmlBuilder
             }),
             firstColName: true));
 
-        sb.Append($"<p class=\"note\">概念構造とクラス図は <a href=\"#/business/objects\">ビジネスオブジェクト（{model.Objects.Count}）</a>、全作業とシステム詳細化の一覧は <a href=\"#/business/tasks\">作業一覧（{model.Tasks.Count}）</a> にまとめています。</p>");
+        sb.Append("<h2>作業一覧</h2>");
+        sb.Append(RenderTable(
+            ["作業", "種類", "担い手", "概要", "システム詳細化"],
+            model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t =>
+            {
+                var actorName = actorsById.TryGetValue(t.Actor, out var a) ? a.Name : t.Actor;
+                var refinement = t.Kind == "manual"
+                    ? "—"
+                    : sucByTaskId.TryGetValue(t.Id, out var suc)
+                        ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>"
+                        : "<span class=\"badge-warn\">未定義</span>";
+                return new[]
+                {
+                    Editable(t.Name, t.SourceFile, ["name"], isDevMode),
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(FormatTaskKind(t.Kind))}</span>",
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(actorName)}</span>",
+                    Editable(t.Summary, t.SourceFile, ["summary"], isDevMode),
+                    refinement,
+                };
+            }),
+            firstColName: true));
         sb.Append("</section>");
         return sb.ToString();
     }
@@ -257,12 +335,10 @@ public sealed class SingleFileHtmlBuilder
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"eyebrow\">第 2 部</div>");
         sb.Append("<h1>2. システム</h1>");
-        sb.Append("<p class=\"lead\">業務の作業を詳細化する対象システムの一覧です。各システムからユーザーインターフェースとシステムユースケースを参照できます。</p>");
         sb.Append("</header>");
 
-        sb.Append("<section class=\"doc\"><h2>システム一覧</h2>");
+        sb.Append("<section class=\"section\"><h2>システム一覧</h2>");
         sb.Append(RenderTable(
             ["システム", "概要", "担う作業", "構成"],
             orderedSystems.Select((sys, idx) =>
@@ -287,6 +363,7 @@ public sealed class SingleFileHtmlBuilder
     }
 
     private string RenderSystemOverview(
+        BizSpecModel model,
         SystemDefinition sys,
         string sysNumber,
         Dictionary<string, BusinessTask> tasksById,
@@ -302,24 +379,12 @@ public sealed class SingleFileHtmlBuilder
         }
         sb.Append("</header>");
 
-        if (sys.UserInterfaces.Count > 0)
-        {
-            sb.Append("<section class=\"doc\"><h2>ユーザーインターフェース</h2>");
-            sb.Append(RenderTable(
-                ["ユーザーインターフェース", "説明", "画面数"],
-                sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal).Select(u => new[]
-                {
-                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(u.Id)}\">{SvgHelper.Esc(u.Name)}</a>",
-                    Editable(u.Description, u.SourceFile, ["description"], isDevMode),
-                    u.Screens.Count.ToString(),
-                }),
-                firstColName: true));
-            sb.Append("</section>");
-        }
-
         if (sys.SystemUseCases.Count > 0)
         {
-            sb.Append("<section class=\"doc\"><h2>システムユースケース</h2>");
+            sb.Append("<section class=\"section\">");
+            sb.Append(RenderDiagramCard("システムユースケース図", _useCaseDiagram.RenderSystem(model, sys), ""));
+
+            sb.Append("<h2>システムユースケース一覧</h2>");
             sb.Append(RenderTable(
                 ["システムユースケース", "種別", "詳細化する作業", "概要", "確認済み経路"],
                 sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal).Select(s =>
@@ -340,6 +405,21 @@ public sealed class SingleFileHtmlBuilder
             sb.Append("</section>");
         }
 
+        if (sys.UserInterfaces.Count > 0)
+        {
+            sb.Append("<section class=\"section\"><h2>ユーザーインターフェース</h2>");
+            sb.Append(RenderTable(
+                ["ユーザーインターフェース", "説明", "画面数"],
+                sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal).Select(u => new[]
+                {
+                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(u.Id)}\">{SvgHelper.Esc(u.Name)}</a>",
+                    Editable(u.Description, u.SourceFile, ["description"], isDevMode),
+                    u.Screens.Count.ToString(),
+                }),
+                firstColName: true));
+            sb.Append("</section>");
+        }
+
         return sb.ToString();
     }
 
@@ -352,12 +432,10 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("<header class=\"hero\">");
         sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a></div>");
         sb.Append("<h1>ビジネスオブジェクト</h1>");
-        sb.Append("<p class=\"lead\">業務が扱う概念とその関係・属性・状態軸を UML クラス図と一覧で定義します。</p>");
         sb.Append("</header>");
 
         var groups = ClassDiagramSvgRenderer.GetOrderedGroups(model);
-        sb.Append("<section class=\"doc\">");
-        sb.Append("<h2>ビジネスオブジェクト図（クラス図）</h2>");
+        sb.Append("<section class=\"section\">");
 
         if (model.Objects.Count == 0)
         {
@@ -366,7 +444,7 @@ public sealed class SingleFileHtmlBuilder
         else if (groups.Count <= 1)
         {
             sb.Append(RenderDiagramCard(
-                $"{model.Manifest.Name}（クラス図）",
+                "ビジネスオブジェクト図（クラス図）",
                 _classDiagram.Render(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode),
                 "",
                 layoutViewKey: isDevMode ? "all" : null));
@@ -384,7 +462,7 @@ public sealed class SingleFileHtmlBuilder
 
             sb.Append("<div class=\"tab-panel is-active\" data-tab-panel=\"all\">");
             sb.Append(RenderDiagramCard(
-                $"{model.Manifest.Name}（クラス図：全体）",
+                "ビジネスオブジェクト図（クラス図：全体）",
                 _classDiagram.Render(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode),
                 "",
                 layoutViewKey: isDevMode ? "all" : null));
@@ -395,7 +473,7 @@ public sealed class SingleFileHtmlBuilder
                 var g = groups[i];
                 sb.Append($"<div class=\"tab-panel\" data-tab-panel=\"g{i}\" hidden>");
                 sb.Append(RenderDiagramCard(
-                    $"{g}（クラス図）",
+                    $"ビジネスオブジェクト図（クラス図：{g}）",
                     _classDiagram.Render(model, groupFilter: g, markerSuffix: $"g{i}", includeLayoutHandles: isDevMode),
                     "",
                     layoutViewKey: isDevMode ? g : null));
@@ -484,44 +562,6 @@ public sealed class SingleFileHtmlBuilder
         return parts.Count > 0 ? string.Join("", parts) : "—";
     }
 
-    private string RenderBusinessTasks(
-        BizSpecModel model,
-        Dictionary<string, Actor> actorsById,
-        Dictionary<string, SystemUseCase> sucByTaskId,
-        bool isDevMode)
-    {
-        var sb = new StringBuilder();
-        sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a></div>");
-        sb.Append("<h1>作業一覧</h1>");
-        sb.Append("<p class=\"lead\">ビジネスユースケース間で共有するすべての作業と、システム詳細化の対応状況です。</p>");
-        sb.Append("</header>");
-
-        sb.Append("<section class=\"doc\">");
-        sb.Append(RenderTable(
-            ["作業", "種類", "担い手", "概要", "システム詳細化"],
-            model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t =>
-            {
-                var actorName = actorsById.TryGetValue(t.Actor, out var a) ? a.Name : t.Actor;
-                var refinement = t.Kind == "manual"
-                    ? "—"
-                    : sucByTaskId.TryGetValue(t.Id, out var suc)
-                        ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>"
-                        : "<span class=\"badge-warn\">未定義</span>";
-                return new[]
-                {
-                    Editable(t.Name, t.SourceFile, ["name"], isDevMode),
-                    $"<span class=\"nowrap\">{SvgHelper.Esc(FormatTaskKind(t.Kind))}</span>",
-                    $"<span class=\"nowrap\">{SvgHelper.Esc(actorName)}</span>",
-                    Editable(t.Summary, t.SourceFile, ["summary"], isDevMode),
-                    refinement,
-                };
-            }),
-            firstColName: true));
-        sb.Append("</section>");
-        return sb.ToString();
-    }
-
     private string RenderBusinessUseCase(
         BizSpecModel model,
         BusinessUseCase buc,
@@ -531,10 +571,12 @@ public sealed class SingleFileHtmlBuilder
         bool isDevMode)
     {
         var sb = new StringBuilder();
-        sb.Append("<section class=\"doc\">");
+        sb.Append("<header class=\"hero\">");
         sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a> / ビジネスユースケース</div>");
         sb.Append($"<h1>{Editable(buc.Name, buc.SourceFile, ["name"], isDevMode)}</h1>");
+        sb.Append("</header>");
 
+        sb.Append("<section class=\"section\">");
         var ends = buc.Nodes.Where(n => n.Kind == "end").ToList();
         sb.Append("<dl class=\"facts\">");
         sb.Append($"<dt>概要</dt><dd>{Editable(buc.Summary, buc.SourceFile, ["summary"], isDevMode)}</dd>");
@@ -562,10 +604,8 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("</ul></dd></dl>");
 
         var coveredCount = buc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal).Count;
-        var statusBar = RenderCoverageBar(coveredCount, buc.Transitions.Count, "下のシナリオを選ぶと、該当経路を強調したシナリオ専用画面へ移動します");
-        sb.Append("<h2>業務の流れ</h2>");
-        sb.Append(RenderDiagramCard($"{buc.Name}（BPMN）", _bpmn.Render(model, buc), statusBar));
-        sb.Append("<p class=\"note\">太い実線が主幹の流れ、控えめな破線が差し戻しです。右上に「詳細 ↗」のある作業ボックスをクリックするとシステム詳細化へ移動できます。</p>");
+        var statusBar = RenderCoverageBar(coveredCount, buc.Transitions.Count, "");
+        sb.Append(RenderDiagramCard("業務の流れ（BPMN）", _bpmn.Render(model, buc), statusBar));
 
         // Clean scenario index table -> navigates to dedicated scenario page
         var transitionsById = buc.Transitions.ToDictionary(t => t.Id, StringComparer.Ordinal);
@@ -678,17 +718,23 @@ public sealed class SingleFileHtmlBuilder
         var sb = new StringBuilder();
         sb.Append(RenderScenarioTopNav(parentHref, buc.Name, index + 1, buc.Scenarios.Count, prevHref, nextHref));
 
-        sb.Append("<section class=\"doc\">");
+        sb.Append("<header class=\"hero\">");
         sb.Append("<div class=\"sc-page-head\">");
         sb.Append($"<div><div class=\"eyebrow\">ビジネスシナリオ</div><h1>{Editable(sc.Name, buc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
         sb.Append($"<span class=\"end-badge\">終わり方：{SvgHelper.Esc(endName)}</span>");
         sb.Append("</div>");
+        sb.Append("</header>");
 
-        sb.Append(RenderDiagramCard($"{sc.Name}（通過経路）", highlightedSvg, ""));
-
+        sb.Append("<section class=\"section\">");
         sb.Append("<dl class=\"facts\">");
         sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, buc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, buc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
+        sb.Append("</dl>");
+
+        sb.Append(RenderDiagramCard("通過経路（BPMN）", highlightedSvg, ""));
+
+        sb.Append("<h2>手順と期待結果</h2>");
+        sb.Append("<dl class=\"facts\">");
         sb.Append("<dt>手順</dt><dd><ol class=\"steps\">");
         for (var i = 0; i < sc.Steps.Count; i++)
         {
@@ -705,26 +751,77 @@ public sealed class SingleFileHtmlBuilder
     private string RenderUserInterface(SystemDefinition sys, string sysNumber, UserInterface ui, bool isDevMode)
     {
         var sb = new StringBuilder();
-        sb.Append("<section class=\"doc\">");
-        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / ユーザーインターフェース</div>");
+        sb.Append("<header class=\"hero\">");
+        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / 画面遷移</div>");
         sb.Append($"<h1>{Editable(ui.Name, ui.SourceFile, ["name"], isDevMode)}</h1>");
-        sb.Append($"<p class=\"lead\">{Editable(ui.Description, ui.SourceFile, ["description"], isDevMode)}</p>");
+        if (!string.IsNullOrWhiteSpace(ui.Description))
+        {
+            sb.Append($"<p class=\"lead\">{Editable(ui.Description, ui.SourceFile, ["description"], isDevMode)}</p>");
+        }
+        sb.Append("</header>");
 
-        sb.Append("<h2>画面遷移</h2>");
-        sb.Append(RenderDiagramCard($"{ui.Name}（ステートマシン図）", _stateMachine.Render(ui), ""));
+        sb.Append("<section class=\"section\">");
+        sb.Append(RenderDiagramCard("画面遷移（ステートマシン図）", _stateMachine.Render(ui), ""));
 
-        var outgoing = ui.Transitions.GroupBy(t => t.From, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.Event).ToList(), StringComparer.Ordinal);
-        sb.Append("<h2>画面</h2>");
-        sb.Append(RenderTable(
-            ["画面", "説明", "そこから出る画面遷移"],
-            ui.Screens.Select(s => new[]
+        var commonOps = ui.Transitions.Where(t => t.From == "*" && t.To == "*").ToList();
+        var globalNavs = ui.Transitions.Where(t => t.From == "*" && t.To != "*").ToList();
+        var screensById = ui.Screens.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        if (commonOps.Count > 0 || globalNavs.Count > 0)
+        {
+            sb.Append("<h2>内部遷移・ダイレクト遷移（全画面共通）</h2>");
+            var rows = new List<string[]>();
+            foreach (var t in commonOps)
             {
-                Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
-                Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
-                outgoing.TryGetValue(s.Id, out var evs) ? SvgHelper.Esc(string.Join("、", evs)) : "—",
-            }),
-            firstColName: true));
+                var effCell = string.IsNullOrWhiteSpace(t.Effect)
+                    ? "—"
+                    : Editable(t.Effect, ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode);
+                rows.Add(["内部遷移", Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode), effCell, "現在画面を維持"]);
+            }
+            foreach (var t in globalNavs)
+            {
+                var dest = screensById.TryGetValue(t.To, out var sc) ? sc.Name : t.To;
+                var effCell = string.IsNullOrWhiteSpace(t.Effect)
+                    ? "—"
+                    : Editable(t.Effect, ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode);
+                rows.Add(["ローカル遷移（サイドメニュー）", Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode), effCell, SvgHelper.Esc(dest)]);
+            }
+            sb.Append(RenderTable(["種別", "アクターの操作・イベント", "システムの振る舞い", "遷移先"], rows, firstColName: true));
+        }
+
+        var screenInternals = ui.Transitions
+            .Where(t => t.From != "*" && string.Equals(t.From, t.To, StringComparison.Ordinal))
+            .GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.FormatLabel()).ToList(), StringComparer.Ordinal);
+        var outgoing = ui.Transitions
+            .Where(t => t.From != "*" && !string.Equals(t.From, t.To, StringComparison.Ordinal))
+            .GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.FormatLabel()).ToList(), StringComparer.Ordinal);
+        sb.Append("<h2>画面</h2>");
+        if (screenInternals.Count > 0)
+        {
+            sb.Append(RenderTable(
+                ["画面", "説明", "内部遷移（画面内操作）", "そこから出る画面遷移"],
+                ui.Screens.Select(s => new[]
+                {
+                    Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
+                    Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
+                    screenInternals.TryGetValue(s.Id, out var ints) ? SvgHelper.Esc(string.Join("、", ints)) : "—",
+                    outgoing.TryGetValue(s.Id, out var evs) ? SvgHelper.Esc(string.Join("、", evs)) : "—",
+                }),
+                firstColName: true));
+        }
+        else
+        {
+            sb.Append(RenderTable(
+                ["画面", "説明", "そこから出る画面遷移"],
+                ui.Screens.Select(s => new[]
+                {
+                    Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
+                    Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
+                    outgoing.TryGetValue(s.Id, out var evs) ? SvgHelper.Esc(string.Join("、", evs)) : "—",
+                }),
+                firstColName: true));
+        }
 
         sb.Append("</section>");
         return sb.ToString();
@@ -749,18 +846,27 @@ public sealed class SingleFileHtmlBuilder
 
         var kindLabel = suc.Kind == "service" ? "サービスユースケース" : "ユーザーユースケース";
         var sb = new StringBuilder();
-        sb.Append("<section class=\"doc\">");
+        sb.Append("<header class=\"hero\">");
         sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / {kindLabel}</div>");
         sb.Append($"<h1>{Editable(suc.Name, suc.SourceFile, ["name"], isDevMode)}</h1>");
+        sb.Append("</header>");
 
         var bucLinks = referencingBucs.Count > 0
             ? "（使用元：" + string.Join("、", referencingBucs.Select(b => $"<a href=\"#/business/use-cases/{SvgHelper.Esc(b.Id)}\">{SvgHelper.Esc(b.Name)}</a>")) + "）"
             : "";
         var actorName = actorsById.TryGetValue(task.Actor, out var a) ? a.Name : task.Actor;
+        UserInterface? targetUi = suc.Kind == "user" && suc.Ui is not null
+            ? sys.UserInterfaces.First(u => u.Id == suc.Ui)
+            : null;
 
+        sb.Append("<section class=\"section\">");
         sb.Append("<dl class=\"facts\">");
         sb.Append($"<dt>詳細化する作業</dt><dd>{SvgHelper.Esc(task.Name)}（{SvgHelper.Esc(FormatTaskKind(task.Kind))}）{bucLinks}</dd>");
         sb.Append($"<dt>担い手</dt><dd>{SvgHelper.Esc(actorName)}</dd>");
+        if (targetUi is not null)
+        {
+            sb.Append($"<dt>画面遷移</dt><dd><a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(targetUi.Id)}\">{SvgHelper.Esc(targetUi.Name)}</a></dd>");
+        }
         sb.Append($"<dt>概要</dt><dd>{Editable(suc.Summary, suc.SourceFile, ["summary"], isDevMode)}</dd>");
         sb.Append($"<dt>きっかけ</dt><dd>{Editable(suc.Trigger, suc.SourceFile, ["trigger"], isDevMode)}</dd>");
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(suc.Preconditions, suc.SourceFile, ["preconditions"], isDevMode)}</dd>");
@@ -768,22 +874,18 @@ public sealed class SingleFileHtmlBuilder
 
         var coveredSet = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
         var totalTransitions = suc.Kind == "service" ? suc.Transitions.Count : suc.Scope.Count;
-        var statusBar = RenderCoverageBar(coveredSet.Count, totalTransitions, "下のシナリオを選ぶと、該当経路を強調したシナリオ専用画面へ移動します");
+        var statusBar = RenderCoverageBar(coveredSet.Count, totalTransitions, "");
 
         if (suc.Kind == "service")
         {
-            sb.Append("<h2>処理の流れ</h2>");
-            sb.Append(RenderDiagramCard($"{suc.Name}（アクティビティ図）", _activity.Render(model, suc), statusBar));
+            sb.Append(RenderDiagramCard("処理の流れ（アクティビティ図）", _activity.Render(model, suc), statusBar));
         }
-        else if (suc.Kind == "user" && suc.Ui is not null)
+        else if (targetUi is not null)
         {
-            var ui = sys.UserInterfaces.First(u => u.Id == suc.Ui);
             var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
-            sb.Append("<h2>画面遷移と、このユースケースの範囲</h2>");
-            sb.Append($"<p class=\"note\">ユーザーインターフェース：<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(ui.Id)}\">{SvgHelper.Esc(ui.Name)}</a></p>");
             sb.Append(RenderDiagramCard(
-                $"{suc.Name}（範囲付きステートマシン図）",
-                _stateMachine.Render(ui, scopeSet, suc.Entry, suc.Scenarios.Count > 0 ? coveredSet : null, markerSuffix: suc.Id),
+                "画面遷移とこのユースケースの範囲（ステートマシン図）",
+                _stateMachine.Render(targetUi, scopeSet, suc.Entry, suc.Scenarios.Count > 0 ? coveredSet : null, markerSuffix: suc.Id),
                 statusBar));
         }
 
@@ -871,27 +973,53 @@ public sealed class SingleFileHtmlBuilder
         var sb = new StringBuilder();
         sb.Append(RenderScenarioTopNav(parentHref, suc.Name, index + 1, suc.Scenarios.Count, prevHref, nextHref));
 
-        sb.Append("<section class=\"doc\">");
+        sb.Append("<header class=\"hero\">");
         sb.Append("<div class=\"sc-page-head\">");
         sb.Append($"<div><div class=\"eyebrow\">{sysNumber} {SvgHelper.Esc(sys.Name)} / システムシナリオ</div><h1>{Editable(sc.Name, suc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
         sb.Append($"<span class=\"end-badge\">作業結果：{SvgHelper.Esc(ocName)}</span>");
         sb.Append("</div>");
+        sb.Append("</header>");
 
-        sb.Append(RenderDiagramCard($"{sc.Name}（通過経路）", diagramSvg, ""));
-
+        sb.Append("<section class=\"section\">");
         sb.Append("<dl class=\"facts\">");
         sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, suc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, suc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
-        sb.Append("<dt>手順</dt><dd><ol class=\"steps\">");
-        for (var i = 0; i < sc.Steps.Count; i++)
-        {
-            sb.Append($"<li>{Editable(sc.Steps[i], suc.SourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString()], isDevMode)}</li>");
-        }
-        sb.Append("</ol></dd>");
+        sb.Append("</dl>");
+
+        var sysDiagTitle = suc.Kind == "service" ? "通過経路（アクティビティ図）" : "通過経路（ステートマシン図）";
+        sb.Append(RenderDiagramCard(sysDiagTitle, diagramSvg, ""));
+
+        sb.Append("<h2>手順と期待結果</h2>");
+        sb.Append("<dl class=\"facts\">");
+        sb.Append("<dt>手順</dt><dd>");
+        sb.Append(RenderSystemScenarioStepsTable(sc, suc.SourceFile, isDevMode));
+        sb.Append("</dd>");
         sb.Append($"<dt>期待結果</dt><dd>{Editable(sc.Expected, suc.SourceFile, ["scenarios", $"id={sc.Id}", "expected"], isDevMode)}</dd>");
         sb.Append($"<dt>終わり方</dt><dd>作業結果「{SvgHelper.Esc(ocName)}」</dd>");
         sb.Append("</dl>");
         sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private static string RenderSystemScenarioStepsTable(SystemScenario sc, string sourceFile, bool isDevMode)
+    {
+        if (sc.Steps.Count == 0) return "—";
+        var sb = new StringBuilder();
+        sb.Append("<div class=\"tbl\"><table class=\"step-table\"><thead><tr>");
+        sb.Append("<th class=\"step-num\">#</th><th class=\"step-col\">アクター</th><th class=\"step-col\">システム</th>");
+        sb.Append("</tr></thead><tbody>");
+        for (var i = 0; i < sc.Steps.Count; i++)
+        {
+            var step = sc.Steps[i];
+            var actorHtml = string.IsNullOrWhiteSpace(step.Actor)
+                ? "<span class=\"step-empty\">—</span>"
+                : Editable(step.Actor, sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "actor"], isDevMode);
+            var systemHtml = string.IsNullOrWhiteSpace(step.System)
+                ? "<span class=\"step-empty\">—</span>"
+                : Editable(step.System, sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "system"], isDevMode);
+            sb.Append($"<tr><td class=\"step-num\">{i + 1}</td><td>{actorHtml}</td><td>{systemHtml}</td></tr>");
+        }
+        sb.Append("</tbody></table></div>");
         return sb.ToString();
     }
 
@@ -927,10 +1055,10 @@ public sealed class SingleFileHtmlBuilder
         if (totalCount == 0) return "";
         var pct = (int)Math.Round(coveredCount * 100.0 / totalCount);
         var badgeCls = coveredCount == totalCount ? "cov-badge cov-ok" : "cov-badge cov-warn";
+        var hintHtml = string.IsNullOrWhiteSpace(hint) ? "" : $"\n          <span class=\"status-hint\">{SvgHelper.Esc(hint)}</span>";
         return $"""
         <div class="diagram-status" data-diagram-status>
-          <span class="{badgeCls}" title="シナリオで確認済みの遷移数 / 全遷移数">確認済み経路 {coveredCount}/{totalCount} ({pct}%)</span>
-          <span class="status-hint">{SvgHelper.Esc(hint)}</span>
+          <span class="{badgeCls}" title="シナリオで確認済みの遷移数 / 全遷移数">確認済み経路 {coveredCount}/{totalCount} ({pct}%)</span>{hintHtml}
         </div>
         """;
     }
@@ -1061,12 +1189,24 @@ public sealed class SingleFileHtmlBuilder
               function refreshSnapshot(){
                 var activeTabBtn = document.querySelector('[data-tab-group] .tab-btn.is-active');
                 var activeTabTarget = activeTabBtn ? activeTabBtn.getAttribute('data-tab-target') : null;
+                var openTrees = [];
+                document.querySelectorAll('[data-nav-tree].is-open').forEach(function(t){
+                  openTrees.push(t.getAttribute('data-nav-tree'));
+                });
                 fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
                   renderErrors(data.errors || []);
                   if (data.ok && data.appHtml){
                     var scrollY = window.scrollY;
                     var app = document.getElementById('app');
                     app.innerHTML = data.appHtml;
+                    if (openTrees.length > 0){
+                      app.querySelectorAll('[data-nav-tree]').forEach(function(t){
+                        var isOpen = openTrees.indexOf(t.getAttribute('data-nav-tree')) !== -1;
+                        t.classList.toggle('is-open', isOpen);
+                        var btn = t.querySelector(':scope > .nav-row > [data-nav-toggle]');
+                        if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                      });
+                    }
                     bindInteractions(app);
                     applyRoute(true);
                     if (activeTabTarget){
@@ -1199,11 +1339,17 @@ public sealed class SingleFileHtmlBuilder
                   }
                 });
               }
+              function closeAllInlineEditors(root){
+                (root || document).querySelectorAll('.inline-editor').forEach(function(ed){
+                  if (typeof ed._cancel === 'function') ed._cancel();
+                });
+              }
               function bindDevEditing(root){
                 bindLayoutEditing(root);
                 root.querySelectorAll('[data-edit-toggle]').forEach(function(btn){
                   btn.addEventListener('click', function(){
                     isEditMode = !isEditMode;
+                    if (!isEditMode) closeAllInlineEditors(document);
                     syncEditModeUI();
                     showToast(isEditMode ? '文言編集モード ON：点線下線の文言をクリックして編集できます' : '文言編集モード OFF（閲覧モード）');
                   });
@@ -1230,11 +1376,14 @@ public sealed class SingleFileHtmlBuilder
                     var cancel = document.createElement('button');
                     cancel.type = 'button'; cancel.textContent = '取消';
                     wrap.append(input, save, cancel);
+                    wrap.addEventListener('click', function(ev){ ev.stopPropagation(); });
                     span.textContent = '';
                     span.appendChild(wrap);
                     input.focus();
                     function restore(val){ span.textContent = val; }
-                    function commit(){
+                    wrap._cancel = function(){ restore(original); };
+                    function commit(ev){
+                      if (ev) ev.stopPropagation();
                       var next = input.value;
                       if (next === original){ restore(original); return; }
                       save.disabled = true;
@@ -1256,10 +1405,10 @@ public sealed class SingleFileHtmlBuilder
                       });
                     }
                     save.addEventListener('click', commit);
-                    cancel.addEventListener('click', function(){ restore(original); });
+                    cancel.addEventListener('click', function(ev){ ev.stopPropagation(); restore(original); });
                     input.addEventListener('keydown', function(ev){
-                      if (ev.key === 'Escape'){ restore(original); }
-                      else if (ev.key === 'Enter' && (!isLong || ev.ctrlKey)){ ev.preventDefault(); commit(); }
+                      if (ev.key === 'Escape'){ ev.stopPropagation(); restore(original); }
+                      else if (ev.key === 'Enter' && (!isLong || ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); commit(); }
                     });
                   });
                 });
@@ -1286,11 +1435,12 @@ public sealed class SingleFileHtmlBuilder
           --err:#dc2626;--err-soft:#fef2f2;--hi:#2563eb;--hi-soft:#eff6ff;
         }
         *{box-sizing:border-box}
+        [hidden]{display:none !important}
         body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 "Segoe UI","Yu Gothic UI","Hiragino Sans",sans-serif}
         a{color:var(--accent);text-decoration:none}
         a:hover{text-decoration:underline}
-        .app-shell{display:grid;grid-template-columns:256px 1fr;min-height:100vh}
-        .sidebar{background:#fff;border-right:1px solid var(--line);padding:18px 14px;position:sticky;top:0;height:100vh;overflow-y:auto}
+        .app-shell{display:grid;grid-template-columns:280px 1fr;min-height:100vh}
+        .sidebar{background:#fff;border-right:1px solid var(--line);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto}
         .brand{padding:0 6px 12px;border-bottom:1px solid var(--line);margin-bottom:12px}
         .brand-name{display:block;font-size:19px;font-weight:800;color:var(--ink);margin-top:2px}
         .brand-summary{margin:6px 0 0;font-size:11.5px;line-height:1.5;color:var(--muted)}
@@ -1304,19 +1454,29 @@ public sealed class SingleFileHtmlBuilder
         .nav-search-wrap{margin-bottom:12px}
         .nav-search{width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font:12.5px inherit;background:#f8fafc;color:var(--ink)}
         .nav-search:focus{outline:none;border-color:var(--accent);background:#fff}
-        .nav-group{margin-bottom:14px}
+        .nav-group{margin-bottom:10px}
+        .nav-group + .nav-group{margin-top:6px;border-top:1px solid #e2e8f0;padding-top:8px}
         .nav-heading{font-size:11px;font-weight:700;color:var(--muted);padding:4px 8px;letter-spacing:.03em}
-        .nav-link{display:block;padding:6px 10px;border-radius:6px;color:var(--ink);font-size:13px;margin:2px 0;line-height:1.4}
+        .nav-row{display:flex;align-items:center;gap:2px}
+        .nav-toggle{flex:0 0 24px;width:24px;height:24px;border:none;background:transparent;color:#475569;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:5px}
+        .nav-toggle:hover{background:#e2e8f0;color:var(--ink)}
+        .nav-chev{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .14s ease}
+        .nav-tree.is-open > .nav-row > .nav-toggle .nav-chev,.nav-tree.is-search-open > .nav-row > .nav-toggle .nav-chev{transform:rotate(90deg)}
+        .nav-spacer{flex:0 0 24px;width:24px;display:inline-block}
+        .nav-branch{display:none}
+        .nav-tree.is-open > .nav-branch,.nav-tree.is-search-open > .nav-branch{display:block}
+        .nav-link{display:block;flex:1;min-width:0;padding:5px 6px;border-radius:6px;color:var(--ink);font-size:13px;margin:1px 0;line-height:1.4;overflow-wrap:anywhere}
         .nav-link:hover{background:#f1f5f9;text-decoration:none}
         .nav-link.is-active{background:var(--accent-soft);color:var(--accent);font-weight:700}
         .nav-chapter{font-weight:700;font-size:13.5px;border-radius:6px}
-        .nav-group + .nav-group .nav-chapter{margin-top:6px;border-top:1px solid #e2e8f0;padding-top:10px}
-        .nav-children{padding-left:10px;border-left:1px solid #e2e8f0;margin:2px 0 4px 10px}
+        .nav-children{padding-left:8px;border-left:1px solid #e2e8f0;margin:2px 0 4px 11px}
         .nav-subchapter{font-weight:700;font-size:12.5px;color:#1e293b}
-        .nav-subchildren{padding-left:10px;border-left:1px solid #e2e8f0;margin:2px 0 6px 10px}
-        .nav-subheading{font-size:10.5px;font-weight:700;color:var(--muted);padding:6px 8px 2px;letter-spacing:.03em}
-        .nav-item-l1{font-size:12.5px;padding:5px 8px}
-        .nav-item-l2{font-size:12px;padding:4px 8px;color:#334155}
+        .nav-subchildren{padding-left:8px;border-left:1px solid #e2e8f0;margin:2px 0 6px 11px}
+        .nav-subheading{font-size:10.5px;font-weight:700;color:var(--muted);padding:8px 8px 2px 32px;letter-spacing:.03em}
+        .nav-item-l1{font-size:12.5px;padding:4px 6px}
+        .nav-item-l2{font-size:12px;padding:4px 6px;color:#334155}
+        .nav-scenarios{padding-left:10px;border-left:1.5px solid #cbd5e1;margin:2px 0 6px 34px}
+        .nav-item-scenario{font-size:12px;padding:3px 8px;color:#475569;line-height:1.4}
         .eyebrow a{color:var(--accent)}
         .content-area{padding:24px 28px 64px;max-width:1220px;width:100%}
         .view{display:none}
@@ -1330,7 +1490,7 @@ public sealed class SingleFileHtmlBuilder
         .note{margin:8px 0 14px;font-size:12.5px;color:var(--muted)}
         .nowrap{white-space:nowrap}
         .badge-warn{display:inline-block;background:var(--warn-soft);color:var(--warn);border:1px solid #fcd34d;border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600}
-        .doc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 24px;margin-bottom:20px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+        .section{margin-bottom:24px}
         /* Dedicated scenario page header & pager */
         .sc-top-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
         .back-link{font-size:13.5px;font-weight:700;color:var(--accent)}
@@ -1339,10 +1499,10 @@ public sealed class SingleFileHtmlBuilder
         .pager-btn:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
         .pager-btn.is-disabled{color:#94a3b8;background:#f8fafc;pointer-events:none}
         .pager-pos{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:42px;text-align:center}
-        .sc-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px;flex-wrap:wrap}
+        .sc-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:6px;flex-wrap:wrap}
         .end-badge{display:inline-block;background:var(--hi-soft);color:#1e40af;border:1px solid #bfdbfe;border-radius:99px;padding:4px 12px;font-size:12.5px;font-weight:700;white-space:nowrap;margin-top:4px}
         .sc-link{font-weight:600}
-        .facts{display:grid;grid-template-columns:130px 1fr;gap:8px 16px;margin:14px 0}
+        .facts{display:grid;grid-template-columns:130px 1fr;gap:8px 16px;margin:0 0 18px}
         .facts dt{font-weight:700;color:var(--muted)}
         .facts dd{margin:0}
         .plain,.post-groups{margin:0;padding-left:18px}
@@ -1351,12 +1511,16 @@ public sealed class SingleFileHtmlBuilder
         .outcome-item{margin-bottom:4px}
         .outcome-item:last-child{margin-bottom:0}
         .steps{margin:0;padding-left:20px}
+        .facts dd .tbl{margin:0}
+        .step-table .step-num{width:42px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+        .step-table .step-col{width:calc(50% - 21px)}
+        .step-empty{color:#94a3b8}
         .tbl{overflow-x:auto;margin:8px 0 14px}
-        table{width:100%;border-collapse:collapse;font-size:13.5px}
+        table{width:100%;border-collapse:collapse;font-size:13.5px;background:#fff}
         th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
         th{background:#f1f5f9;font-weight:700;white-space:nowrap}
         .col-name{min-width:185px}
-        details.ref-fold{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#f8fafc}
+        details.ref-fold{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff}
         details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--muted)}
         /* Error overlay in dev mode */
         .error-banner{position:sticky;top:0;z-index:5000;background:var(--err-soft);border-bottom:2px solid var(--err);color:#7f1d1d;padding:12px 20px;font-size:13px}
@@ -1371,7 +1535,7 @@ public sealed class SingleFileHtmlBuilder
         .inline-editor button.save-btn{background:var(--accent);color:#fff;border-color:var(--accent)}
         .toast{position:fixed;bottom:18px;right:18px;z-index:9999;background:#0f172a;color:#fff;padding:8px 14px;border-radius:8px;font-size:12.5px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
         /* Interactive diagram card */
-        .diagram-card{border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden;margin:10px 0}
+        .diagram-card{border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden;margin:10px 0 18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
         .diagram-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid var(--line);flex-wrap:wrap}
         .diagram-title{font-size:13px;font-weight:700;color:var(--ink)}
         .diagram-controls{display:flex;align-items:center;gap:6px}
@@ -1405,6 +1569,7 @@ public sealed class SingleFileHtmlBuilder
         .fn,.fna{font-size:12.5px;fill:#0f172a;font-weight:600}
         .fno{font-size:12.5px;fill:#94a3b8;font-weight:600}
         .fl{fill:none;stroke:#1e293b;stroke-width:1.7}
+        .fl-local{stroke:#475569;stroke-width:1.5}
         .fl-loop{stroke:#64748b;stroke-width:1.3;stroke-opacity:.65;stroke-dasharray:5 3}
         .fl-sub{stroke-opacity:.68}
         .fl2{fill:none;stroke:#0f766e;stroke-width:2.2}
@@ -1416,16 +1581,36 @@ public sealed class SingleFileHtmlBuilder
         .fmo{fill:none;stroke:#1e293b;stroke-width:1.6}
         .fmi{fill:none;stroke:#0f766e;stroke-width:2}
         .fmm{fill:none;stroke:#cbd5e1;stroke-width:1.4}
+        .fmhi{fill:none;stroke:#2563eb;stroke-width:2.2}
         .fa2c{fill:#0f766e;stroke:#fff;stroke-width:2}
-        .pill rect{fill:#ffffff;fill-opacity:.92;stroke:none}
-        .ft{font-size:11.5px;fill:#0f172a;font-weight:600}
+        .pill rect{fill:#ffffff;fill-opacity:.94;stroke:none}
+        .ft{font-size:11px;fill:#0f172a;font-weight:600}
+        .ft-eff{font-size:10.5px;fill:#475569;font-weight:500}
+        .ft-hi{fill:#1d4ed8 !important;font-weight:700 !important}
         .ft-loop{fill:#64748b;font-weight:500}
-        .fs{font-size:11.5px;fill:#475569}
+        .fs{font-size:10.5px;fill:#94a3b8}
         .ffr{fill:#fff;stroke:#64748b;stroke-width:1.3}
         .fft{fill:#f1f5f9;stroke:#64748b;stroke-width:1.3}
         .ffn{font-size:12px;font-weight:700;fill:#1e293b}
         .flg{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1}
         .flt{font-size:11.5px;fill:#334155}
+        .stm-comp{fill:#ffffff;stroke:#475569;stroke-width:1.5}
+        .stm-comp-hdr{fill:#f1f5f9;stroke:none}
+        .stm-comp-title{font-size:12.5px;font-weight:700;fill:#1e293b}
+        .stm-comp-div{stroke:#94a3b8;stroke-width:1.2}
+        .stm-sub-div{stroke:#cbd5e1;stroke-width:1.1}
+        .stm-sub-ev{font-size:10.5px;font-weight:600;fill:#0f172a}
+        .stm-sub-ef{font-size:10px;font-weight:500;fill:#475569}
+        .stm-it-bg{fill:none;stroke:none}
+        .stm-it-in{fill:#f0fdfa;stroke:#99f6e4;stroke-width:1}
+        .stm-it-uncovered{fill:#fffbeb;stroke:#f59e0b;stroke-width:1.4}
+        .stm-it-hi{fill:#eff6ff;stroke:#2563eb;stroke-width:1.6}
+        .stm-it-ev{font-size:11.5px;font-weight:600;fill:#0f172a}
+        .stm-it-ef{font-size:11.5px;font-weight:500;fill:#475569}
+        .stm-it-txt-in{fill:#0f766e}
+        .stm-it-txt-out{fill:#94a3b8;font-weight:500}
+        .stm-it-txt-hi{fill:#1d4ed8;font-weight:700}
+        .stm-ci-entry{font-size:10.5px;font-weight:700;fill:#0f766e}
         .uc-boundary{fill:#f8fafc;stroke:#64748b;stroke-width:1.4}
         .uc-boundary-title{font-size:13px;font-weight:700;fill:#1e293b}
         .uc-assoc{stroke:#475569;stroke-width:1.6}
@@ -1463,8 +1648,8 @@ public sealed class SingleFileHtmlBuilder
         .is-layout-edit .cd-box[data-node-id]:hover .cd-rect{stroke:var(--hi);stroke-width:2.2;fill:var(--hi-soft)}
         .is-layout-edit .cd-box.is-dragging-box .cd-rect{stroke:var(--hi);stroke-width:2.5;fill:var(--hi-soft)}
         /* Tabs & object list helpers */
-        .tab-bar{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 8px}
-        .tab-btn{border:1px solid var(--line);background:#f8fafc;color:var(--ink);border-radius:6px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
+        .tab-bar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+        .tab-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
         .tab-btn:hover{border-color:var(--accent);color:var(--accent)}
         .tab-btn.is-active{background:var(--accent);border-color:var(--accent);color:#fff}
         .obj-stereo{font-size:11px;color:var(--muted);font-weight:600}
@@ -1504,6 +1689,23 @@ public sealed class SingleFileHtmlBuilder
             });
           }
 
+          function setTreeOpen(tree, open){
+            if (!tree) return;
+            tree.classList.toggle('is-open', open);
+            var btn = tree.querySelector(':scope > .nav-row > [data-nav-toggle]');
+            if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          }
+
+          function expandAncestors(el){
+            var cur = el ? el.parentElement : null;
+            while (cur){
+              if (cur.matches && cur.matches('[data-nav-tree]')){
+                setTreeOpen(cur, true);
+              }
+              cur = cur.parentElement;
+            }
+          }
+
           function applyRoute(preserveScroll){
             exitAllFullscreen();
             var route = currentRoute();
@@ -1518,45 +1720,75 @@ public sealed class SingleFileHtmlBuilder
               views[0].classList.add('is-active');
               activeView = views[0];
             }
-            var navHighlightRoute = activeView
-              ? (activeView.getAttribute('data-parent-route') || activeView.getAttribute('data-route'))
-              : '/';
+            var targetRoute = activeView ? activeView.getAttribute('data-route') : '/';
+            var activeLink = null;
             document.querySelectorAll('[data-nav-route]').forEach(function(a){
-              a.classList.toggle('is-active', a.getAttribute('data-nav-route') === navHighlightRoute);
+              if (a.getAttribute('data-nav-route') === targetRoute){
+                activeLink = a;
+              }
             });
+            if (!activeLink && activeView){
+              var fallbackRoute = activeView.getAttribute('data-parent-route');
+              if (fallbackRoute){
+                document.querySelectorAll('[data-nav-route]').forEach(function(a){
+                  if (a.getAttribute('data-nav-route') === fallbackRoute){
+                    activeLink = a;
+                  }
+                });
+              }
+            }
+            document.querySelectorAll('[data-nav-route]').forEach(function(a){
+              a.classList.toggle('is-active', a === activeLink);
+            });
+            if (activeLink){
+              expandAncestors(activeLink);
+            }
             if (!preserveScroll) window.scrollTo(0, 0);
           }
 
           function bindInteractions(root){
+            root.querySelectorAll('[data-nav-toggle]').forEach(function(btn){
+              btn.addEventListener('click', function(e){
+                e.preventDefault();
+                e.stopPropagation();
+                var tree = btn.closest('[data-nav-tree]');
+                if (!tree) return;
+                setTreeOpen(tree, !tree.classList.contains('is-open'));
+              });
+            });
+
             var searchInput = root.querySelector('[data-nav-search]');
             if (searchInput){
               searchInput.addEventListener('input', function(){
                 var q = searchInput.value.trim().toLowerCase();
-                root.querySelectorAll('[data-nav-group]').forEach(function(grp){
-                  var subgroups = grp.querySelectorAll('[data-nav-subgroup]');
-                  subgroups.forEach(function(sg){
-                    var sgLinks = sg.querySelectorAll('.nav-link');
-                    var sgVisible = 0;
-                    sgLinks.forEach(function(a){
-                      var show = !q || a.textContent.toLowerCase().indexOf(q) !== -1;
-                      a.hidden = !show;
-                      if (show) sgVisible++;
+                var nav = root.querySelector('[data-nav-list]');
+                if (!nav) return;
+                if (!q){
+                  nav.querySelectorAll('[hidden]').forEach(function(el){ el.hidden = false; });
+                  nav.querySelectorAll('.is-search-open').forEach(function(el){ el.classList.remove('is-search-open'); });
+                  return;
+                }
+                nav.querySelectorAll('.nav-subheading').forEach(function(sh){ sh.hidden = true; });
+                nav.querySelectorAll('.nav-row, .nav-item-scenario').forEach(function(el){
+                  var link = el.matches('.nav-link') ? el : el.querySelector('.nav-link');
+                  if (!link) return;
+                  var match = link.textContent.toLowerCase().indexOf(q) !== -1;
+                  el.hidden = !match;
+                });
+                var trees = Array.prototype.slice.call(nav.querySelectorAll('[data-nav-tree]')).reverse();
+                trees.forEach(function(tree){
+                  var ownRow = tree.querySelector(':scope > .nav-row');
+                  var ownMatch = ownRow && !ownRow.hidden;
+                  var branch = tree.querySelector(':scope > .nav-branch');
+                  var childMatch = false;
+                  if (branch){
+                    branch.querySelectorAll('.nav-row, .nav-item-scenario').forEach(function(el){
+                      if (!el.hidden) childMatch = true;
                     });
-                    sg.querySelectorAll('.nav-subheading').forEach(function(sh){ sh.hidden = !!q; });
-                    sg.hidden = sgVisible === 0;
-                  });
-                  var links = grp.querySelectorAll('.nav-link');
-                  var visibleCount = 0;
-                  links.forEach(function(a){
-                    if (!a.closest('[data-nav-subgroup]')){
-                      var show = !q || a.textContent.toLowerCase().indexOf(q) !== -1;
-                      a.hidden = !show;
-                      if (show) visibleCount++;
-                    } else if (!a.hidden){
-                      visibleCount++;
-                    }
-                  });
-                  grp.hidden = visibleCount === 0;
+                  }
+                  if (childMatch && ownRow) ownRow.hidden = false;
+                  tree.hidden = !(ownMatch || childMatch);
+                  tree.classList.toggle('is-search-open', childMatch);
                 });
               });
             }

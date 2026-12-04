@@ -56,6 +56,32 @@ public sealed class YamlPatcherTests : IDisposable
     }
 
     [Fact]
+    public void PatchText_UpdatesActorAndSystemStepFieldsInSystemScenario()
+    {
+        const string yaml = """
+            id: sample-uc
+            scenarios:
+              - id: s1
+                steps:
+                  - actor: 元のアクター操作
+                    system: 元のシステム応答
+            """;
+
+        var patcher = new YamlTextPatcher();
+        var updated1 = patcher.PatchText(yaml, ["scenarios", "id=s1", "steps", "0", "actor"], "新しいアクター操作", out var err1);
+        Assert.Null(err1);
+        Assert.NotNull(updated1);
+        Assert.Contains("actor: 新しいアクター操作", updated1);
+        Assert.Contains("system: 元のシステム応答", updated1);
+
+        var updated2 = patcher.PatchText(updated1!, ["scenarios", "id=s1", "steps", "0", "system"], "新しいシステム応答", out var err2);
+        Assert.Null(err2);
+        Assert.NotNull(updated2);
+        Assert.Contains("actor: 新しいアクター操作", updated2);
+        Assert.Contains("system: 新しいシステム応答", updated2);
+    }
+
+    [Fact]
     public void ApplyEdit_RejectsPathTraversalOutsideModelRoot()
     {
         var root = CreateTempDir();

@@ -160,7 +160,8 @@ public sealed class ValidationTests : IDisposable
                 purpose: 確認
                 outcome: ok
                 path: [t1, t2]
-                steps: ["処理する"]
+                steps:
+                  - system: 処理する
                 expected: "完了"
             """);
 
@@ -225,7 +226,9 @@ public sealed class ValidationTests : IDisposable
                 purpose: 確認
                 outcome: done
                 path: [tr1]
-                steps: ["操作する"]
+                steps:
+                  - actor: 操作する
+                    system: 画面を更新する
                 expected: "完了"
             """);
 
@@ -258,5 +261,127 @@ public sealed class ValidationTests : IDisposable
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Message.Contains("循環しています"));
         Assert.Contains(result.Errors, e => e.Message.Contains("未定義のビジネスオブジェクト 'missing-obj'"));
+    }
+
+    [Fact]
+    public void Validate_SystemScenarioEmptyStep_ReportsError()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "sys-a", "ui"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "sys-a", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: empty-step\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - id: user\n    name: 利用者\n    role: 操作\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t1.yaml"), """
+            id: t1
+            name: 作業1
+            kind: user
+            actor: user
+            summary: 概要
+            outcomes:
+              - id: done
+                name: 完了
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "system.yaml"), "id: sys-a\nname: システムA\n");
+        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "ui", "ui-a.yaml"), """
+            id: ui-a
+            name: UI-A
+            description: 説明
+            initial_screen: s1
+            screens:
+              - { id: s1, name: 画面1, description: 説明 }
+            transitions:
+              - { id: tr1, from: s1, event: 操作, to: s1 }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "use-cases", "uc-a.yaml"), """
+            id: uc-a
+            kind: user
+            refines: t1
+            ui: ui-a
+            name: UC-A
+            summary: 概要
+            trigger: 開始
+            scope: [tr1]
+            entry: tr1
+            scenarios:
+              - id: sc1
+                name: 空ステップあり
+                purpose: 確認
+                outcome: done
+                path: [tr1]
+                steps:
+                  - actor: ""
+                    system: ""
+                expected: "完了"
+            """);
+
+        var result = new ModelValidator().LoadAndValidate(dir);
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-a/use-cases/uc-a.yaml" && e.Message.Contains("actor と system が両方空"));
+    }
+
+    [Fact]
+    public void Validate_UiCommonInternalTransition_ValidatesContinuityAndRejectsInvalidWildcardTo()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "sys-a", "ui"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "sys-a", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: common-tr\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - id: user\n    name: 利用者\n    role: 操作\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t1.yaml"), """
+            id: t1
+            name: 作業1
+            kind: user
+            actor: user
+            summary: 概要
+            outcomes:
+              - id: done
+                name: 完了
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "system.yaml"), "id: sys-a\nname: システムA\n");
+        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "ui", "ui-a.yaml"), """
+            id: ui-a
+            name: UI-A
+            description: 説明
+            initial_screen: s1
+            screens:
+              - { id: s1, name: 画面1, description: 説明 }
+              - { id: s2, name: 画面2, description: 説明 }
+            transitions:
+              - { id: tr-common, from: "*", event: 共通操作, to: "*" }
+              - { id: tr-move, from: s1, event: 移動, to: s2 }
+              - { id: tr-bad, from: s1, event: 不正, to: "*" }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "use-cases", "uc-a.yaml"), """
+            id: uc-a
+            kind: user
+            refines: t1
+            ui: ui-a
+            name: UC-A
+            summary: 概要
+            trigger: 開始
+            scope: [tr-common, tr-move]
+            entry: tr-common
+            scenarios:
+              - id: sc1
+                name: 共通操作経由
+                purpose: 確認
+                outcome: done
+                path: [tr-common, tr-move, tr-common]
+                steps:
+                  - actor: 操作する
+                    system: 応答する
+                expected: "完了"
+            """);
+
+        var result = new ModelValidator().LoadAndValidate(dir);
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-a/ui/ui-a.yaml" && e.Message.Contains("遷移先画面 '*'"));
+        Assert.DoesNotContain(result.Errors, e => e.Message.Contains("連続していません"));
     }
 }

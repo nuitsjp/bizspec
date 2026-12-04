@@ -3,10 +3,11 @@ kind: user
 refines: share-docs
 ui: bizspec-cli-viewer
 name: 仕様書と図の共有
-summary: 検証済みの論理モデルから bizspec で単一自己完結 HTML を書き出す。配布用表示を確かめたうえで関係者へ渡し、レビューを依頼する。
+summary: ライブ UI のサイドバーにある「単一HTMLを書き出す」操作（または CLI の bizspec export）で配布用の単一自己完結 HTML ファイルを書き出し、関係者へ共有する。
 trigger: システムレイヤーの詳細化が完了し、関係者へ仕様書と図を共有する準備が整った。
 preconditions:
   - 論理モデルが構造検証に合格し、対象範囲の網羅状況が確認済みである
+  - bizspec serve でライブ UI が起動している
 objects:
   - object: logical-model
     usage: 検証済みの分割 YAML 群を読み込み、仕様書と図の生成元として参照する。
@@ -17,31 +18,34 @@ objects:
   - object: spec-docs
     usage: オフラインでも閲覧できる配布用の単一自己完結 HTML ファイルを書き出す。
 
-scope: [tr-export, tr-verify-dist, tr-share-done]
-entry: tr-export
+scope: [tr-export-html]
+entry: tr-export-html
 
 scenarios:
   - id: share-docs-happy
-    name: 単一HTMLを書き出して関係者へ共有する
-    purpose: 検証済みの論理モデルから単一自己完結 HTML を書き出し、そのまま関係者へ共有できることを確かめる。
+    name: 単一HTMLの書き出し共有
+    purpose: ライブ UI の「単一HTMLを書き出す」操作で配布用の単一自己完結 HTML ファイルを書き出し、そのまま関係者へ共有できることを確かめる。
     preconditions:
       - 論理モデルが検証済みである
+      - bizspec serve でライブ UI が起動している
     outcome: shared
-    path: [tr-export, tr-share-done]
+    path: [tr-export-html]
     steps:
-      - 開発者が bizspec export コマンドまたはライブ UI の書き出し操作で配布用の単一 HTML を書き出す。
-      - 開発者が出力された単一 HTML ファイルを関係者へ渡し、レビューを依頼する。
+      - actor: サイドバーの「単一HTMLを書き出す」を押す。
+        system: 検証済みの論理モデルとレイアウト定義から、開発用編集 UI とレイアウト編集 UI を除いた配布用の単一自己完結 HTML ファイルを生成してダウンロードさせる。
+      - actor: 書き出された単一 HTML ファイルを関係者へ渡し、レビューを依頼する。
     expected: 最新の論理モデルに対応する配布用仕様書（単一 HTML）が共有済みになり、作業結果「共有済み」で終わる。
 
   - id: share-docs-verify-dist
-    name: 配布用HTMLの表示とシナリオ経路をブラウザーで確認してから共有する
-    purpose: 書き出した単一 HTML をブラウザーで開き、開発用編集 UI が含まれないことと BPMN/UML 図・シナリオ専用画面が正しく表示されることを確かめてから共有できることを確かめる。
+    name: 配布用HTMLの確認後共有
+    purpose: 書き出した単一 HTML ファイルに開発用編集 UI が含まれないことと BPMN/UML 図・シナリオ専用画面の表示を確かめてから共有できることを確かめる。
     preconditions:
       - 論理モデルが検証済みである
+      - bizspec serve でライブ UI が起動している
     outcome: shared
-    path: [tr-export, tr-verify-dist, tr-share-done]
+    path: [tr-export-html]
     steps:
-      - 開発者が bizspec export コマンドまたはライブ UI の書き出し操作で配布用の単一 HTML を書き出す。
-      - 開発者が出力された単一 HTML をブラウザーで開き、開発用編集 UI が非表示であること、BPMN/UML 図およびシナリオ専用画面の表示に崩れがないことを確かめる。
-      - 開発者が確認済みの単一 HTML ファイルを関係者へ渡し、レビューを依頼する。
+      - actor: サイドバーの「単一HTMLを書き出す」を押す。
+        system: 検証済みの論理モデルとレイアウト定義から、開発用編集 UI とレイアウト編集 UI を除いた配布用の単一自己完結 HTML ファイルを生成してダウンロードさせる。
+      - actor: 出力された単一 HTML ファイルをブラウザーで開き、開発用編集 UI の非表示と BPMN/UML 図・シナリオ専用画面の表示に崩れがないことを確かめたうえで関係者へ共有する。
     expected: 配布用表示が確認された単一 HTML が共有済みになり、作業結果「共有済み」で終わる。

@@ -1,5 +1,5 @@
 id: specification-agreement
-name: 業務・システム仕様の作成とテスト十分性の合意
+name: 仕様の作成と合意
 summary: 開発者がライブ UI で図と網羅状況を確認しながらビジネス・システム仕様を設計する。共有した単一 HTML を通じて、関係者と仕様の妥当性およびテスト十分性に一体で合意する。
 trigger: 対象システムの開発または仕様変更に伴い、業務とシステムの仕様およびテスト十分性を作成・確認する必要が生じた。
 preconditions:
@@ -43,6 +43,7 @@ transitions:
   - { id: business-cancelled, from: design-business-layer, outcome: cancelled,        to: creation-cancelled }
   - { id: system-completed,   from: refine-system-layer,   outcome: completed,        to: share-docs }
   - { id: revisit-business,   from: refine-system-layer,   outcome: revisit-business, to: design-business-layer }
+  - { id: system-cancelled,   from: refine-system-layer,   outcome: cancelled,        to: creation-cancelled }
   - { id: docs-shared,        from: share-docs,            outcome: shared,           to: review-spec }
   - { id: spec-agreed,        from: review-spec,           outcome: agreed,           to: spec-agreed }
   - { id: revise-business,    from: review-spec,           outcome: revise-business,  to: design-business-layer }
@@ -50,7 +51,7 @@ transitions:
 
 scenarios:
   - id: happy-path
-    name: ビジネス設計とシステム詳細化を経て仕様とテスト十分性に合意する
+    name: 初回レビューで合意
     purpose: 見直しや修正依頼がなく進み、HTML で可視化確認しながら作成した仕様とテスト十分性に合意できることを確かめる。
     preconditions:
       - 対象業務・システムの要件が把握されている
@@ -63,7 +64,7 @@ scenarios:
     expected: 論理モデルが検証済みかつ合意済み、仕様書と図が共有済みになり、「合意完了」で終わる。
 
   - id: revisit-business-during-refinement
-    name: システム詳細化中に業務の抜けに気づきビジネスレイヤーを見直す
+    name: 詳細化中のビジネス見直し
     purpose: システム詳細化の過程で業務フローや作業の不備が見つかったとき、ビジネスレイヤー設計へ戻って直し、改めて詳細化・合意できることを確かめる。
     preconditions:
       - 対象業務・システムの要件が把握されている
@@ -76,7 +77,7 @@ scenarios:
     expected: ビジネスレイヤーとシステムレイヤーが整合した状態で「合意完了」で終わる。
 
   - id: revise-business-after-review
-    name: 関係者のビジネス修正依頼を受けてビジネス設計から見直し合意する
+    name: 指摘によるビジネス修正
     purpose: 関係者から業務フローやビジネスシナリオの修正依頼を受けたとき、ビジネス設計とシステム詳細化を見直して合意できることを確かめる。
     preconditions:
       - 対象業務・システムの要件が把握されている
@@ -89,7 +90,7 @@ scenarios:
     expected: 指摘を反映した仕様書と図が共有済みになり、「合意完了」で終わる。
 
   - id: revise-system-after-review
-    name: 関係者のシステム修正依頼を受けてシステム詳細化を見直し合意する
+    name: 指摘によるシステム修正
     purpose: 関係者から画面遷移・処理遷移・システムシナリオの修正依頼を受けたとき、システム詳細化を見直して合意できることを確かめる。
     preconditions:
       - 対象業務・システムの要件が把握されている
@@ -102,11 +103,22 @@ scenarios:
     expected: 指摘を反映した仕様書と図が共有済みになり、「合意完了」で終わる。
 
   - id: cancel-creation
-    name: ビジネスレイヤーの設計途中で作成を中止する
+    name: ビジネス設計の中止
     purpose: 開発者がビジネスレイヤー設計の途中で中止したとき、共有や合意を行わずに終わることを確かめる。
     preconditions:
       - 対象業務の要件検討に着手している
     path: [start-design, business-cancelled]
     steps:
       - 開発者がビジネスレイヤーの設計に着手した後、作成を中止する。
+    expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。
+
+  - id: cancel-refinement
+    name: システム詳細化の中止
+    purpose: ビジネスレイヤー設計の完了後、開発者がシステムレイヤー詳細化の途中で中止したとき、共有や合意を行わずに終わることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+    path: [start-design, business-completed, system-cancelled]
+    steps:
+      - 開発者がビジネスレイヤーを設計して完了する。
+      - 開発者がシステムレイヤーの詳細化に着手した後、作成を中止する。
     expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。
