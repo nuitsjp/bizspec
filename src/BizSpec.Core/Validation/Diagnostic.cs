@@ -5,6 +5,7 @@ namespace BizSpec.Core.Validation;
 public enum DiagnosticSeverity
 {
     Error,
+    Warning,
     Info,
 }
 
@@ -28,7 +29,12 @@ public sealed record Diagnostic(
 
     public override string ToString()
     {
-        var tag = Severity == DiagnosticSeverity.Error ? "ERROR" : "INFO";
+        var tag = Severity switch
+        {
+            DiagnosticSeverity.Error => "ERROR",
+            DiagnosticSeverity.Warning => "WARN",
+            _ => "INFO",
+        };
         var loc = string.IsNullOrEmpty(Element) ? FilePath : $"{FilePath} ({Element})";
         return $"[{tag}] {loc}: {Message}";
     }
@@ -39,6 +45,7 @@ public sealed class ValidationResult
     public BizSpecModel? Model { get; }
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
     public IReadOnlyList<Diagnostic> Errors { get; }
+    public IReadOnlyList<Diagnostic> Warnings { get; }
     public IReadOnlyList<Diagnostic> Infos { get; }
     public bool IsValid => Errors.Count == 0 && Model is not null;
 
@@ -48,6 +55,7 @@ public sealed class ValidationResult
         var sorted = diagnostics.Order().ToList();
         Diagnostics = sorted;
         Errors = sorted.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        Warnings = sorted.Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
         Infos = sorted.Where(d => d.Severity == DiagnosticSeverity.Info).ToList();
     }
 }

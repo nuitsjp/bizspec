@@ -443,7 +443,40 @@ public sealed class ModelValidator
             }
         }
 
-        // Scenarios
+        // Parallel gateway (fork / join) arity checks
+        var inCounts = buc.Transitions
+            .GroupBy(t => t.To, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var outCounts = buc.Transitions
+            .GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        foreach (var node in buc.Nodes)
+        {
+            if (node.Kind == "fork")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"並行分岐 '{node.Id}' に入る遷移がありません。");
+                }
+                if (outCounts.GetValueOrDefault(node.Id) < 2)
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"並行分岐 '{node.Id}' から出る遷移は 2 本以上必要です。");
+                }
+            }
+            else if (node.Kind == "join")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 2)
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"並行合流 '{node.Id}' に入る遷移は 2 本以上必要です。");
+                }
+                if (outCounts.GetValueOrDefault(node.Id) != 1)
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"並行合流 '{node.Id}' から出る遷移はちょうど 1 本必要です。");
+                }
+            }
+        }
+
+        // Scenarios (validated with BPMN token semantics supporting fork/join parallelism)
         var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sc in buc.Scenarios)
         {
@@ -468,24 +501,10 @@ public sealed class ModelValidator
             }
             if (!validPath) continue;
 
-            var firstFrom = transitions[sc.Path[0]].From;
-            if (nodes.TryGetValue(firstFrom, out var firstNode) && firstNode.Kind != "start")
+            var sim = BusinessFlowSimulator.Simulate(buc, sc, nodes, transitions);
+            foreach (var err in sim.Errors)
             {
-                Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", $"path が始点から始まっていません（先頭節点: '{firstFrom}'）。");
-            }
-            var lastTo = transitions[sc.Path[^1]].To;
-            if (nodes.TryGetValue(lastTo, out var lastNode) && lastNode.Kind != "end")
-            {
-                Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", $"path が終点で終わっていません（終端節点: '{lastTo}'）。");
-            }
-            for (var i = 0; i < sc.Path.Count - 1; i++)
-            {
-                var cur = transitions[sc.Path[i]];
-                var next = transitions[sc.Path[i + 1]];
-                if (!string.Equals(cur.To, next.From, StringComparison.Ordinal))
-                {
-                    Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", $"path の遷移 '{cur.Id}' (→{cur.To}) と '{next.Id}' ({next.From}→) が連続していません。");
-                }
+                Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", err);
             }
         }
 

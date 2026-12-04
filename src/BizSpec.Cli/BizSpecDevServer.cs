@@ -79,6 +79,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
                 ok = result.IsValid,
                 appHtml,
                 errors = result.Errors.Select(d => new { d.FilePath, d.Element, d.Message }),
+                warnings = result.Warnings.Select(d => new { d.FilePath, d.Element, d.Message }),
                 infos = result.Infos.Select(d => new { d.FilePath, d.Element, d.Message }),
             }, JsonOptions);
         });

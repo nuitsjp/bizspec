@@ -112,7 +112,9 @@ public sealed class ModelLoader
         var classLayoutPath = Path.Combine(fullRoot, "layouts", "class-diagram.yaml");
         if (File.Exists(classLayoutPath))
         {
-            classLayout = DeserializeFile<ClassDiagramLayout>(fullRoot, classLayoutPath, diagnostics);
+            // レイアウトは論理モデル SSOT から分離された任意のビュー設定のため、
+            // 読み込み失敗時は警告に留め、論理モデルの検証・HTML 出力を阻害しない。
+            classLayout = DeserializeFile<ClassDiagramLayout>(fullRoot, classLayoutPath, diagnostics, DiagnosticSeverity.Warning);
             if (classLayout is not null)
             {
                 classLayout.SourceFile = "layouts/class-diagram.yaml";
@@ -250,7 +252,11 @@ public sealed class ModelLoader
         return results;
     }
 
-    private T? DeserializeFile<T>(string fullRoot, string filePath, List<Diagnostic> diagnostics) where T : class
+    private T? DeserializeFile<T>(
+        string fullRoot,
+        string filePath,
+        List<Diagnostic> diagnostics,
+        DiagnosticSeverity errorSeverity = DiagnosticSeverity.Error) where T : class
     {
         var rel = ToRelativePosix(fullRoot, filePath);
         try
@@ -259,14 +265,14 @@ public sealed class ModelLoader
             var result = _deserializer.Deserialize<T>(text);
             if (result is null)
             {
-                diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, rel, "", "ファイルが空です。"));
+                diagnostics.Add(new Diagnostic(errorSeverity, rel, "", "ファイルが空です。"));
             }
             return result;
         }
         catch (YamlException ex)
         {
             diagnostics.Add(new Diagnostic(
-                DiagnosticSeverity.Error,
+                errorSeverity,
                 rel,
                 $"line {ex.Start.Line}",
                 $"YAML 構文またはスキーマエラー: {ex.InnerException?.Message ?? ex.Message}"));
@@ -274,7 +280,7 @@ public sealed class ModelLoader
         }
         catch (Exception ex)
         {
-            diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, rel, "", $"読み込みエラー: {ex.Message}"));
+            diagnostics.Add(new Diagnostic(errorSeverity, rel, "", $"読み込みエラー: {ex.Message}"));
             return null;
         }
     }

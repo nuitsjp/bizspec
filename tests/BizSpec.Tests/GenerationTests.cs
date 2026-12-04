@@ -272,4 +272,206 @@ public sealed class GenerationTests : IDisposable
         Assert.Equal(1, code3);
         Assert.Contains("ERROR", err3.ToString());
     }
+
+    [Fact]
+    public void Export_RendersPreconditionStatesAndStateChangesInDocument()
+    {
+        string BuildModelAndRender(string preState, string outcomeState, string endState)
+        {
+            var dir = CreateTempDir();
+            Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+            Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+
+            File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: state-doc\n");
+            File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: staff, name: 担当者, role: 審査 }\n");
+            File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
+                objects:
+                  - id: order
+                    name: 注文
+                    state_axes:
+                      - id: status
+                        name: 進行状態
+                        states:
+                          - { id: draft, name: 下書き }
+                          - { id: submitted, name: 申請済み }
+                          - { id: reviewed, name: 審査済み }
+                          - { id: confirmed, name: 確定済み }
+                """);
+            File.WriteAllText(Path.Combine(dir, "business", "tasks", "review.yaml"), $$"""
+                id: review
+                name: 注文審査
+                kind: manual
+                actor: staff
+                summary: 注文を審査する
+                objects:
+                  - object: order
+                    access: [read, update]
+                    precondition_states:
+                      - { axis: status, state: {{preState}} }
+                outcomes:
+                  - id: ok
+                    name: 審査通過
+                    state_changes:
+                      - { object: order, axis: status, state: {{outcomeState}} }
+                """);
+            File.WriteAllText(Path.Combine(dir, "business", "use-cases", "order-flow.yaml"), $$"""
+                id: order-flow
+                name: 受注フロー
+                summary: 注文を審査して確定する
+                trigger: 注文が届いた
+                nodes:
+                  - { id: start, kind: start }
+                  - { id: review, kind: task, task: review }
+                  - id: done
+                    kind: end
+                    name: 受注完了
+                    state_changes:
+                      - { object: order, axis: status, state: {{endState}} }
+                transitions:
+                  - { id: t1, from: start, to: review }
+                  - { id: t2, from: review, outcome: ok, to: done }
+                scenarios:
+                  - id: s1
+                    name: 正常
+                    purpose: 確認
+                    path: [t1, t2]
+                    steps: ["審査する"]
+                    expected: "完了"
+                """);
+
+            var val = new ModelValidator().LoadAndValidate(dir);
+            Assert.True(val.IsValid, string.Join(Environment.NewLine, val.Errors));
+            return new SingleFileHtmlBuilder().BuildDocument(val.Model!, isDevMode: false);
+        }
+
+        var html1 = BuildModelAndRender("submitted", "reviewed", "confirmed");
+        var html2 = BuildModelAndRender("draft", "confirmed", "reviewed");
+
+        Assert.NotEqual(html1, html2);
+        Assert.Contains("前提状態", html1);
+        Assert.Contains("状態変更", html1);
+        Assert.Contains("注文（進行状態：申請済み）", html1);
+        Assert.Contains("注文（進行状態：審査済み）", html1);
+        Assert.Contains("注文（進行状態：確定済み）", html1);
+        Assert.Contains("注文（進行状態：下書き）", html2);
+    }
+
+    [Fact]
+    public void StateMachineSvg_SeparatesMultipleParallelTransitionsBetweenSameScreens()
+    {
+        var ui = new BizSpec.Core.Models.UserInterface
+        {
+            Id = "order-console",
+            Name = "Order console",
+            InitialScreen = "edit",
+            Screens =
+            [
+                new BizSpec.Core.Models.Screen { Id = "edit", Name = "Edit order" },
+                new BizSpec.Core.Models.Screen { Id = "completed", Name = "Completed" },
+            ],
+            Transitions =
+            [
+                new BizSpec.Core.Models.ScreenTransition { Id = "tr-save", From = "edit", Event = "Save order", To = "completed" },
+                new BizSpec.Core.Models.ScreenTransition { Id = "tr-cancel", From = "edit", Event = "Cancel edit", To = "completed" },
+            ],
+        };
+
+        var svg = new StateMachineSvgRenderer().Render(ui);
+        Assert.Contains("Save order", svg);
+        Assert.Contains("Cancel edit", svg);
+
+        var savePath = System.Text.RegularExpressions.Regex.Match(svg, "data-tid=\"tr-save\"[^>]*\\sd=\"([^\"]+)\"");
+        var cancelPath = System.Text.RegularExpressions.Regex.Match(svg, "data-tid=\"tr-cancel\"[^>]*\\sd=\"([^\"]+)\"");
+        Assert.True(savePath.Success);
+        Assert.True(cancelPath.Success);
+        Assert.NotEqual(savePath.Groups[1].Value, cancelPath.Groups[1].Value);
+    }
+
+    [Fact]
+    public void ActivitySvg_OrdersRetryLoopLeftToRightAndRoutesBackEdgeAbove()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "order-service", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: retry-test\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: sched, name: Scheduler, role: Run }\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "validate-order.yaml"), """
+            id: validate-order
+            name: Validate order
+            kind: service
+            actor: sched
+            outcomes:
+              - { id: ok, name: Completed }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "order-service", "system.yaml"), "id: order-service\nname: Order service\n");
+        // decision を check より先に定義しても、実行順（start -> check -> decision -> end）に並ぶこと
+        File.WriteAllText(Path.Combine(dir, "systems", "order-service", "use-cases", "validate-order.yaml"), """
+            id: validate-order
+            kind: service
+            refines: validate-order
+            name: Validate order
+            nodes:
+              - { id: start, kind: start }
+              - { id: judge, kind: decision, name: Result }
+              - { id: check, kind: action, name: Check order, description: Check }
+              - { id: end-ok, kind: end, outcome: ok }
+            transitions:
+              - { id: tr-start, from: start, to: check }
+              - { id: tr-to-judge, from: check, to: judge }
+              - { id: tr-retry, from: judge, guard: Retry required, to: check }
+              - { id: tr-valid, from: judge, guard: Valid, to: end-ok }
+            scenarios:
+              - id: sc-retry
+                name: Retry validation
+                outcome: ok
+                path: [tr-start, tr-to-judge, tr-retry, tr-to-judge, tr-valid]
+                steps:
+                  - { system: Check and retry }
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+
+        var svg = new ActivitySvgRenderer().Render(res.Model!, res.Model!.SystemUseCases[0]);
+        var actionRect = System.Text.RegularExpressions.Regex.Match(svg, "<rect class=\"fb\" x=\"([0-9.]+)\" y=\"([0-9.]+)\"");
+        var decisionPoly = System.Text.RegularExpressions.Regex.Match(svg, "<polygon class=\"fb\" points=\"([0-9.]+),([0-9.]+)");
+        Assert.True(actionRect.Success);
+        Assert.True(decisionPoly.Success);
+
+        var actionX = double.Parse(actionRect.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var actionTopY = double.Parse(actionRect.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var decisionCx = double.Parse(decisionPoly.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(actionX < decisionCx, $"Expected Check order ({actionX}) to be left of decision ({decisionCx}).");
+
+        // 後退辺 tr-retry が fl-loop クラスかつ actionTopY より上側を通ること
+        var retryEdge = System.Text.RegularExpressions.Regex.Match(svg, "<path class=\"[^\"]*fl-loop[^\"]*\" data-tid=\"tr-retry\" d=\"([^\"]+)\"");
+        Assert.True(retryEdge.Success, "Retry back-edge should be rendered with fl-loop class.");
+        var yMatches = System.Text.RegularExpressions.Regex.Matches(retryEdge.Groups[1].Value, "[ML][0-9.]+ ([0-9.]+)");
+        var minY = yMatches.Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).Min();
+        Assert.True(minY < actionTopY, $"Expected retry loop track ({minY}) to route above action box ({actionTopY}).");
+    }
+
+    [Fact]
+    public void ClassDiagram_SeparatesGroupNamedAllFromOverviewView()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business"));
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: group-all\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
+            objects:
+              - { id: o1, name: Obj1, group: all }
+              - { id: o2, name: Obj2, group: other }
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: true);
+        Assert.Contains("data-layout-view=\"all\"", html);
+        Assert.Contains("data-layout-view=\"group:all\"", html);
+        Assert.Contains("data-layout-view=\"group:other\"", html);
+    }
 }

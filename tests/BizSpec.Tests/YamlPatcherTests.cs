@@ -100,4 +100,102 @@ public sealed class YamlPatcherTests : IDisposable
             if (File.Exists(outside)) File.Delete(outside);
         }
     }
+
+    [Fact]
+    public void PatchText_InsertsMissingOptionalKeysInBlockAndFlowMappings()
+    {
+        const string blockYaml = """
+            id: sample-uc
+            name: 受注処理
+            scenarios:
+              - id: sc1
+                name: 正常系
+                path: [t1]
+            """;
+
+        var patcher = new YamlTextPatcher();
+        var withSummary = patcher.PatchText(blockYaml, ["summary"], "新しく追記した概要", out var err1);
+        Assert.Null(err1);
+        Assert.NotNull(withSummary);
+        Assert.Contains("summary: 新しく追記した概要", withSummary);
+
+        var withExpected = patcher.PatchText(withSummary!, ["scenarios", "id=sc1", "expected"], "完了状態になる", out var err2);
+        Assert.Null(err2);
+        Assert.NotNull(withExpected);
+        Assert.Contains("expected: 完了状態になる", withExpected);
+
+        const string flowYaml = """
+            screens:
+              - { id: s1, name: 画面1 }
+            """;
+        var withDesc = patcher.PatchText(flowYaml, ["screens", "id=s1", "description"], "後から足した説明", out var err3);
+        Assert.Null(err3);
+        Assert.NotNull(withDesc);
+        Assert.Contains("{ id: s1, name: 画面1, description: 後から足した説明 }", withDesc);
+    }
+
+    [Fact]
+    public void PatchText_PreservesInlineCommentsOnLiteralAndFoldedBlockScalars()
+    {
+        const string yaml = """
+            id: sample
+            summary: | # 説明コメント
+              元の概要1行目
+              元の概要2行目
+            description: >- # 折りたたみコメント
+              元の説明文
+            name: サンプル
+            """;
+
+        var patcher = new YamlTextPatcher();
+        var updated1 = patcher.PatchText(yaml, ["summary"], "新しい概要", out var err1);
+        Assert.Null(err1);
+        Assert.NotNull(updated1);
+        Assert.Contains("# 説明コメント", updated1);
+        Assert.Contains("# 折りたたみコメント", updated1);
+        Assert.Contains("新しい概要", updated1);
+
+        var updated2 = patcher.PatchText(updated1!, ["description"], "更新後の説明文", out var err2);
+        Assert.Null(err2);
+        Assert.NotNull(updated2);
+        Assert.Contains("# 説明コメント", updated2);
+        Assert.Contains("# 折りたたみコメント", updated2);
+        Assert.Contains("更新後の説明文", updated2);
+    }
+
+    [Fact]
+    public void ClassDiagramLayoutPatcher_EscapesNewlineInEdgeLabelAndStaysParseable()
+    {
+        var root = CreateTempDir();
+        var layoutDir = Path.Combine(root, "layouts");
+        Directory.CreateDirectory(layoutDir);
+        File.WriteAllText(Path.Combine(layoutDir, "class-diagram.yaml"), """
+            views:
+              all:
+                nodes:
+                  a: { x: 100, y: 100 }
+                  b: { x: 400, y: 100 }
+                edges:
+                  - from: a
+                    to: b
+                    label: "first\nsecond"
+            """);
+
+        var patcher = new ClassDiagramLayoutPatcher();
+        var res = patcher.ApplyUpdate(root, new ClassDiagramLayoutUpdateRequest(
+            "all",
+            new Dictionary<string, NodeLayoutUpdate> { ["a"] = new(150, 120) }));
+
+        Assert.True(res.Success, res.ErrorMessage);
+        var written = File.ReadAllText(Path.Combine(layoutDir, "class-diagram.yaml"));
+        Assert.Contains("label: \"first\\nsecond\"", written);
+
+        // 再読み込みしても壊れておらず、ラベルの改行値がそのまま復元されること
+        var deserializer = new YamlDotNet.Serialization.DeserializerBuilder()
+            .WithNamingConvention(YamlDotNet.Serialization.NamingConventions.UnderscoredNamingConvention.Instance)
+            .Build();
+        var reloaded = deserializer.Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(written);
+        Assert.Equal("first\nsecond", reloaded.Views["all"].Edges[0].Label);
+        Assert.Equal(150, reloaded.Views["all"].Nodes["a"].X);
+    }
 }

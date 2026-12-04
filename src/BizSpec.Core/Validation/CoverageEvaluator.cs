@@ -73,6 +73,16 @@ public sealed record BusinessCrossCoverageReport(
     public int TotalStates => ObjectStates.Count;
 }
 
+public sealed record ProductCoverageSummary(
+    int CoveredTransitions,
+    int TotalTransitions,
+    int CoveredPairs,
+    int ExcludedPairs,
+    int UncoveredPairs)
+{
+    public int EffectiveTotalPairs => CoveredPairs + UncoveredPairs;
+}
+
 public static class CoverageEvaluator
 {
     public static UseCaseCoverageReport EvaluateBusinessUseCase(BizSpecModel model, BusinessUseCase buc)
@@ -116,9 +126,10 @@ public static class CoverageEvaluator
         var coveredPairMap = new Dictionary<(string First, string Second), List<string>>();
         foreach (var sc in buc.Scenarios)
         {
-            for (var i = 0; i < sc.Path.Count - 1; i++)
+            if (sc.Path.Count == 0 || sc.Path.Any(tid => !transitionsById.ContainsKey(tid))) continue;
+            var sim = BusinessFlowSimulator.Simulate(buc, sc, nodesById, transitionsById);
+            foreach (var key in sim.CausalPairs)
             {
-                var key = (sc.Path[i], sc.Path[i + 1]);
                 if (!coveredPairMap.TryGetValue(key, out var list))
                 {
                     list = [];
@@ -482,6 +493,104 @@ public static class CoverageEvaluator
         }
 
         return new BusinessCrossCoverageReport(defUseEntries, stateEntries);
+    }
+
+    /// <summary>
+    /// プロダクト全体の網羅状況を集計する。
+    /// ADR-24 に従い、複数ユーザーユースケースで共有される画面遷移および連続2遷移ペアは
+    /// 同一 (systemId, uiId, transitionId) 単位で一度だけ数える。
+    /// </summary>
+    public static ProductCoverageSummary EvaluateProductCoverage(BizSpecModel model)
+    {
+        var transitionCovered = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var pairStatus = new Dictionary<string, PairCoverageStatus>(StringComparer.Ordinal);
+
+        void RecordTransition(string key, bool covered)
+        {
+            if (transitionCovered.TryGetValue(key, out var existing))
+            {
+                if (covered) transitionCovered[key] = true;
+            }
+            else
+            {
+                transitionCovered[key] = covered;
+            }
+        }
+
+        void RecordPair(string key, PairCoverageStatus status)
+        {
+            if (!pairStatus.TryGetValue(key, out var existing))
+            {
+                pairStatus[key] = status;
+                return;
+            }
+            // Covered > Uncovered > Excluded（いずれかで確認済みなら確認済み、未確認が残れば未確認を優先）
+            if (existing == PairCoverageStatus.Covered || status == PairCoverageStatus.Covered)
+            {
+                pairStatus[key] = PairCoverageStatus.Covered;
+            }
+            else if (existing == PairCoverageStatus.Uncovered || status == PairCoverageStatus.Uncovered)
+            {
+                pairStatus[key] = PairCoverageStatus.Uncovered;
+            }
+            else
+            {
+                pairStatus[key] = PairCoverageStatus.Excluded;
+            }
+        }
+
+        foreach (var buc in model.BusinessUseCases)
+        {
+            var coveredTids = buc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+            foreach (var tr in buc.Transitions)
+            {
+                RecordTransition($"buc:{buc.Id}:{tr.Id}", coveredTids.Contains(tr.Id));
+            }
+            var report = EvaluateBusinessUseCase(model, buc);
+            foreach (var p in report.Pairs)
+            {
+                RecordPair($"buc:{buc.Id}:{p.FirstId}->{p.SecondId}", p.Status);
+            }
+        }
+
+        foreach (var sys in model.Systems)
+        {
+            foreach (var suc in sys.SystemUseCases)
+            {
+                var coveredTids = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+                var report = EvaluateSystemUseCase(model, sys, suc);
+                if (suc.Kind == "service")
+                {
+                    foreach (var tr in suc.Transitions)
+                    {
+                        RecordTransition($"svc:{sys.Id}:{suc.Id}:{tr.Id}", coveredTids.Contains(tr.Id));
+                    }
+                    foreach (var p in report.Pairs)
+                    {
+                        RecordPair($"svc:{sys.Id}:{suc.Id}:{p.FirstId}->{p.SecondId}", p.Status);
+                    }
+                }
+                else
+                {
+                    var uiId = suc.Ui ?? "";
+                    foreach (var tid in suc.Scope.Distinct(StringComparer.Ordinal))
+                    {
+                        RecordTransition($"ui:{sys.Id}:{uiId}:{tid}", coveredTids.Contains(tid));
+                    }
+                    foreach (var p in report.Pairs)
+                    {
+                        RecordPair($"ui:{sys.Id}:{uiId}:{p.FirstId}->{p.SecondId}", p.Status);
+                    }
+                }
+            }
+        }
+
+        return new ProductCoverageSummary(
+            transitionCovered.Values.Count(v => v),
+            transitionCovered.Count,
+            pairStatus.Values.Count(s => s == PairCoverageStatus.Covered),
+            pairStatus.Values.Count(s => s == PairCoverageStatus.Excluded),
+            pairStatus.Values.Count(s => s == PairCoverageStatus.Uncovered));
     }
 
     private static (PairCoverageStatus Status, string? Reason, int? ExIdx) ResolvePairStatus(

@@ -101,7 +101,7 @@ public sealed class DevServerTests : IDisposable
         // 6. /api/layout/class-diagram saves node coordinates while preserving existing edges, and supports reset
         var layoutResp = await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {
-            view = "モデル全体・成果物",
+            view = "group:モデル全体・成果物",
             nodes = new Dictionary<string, object>
             {
                 ["logical-model"] = new { x = 120, y = 140 },
@@ -116,12 +116,70 @@ public sealed class DevServerTests : IDisposable
 
         var resetResp = await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {
-            view = "モデル全体・成果物",
+            view = "group:モデル全体・成果物",
             nodes = new Dictionary<string, object>(),
             reset = true,
         });
         resetResp.EnsureSuccessStatusCode();
         var layoutAfterReset = await File.ReadAllTextAsync(Path.Combine(modelDir, "layouts", "class-diagram.yaml"));
-        Assert.DoesNotContain("\n  \"モデル全体・成果物\":\n", layoutAfterReset);
+        Assert.DoesNotContain("\n  \"group:モデル全体・成果物\":\n", layoutAfterReset);
+    }
+
+    [Fact]
+    public async Task DevServer_EditsOmittedOptionalFieldsAndKeepsGroupAllSeparateFromOverview()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "bizspec-dev-extra-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "business"));
+        _tempDirs.Add(dir);
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: extra\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
+            objects:
+              - { id: o1, name: Obj1, group: all }
+              - { id: o2, name: Obj2, group: other }
+            """);
+
+        await using var server = new BizSpecDevServer(dir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+
+        // 省略された description をインライン編集で追記保存できること
+        var editResp = await http.PostAsJsonAsync("/api/edit", new
+        {
+            file = "business/objects.yaml",
+            path = new[] { "objects", "id=o1", "description" },
+            value = "追記した説明",
+        });
+        editResp.EnsureSuccessStatusCode();
+        var objectsYaml = await File.ReadAllTextAsync(Path.Combine(dir, "business", "objects.yaml"));
+        Assert.Contains("description: 追記した説明", objectsYaml);
+
+        // 全体図 ("all") とグループ名 all ("group:all") の配置保存・リセットが衝突しないこと
+        (await http.PostAsJsonAsync("/api/layout/class-diagram", new
+        {
+            view = "all",
+            nodes = new Dictionary<string, object> { ["o1"] = new { x = 100, y = 100 } },
+            reset = false,
+        })).EnsureSuccessStatusCode();
+
+        (await http.PostAsJsonAsync("/api/layout/class-diagram", new
+        {
+            view = "group:all",
+            nodes = new Dictionary<string, object> { ["o1"] = new { x = 320, y = 240 } },
+            reset = false,
+        })).EnsureSuccessStatusCode();
+
+        (await http.PostAsJsonAsync("/api/layout/class-diagram", new
+        {
+            view = "group:all",
+            nodes = new Dictionary<string, object>(),
+            reset = true,
+        })).EnsureSuccessStatusCode();
+
+        var layoutYaml = await File.ReadAllTextAsync(Path.Combine(dir, "layouts", "class-diagram.yaml"));
+        Assert.Contains("  all:\n", layoutYaml);
+        Assert.Contains("o1: { x: 100, y: 100 }", layoutYaml);
+        Assert.DoesNotContain("group:all", layoutYaml);
     }
 }

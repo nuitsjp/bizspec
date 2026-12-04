@@ -458,4 +458,206 @@ public sealed class ValidationTests : IDisposable
         Assert.Contains(result.Errors, e => e.Message.Contains("reason（除外理由）が必要"));
         Assert.Contains(result.Errors, e => e.Message.Contains("連続する遷移ではありません"));
     }
+
+    [Fact]
+    public void Validate_ParallelForkJoin_RequiresBothBranchesAndCountsCausalPairs()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: orders\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: staff, name: 担当者, role: 受注処理 }\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "check-stock.yaml"), """
+            id: check-stock
+            name: 在庫確認
+            kind: manual
+            actor: staff
+            summary: 在庫を確認する
+            outcomes:
+              - { id: ok, name: 確認完了 }
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "check-credit.yaml"), """
+            id: check-credit
+            name: 与信確認
+            kind: manual
+            actor: staff
+            summary: 与信を確認する
+            outcomes:
+              - { id: ok, name: 確認完了 }
+            """);
+
+        // 1. 片枝だけで join を抜けるシナリオはエラーになること
+        var bucPath = Path.Combine(dir, "business", "use-cases", "fulfill-order.yaml");
+        File.WriteAllText(bucPath, """
+            id: fulfill-order
+            name: 受注処理
+            summary: 在庫確認と与信確認を並行実行する
+            trigger: 注文を受けた
+            nodes:
+              - { id: start, kind: start }
+              - { id: fork, kind: fork }
+              - { id: stock, kind: task, task: check-stock }
+              - { id: credit, kind: task, task: check-credit }
+              - { id: join, kind: join }
+              - { id: done, kind: end, name: 受注完了 }
+            transitions:
+              - { id: tr-start, from: start, to: fork }
+              - { id: tr-to-stock, from: fork, to: stock }
+              - { id: tr-stock-done, from: stock, outcome: ok, to: join }
+              - { id: tr-to-credit, from: fork, to: credit }
+              - { id: tr-credit-done, from: credit, outcome: ok, to: join }
+              - { id: tr-finish, from: join, to: done }
+            scenarios:
+              - id: only-stock
+                name: 在庫のみ
+                purpose: 不正ケース
+                path: [tr-start, tr-to-stock, tr-stock-done, tr-finish]
+                steps: ["在庫のみ確認"]
+                expected: "完了"
+            """);
+
+        var badRes = new ModelValidator().LoadAndValidate(dir);
+        Assert.False(badRes.IsValid);
+        Assert.Contains(badRes.Errors, e => e.Message.Contains("並行合流 'join'") && e.Message.Contains("tr-credit-done"));
+
+        // 2. 両枝を 1 シナリオで実行すると合格し、遷移 6/6・連続2遷移 6/6（因果ペア）になること
+        File.WriteAllText(bucPath, """
+            id: fulfill-order
+            name: 受注処理
+            summary: 在庫確認と与信確認を並行実行する
+            trigger: 注文を受けた
+            nodes:
+              - { id: start, kind: start }
+              - { id: fork, kind: fork }
+              - { id: stock, kind: task, task: check-stock }
+              - { id: credit, kind: task, task: check-credit }
+              - { id: join, kind: join }
+              - { id: done, kind: end, name: 受注完了 }
+            transitions:
+              - { id: tr-start, from: start, to: fork }
+              - { id: tr-to-stock, from: fork, to: stock }
+              - { id: tr-stock-done, from: stock, outcome: ok, to: join }
+              - { id: tr-to-credit, from: fork, to: credit }
+              - { id: tr-credit-done, from: credit, outcome: ok, to: join }
+              - { id: tr-finish, from: join, to: done }
+            scenarios:
+              - id: parallel-sequential
+                name: 両枝実行（順次）
+                purpose: 在庫確認と与信確認の両方完了後に終了する
+                path: [tr-start, tr-to-stock, tr-stock-done, tr-to-credit, tr-credit-done, tr-finish]
+                steps: ["在庫確認と与信確認を並行実行して合流後に終了する"]
+                expected: "受注完了"
+              - id: parallel-interleaved
+                name: 両枝実行（交互）
+                purpose: 交互に進めても合流できることを確認する
+                path: [tr-start, tr-to-stock, tr-to-credit, tr-credit-done, tr-stock-done, tr-finish]
+                steps: ["在庫と与信を交互に進める"]
+                expected: "受注完了"
+            """);
+
+        var goodRes = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(goodRes.IsValid, string.Join(Environment.NewLine, goodRes.Errors));
+        var cov = CoverageEvaluator.EvaluateBusinessUseCase(goodRes.Model!, goodRes.Model!.BusinessUseCases[0]);
+        Assert.Equal(6, cov.TotalTransitions);
+        Assert.Equal(6, cov.CoveredTransitions);
+        Assert.Equal(6, cov.EffectiveTotalPairs);
+        Assert.Equal(6, cov.CoveredPairs);
+        Assert.Equal(0, cov.UncoveredPairs);
+    }
+
+    [Fact]
+    public void Validate_CorruptedLayoutYaml_ReportsWarningWithoutBlockingLogicalModel()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business"));
+        Directory.CreateDirectory(Path.Combine(dir, "layouts"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: layout-warn\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects:\n  - { id: order, name: 注文 }\n");
+        File.WriteAllText(Path.Combine(dir, "layouts", "class-diagram.yaml"), "views:\n  all:\n    edges:\n      - label: \"broken\nunclosed\n");
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+        Assert.NotNull(res.Model);
+        Assert.Null(res.Model!.ClassDiagramLayout);
+        Assert.NotEmpty(res.Warnings);
+        Assert.Contains(res.Warnings, w => w.FilePath == "layouts/class-diagram.yaml");
+    }
+
+    [Fact]
+    public void Coverage_SharedUiTransitions_DeduplicatedAcrossSystemUseCases()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "order-sys", "ui"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "order-sys", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: shared-ui\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: user, name: 担当者, role: 操作 }\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "task-a.yaml"), """
+            id: task-a
+            name: 作業A
+            kind: user
+            actor: user
+            outcomes:
+              - { id: done, name: 完了 }
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "task-b.yaml"), """
+            id: task-b
+            name: 作業B
+            kind: user
+            actor: user
+            outcomes:
+              - { id: done, name: 完了 }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "order-sys", "system.yaml"), "id: order-sys\nname: 受注システム\n");
+        File.WriteAllText(Path.Combine(dir, "systems", "order-sys", "ui", "console.yaml"), """
+            id: console
+            name: 受注画面
+            initial_screen: list
+            screens:
+              - { id: list, name: 一覧 }
+              - { id: edit, name: 編集 }
+            transitions:
+              - { id: tr-open, from: list, event: 開く, to: edit }
+              - { id: tr-save, from: edit, event: 保存, to: list }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "order-sys", "use-cases", "uc-a.yaml"), """
+            id: uc-a
+            kind: user
+            refines: task-a
+            ui: console
+            name: ユースケースA
+            scope: [tr-open, tr-save]
+            entry: tr-open
+            scenarios:
+              - id: sc-a
+                name: 確認済み
+                outcome: done
+                path: [tr-open, tr-save]
+                steps:
+                  - { actor: 開いて保存する, system: 一覧へ戻る }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "order-sys", "use-cases", "uc-b.yaml"), """
+            id: uc-b
+            kind: user
+            refines: task-b
+            ui: console
+            name: ユースケースB
+            scope: [tr-open, tr-save]
+            entry: tr-open
+            scenarios: []
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+
+        var summary = CoverageEvaluator.EvaluateProductCoverage(res.Model!);
+        Assert.Equal(2, summary.TotalTransitions);
+        Assert.Equal(2, summary.CoveredTransitions);
+    }
 }

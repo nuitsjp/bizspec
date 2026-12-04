@@ -46,6 +46,13 @@ public sealed class ClassDiagramSvgRenderer
 
     private sealed record RelEdge(BoxNode From, BoxNode To, ObjectRelation Rel, bool IsCrossBand);
 
+    public const string AllViewKey = "all";
+
+    public static string GroupViewKey(string groupName) => $"group:{groupName}";
+
+    public static string ResolveViewKey(string? groupFilter) =>
+        string.IsNullOrWhiteSpace(groupFilter) ? AllViewKey : GroupViewKey(groupFilter);
+
     public static IReadOnlyList<string> GetOrderedGroups(BizSpecModel model)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -70,7 +77,7 @@ public sealed class ClassDiagramSvgRenderer
 
         string GroupOf(BusinessObject o) => string.IsNullOrWhiteSpace(o.Group) ? "ビジネスオブジェクト" : o.Group.Trim();
 
-        var viewKey = string.IsNullOrWhiteSpace(groupFilter) ? "all" : groupFilter!;
+        var viewKey = ResolveViewKey(groupFilter);
         ClassDiagramViewLayout? viewLayout = null;
         model.ClassDiagramLayout?.Views.TryGetValue(viewKey, out viewLayout);
         var hasManualLayout = viewLayout is not null && viewLayout.Nodes.Count > 0;

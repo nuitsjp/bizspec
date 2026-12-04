@@ -81,9 +81,23 @@ public sealed class ClassDiagramLayoutPatcher
             }
         }
 
+        var serialized = SerializeLayout(layout);
+        try
+        {
+            var verified = _deserializer.Deserialize<ClassDiagramLayout>(serialized);
+            if (verified is null)
+            {
+                return new LayoutWriteResult(false, "書き出し前検証に失敗しました: レイアウトが空として解析されました。");
+            }
+        }
+        catch (Exception ex)
+        {
+            return new LayoutWriteResult(false, $"書き出し前検証に失敗しました: {ex.Message}");
+        }
+
         var dir = Path.GetDirectoryName(layoutPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        File.WriteAllText(layoutPath, SerializeLayout(layout), Utf8NoBom);
+        File.WriteAllText(layoutPath, serialized, Utf8NoBom);
         return new LayoutWriteResult(true);
     }
 
@@ -129,15 +143,15 @@ public sealed class ClassDiagramLayoutPatcher
                 foreach (var (pid, inh) in view.Inheritances)
                 {
                     sb.Append($"      {QuoteKey(pid)}:\n");
-                    if (!string.IsNullOrWhiteSpace(inh.Side)) sb.Append($"        side: {inh.Side}\n");
+                    if (!string.IsNullOrWhiteSpace(inh.Side)) sb.Append($"        side: {QuoteScalar(inh.Side)}\n");
                     if (inh.Anchor.HasValue) sb.Append($"        anchor: {N(inh.Anchor.Value)}\n");
                     if (inh.Bus.HasValue) sb.Append($"        bus: {N(inh.Bus.Value)}\n");
                     if (inh.BusX.HasValue) sb.Append($"        bus_x: {N(inh.BusX.Value)}\n");
-                    if (!string.IsNullOrWhiteSpace(inh.ChildSide)) sb.Append($"        child_side: {inh.ChildSide}\n");
+                    if (!string.IsNullOrWhiteSpace(inh.ChildSide)) sb.Append($"        child_side: {QuoteScalar(inh.ChildSide)}\n");
                     if (inh.ChildSides is { Count: > 0 })
                     {
                         sb.Append("        child_sides:\n");
-                        foreach (var (ck, cv) in inh.ChildSides) sb.Append($"          {QuoteKey(ck)}: {cv}\n");
+                        foreach (var (ck, cv) in inh.ChildSides) sb.Append($"          {QuoteKey(ck)}: {QuoteScalar(cv)}\n");
                     }
                     if (inh.ChildAnchors is { Count: > 0 })
                     {
@@ -157,8 +171,8 @@ public sealed class ClassDiagramLayoutPatcher
                     sb.Append($"      - from: {QuoteScalar(e.From)}\n");
                     sb.Append($"        to: {QuoteScalar(e.To)}\n");
                     if (!string.IsNullOrWhiteSpace(e.Label)) sb.Append($"        label: {QuoteScalar(e.Label)}\n");
-                    if (!string.IsNullOrWhiteSpace(e.FromSide)) sb.Append($"        from_side: {e.FromSide}\n");
-                    if (!string.IsNullOrWhiteSpace(e.ToSide)) sb.Append($"        to_side: {e.ToSide}\n");
+                    if (!string.IsNullOrWhiteSpace(e.FromSide)) sb.Append($"        from_side: {QuoteScalar(e.FromSide)}\n");
+                    if (!string.IsNullOrWhiteSpace(e.ToSide)) sb.Append($"        to_side: {QuoteScalar(e.ToSide)}\n");
                     if (e.FromPos.HasValue) sb.Append($"        from_pos: {N(e.FromPos.Value)}\n");
                     if (e.ToPos.HasValue) sb.Append($"        to_pos: {N(e.ToPos.Value)}\n");
                     if (e.Points.Count > 0)
@@ -178,12 +192,52 @@ public sealed class ClassDiagramLayoutPatcher
     private static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
     private static string QuoteKey(string key) =>
-        key.All(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c is '-' or '_')
+        key.Length > 0 && IsSafeUnquotedToken(key)
             ? key
-            : "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+            : DoubleQuoteYaml(key);
 
     private static string QuoteScalar(string val) =>
-        val.Length > 0 && val.All(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c is '-' or '_')
+        val.Length > 0 && IsSafeUnquotedToken(val)
             ? val
-            : "\"" + val.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+            : DoubleQuoteYaml(val);
+
+    private static bool IsSafeUnquotedToken(string s) =>
+        s.All(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c is '-' or '_')
+        && !s.Equals("true", StringComparison.OrdinalIgnoreCase)
+        && !s.Equals("false", StringComparison.OrdinalIgnoreCase)
+        && !s.Equals("null", StringComparison.OrdinalIgnoreCase)
+        && !s.Equals("yes", StringComparison.OrdinalIgnoreCase)
+        && !s.Equals("no", StringComparison.OrdinalIgnoreCase)
+        && !s.Equals("on", StringComparison.OrdinalIgnoreCase)
+        && !s.Equals("off", StringComparison.OrdinalIgnoreCase);
+
+    private static string DoubleQuoteYaml(string value)
+    {
+        var sb = new StringBuilder(value.Length + 4);
+        sb.Append('"');
+        foreach (var ch in value)
+        {
+            switch (ch)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                case '\0': sb.Append("\\0"); break;
+                default:
+                    if (char.IsControl(ch))
+                    {
+                        sb.Append($"\\u{(int)ch:X4}");
+                    }
+                    else
+                    {
+                        sb.Append(ch);
+                    }
+                    break;
+            }
+        }
+        sb.Append('"');
+        return sb.ToString();
+    }
 }

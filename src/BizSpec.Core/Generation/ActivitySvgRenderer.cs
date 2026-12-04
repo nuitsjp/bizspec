@@ -52,17 +52,68 @@ public sealed class ActivitySvgRenderer
             }
         }
 
-        // Compute longest-path column from start (for DAGs; guard against cycles with depth cap)
-        var adj = suc.Transitions.GroupBy(t => t.From, StringComparer.Ordinal)
+        // 1. Identify cycle back-edges via deterministic DFS from start node(s) so loops never invert flow order
+        var rawAdj = suc.Transitions
+            .GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(t => nodes[t.To].Node.Kind == "end" ? 1 : 0)
+                    .ThenBy(t => t.Id, StringComparer.Ordinal)
+                    .ToList(),
+                StringComparer.Ordinal);
+
+        var backEdgeIds = new HashSet<string>(StringComparer.Ordinal);
+        var dfsVisited = new HashSet<string>(StringComparer.Ordinal);
+        var onStack = new HashSet<string>(StringComparer.Ordinal);
+
+        void Dfs(string u)
+        {
+            dfsVisited.Add(u);
+            onStack.Add(u);
+            if (rawAdj.TryGetValue(u, out var outs))
+            {
+                foreach (var tr in outs)
+                {
+                    if (onStack.Contains(tr.To))
+                    {
+                        backEdgeIds.Add(tr.Id);
+                    }
+                    else if (!dfsVisited.Contains(tr.To))
+                    {
+                        Dfs(tr.To);
+                    }
+                }
+            }
+            onStack.Remove(u);
+        }
+
+        foreach (var startNode in suc.Nodes.Where(n => n.Kind == "start").OrderBy(n => n.Id, StringComparer.Ordinal))
+        {
+            if (!dfsVisited.Contains(startNode.Id)) Dfs(startNode.Id);
+        }
+        foreach (var n in suc.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal))
+        {
+            if (!dfsVisited.Contains(n.Id)) Dfs(n.Id);
+        }
+
+        // 2. Compute longest-path column on the resulting DAG (back-edges excluded)
+        var dagTransitions = suc.Transitions.Where(t => !backEdgeIds.Contains(t.Id)).ToList();
+        var adj = dagTransitions
+            .GroupBy(t => t.From, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var inDeg = suc.Nodes.ToDictionary(n => n.Id, _ => 0, StringComparer.Ordinal);
-        foreach (var tr in suc.Transitions)
+        foreach (var tr in dagTransitions)
         {
             if (inDeg.ContainsKey(tr.To)) inDeg[tr.To]++;
         }
 
         var topo = new List<string>();
-        var q = new Queue<string>(suc.Nodes.Where(n => inDeg[n.Id] == 0).Select(n => n.Id));
+        var q = new Queue<string>(
+            suc.Nodes
+                .Where(n => inDeg[n.Id] == 0)
+                .OrderBy(n => n.Kind == "start" ? 0 : 1)
+                .ThenBy(n => n.Id, StringComparer.Ordinal)
+                .Select(n => n.Id));
         while (q.Count > 0)
         {
             var u = q.Dequeue();
@@ -74,7 +125,6 @@ public sealed class ActivitySvgRenderer
                 if (inDeg[tr.To] == 0) q.Enqueue(tr.To);
             }
         }
-        // Fallback for any remaining nodes
         foreach (var n in suc.Nodes.Where(n => !topo.Contains(n.Id))) topo.Add(n.Id);
 
         foreach (var u in topo)
@@ -90,7 +140,7 @@ public sealed class ActivitySvgRenderer
             }
         }
 
-        // Assign rows deterministically: main path stays on row 0; secondary branches step down
+        // 3. Assign rows deterministically along forward edges: main path stays on row 0; secondary branches step down
         var assignedRow = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var u in topo)
         {
@@ -142,6 +192,21 @@ public sealed class ActivitySvgRenderer
             }
         }
 
+        // Classify edges into forward vs backward (loop/retry) based on computed columns
+        var backwardEdges = new List<ServiceTransition>();
+        var forwardEdges = new List<ServiceTransition>();
+        foreach (var tr in suc.Transitions)
+        {
+            if (nodes[tr.To].Col <= nodes[tr.From].Col)
+            {
+                backwardEdges.Add(tr);
+            }
+            else
+            {
+                forwardEdges.Add(tr);
+            }
+        }
+
         // Coordinates
         var maxCol = nodes.Values.Max(n => n.Col);
         var maxRow = nodes.Values.Max(n => n.Row);
@@ -157,13 +222,15 @@ public sealed class ActivitySvgRenderer
         const double frameTop = 8;
         const double topPad = 24;
         const double rowStep = 112;
+        const double loopTrackSpacing = 32;
+        var topTracksHeight = backwardEdges.Count > 0 ? backwardEdges.Count * loopTrackSpacing + 22 : 0;
 
         // Compute per-column gap considering horizontal guard label widths so pills never overlap neighbor boxes
         var colGaps = new double[maxCol + 1];
         for (var c = 0; c < maxCol; c++)
         {
             double gap = minColGap;
-            foreach (var tr in suc.Transitions)
+            foreach (var tr in forwardEdges)
             {
                 if (string.IsNullOrWhiteSpace(tr.Guard)) continue;
                 var f = nodes[tr.From];
@@ -186,12 +253,12 @@ public sealed class ActivitySvgRenderer
         }
 
         var totalW = Math.Max(curX + 48, 360);
-        var totalH = frameTop + topPad + (maxRow + 1) * rowStep + 26;
+        var totalH = frameTop + topTracksHeight + topPad + (maxRow + 1) * rowStep + 26;
 
         foreach (var ln in nodes.Values)
         {
             ln.Cx = colCenterX[ln.Col];
-            ln.Cy = frameTop + topPad + ln.Row * rowStep + 34;
+            ln.Cy = frameTop + topTracksHeight + topPad + ln.Row * rowStep + 34;
         }
 
         // Render SVG
@@ -204,10 +271,36 @@ public sealed class ActivitySvgRenderer
         // Edges
         var coveredTids = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
         var labels = new List<string>();
-        foreach (var tr in suc.Transitions)
+
+        string BuildEdgeClass(string tid, bool isLoop)
+        {
+            var uncovered = suc.Scenarios.Count > 0 && !coveredTids.Contains(tid);
+            var cls = isLoop ? "fl fl-loop" : "fl";
+            if (uncovered) cls += " fl-uncovered";
+            if (highlightTransitions is not null)
+            {
+                cls += highlightTransitions.Contains(tid) ? " is-highlighted" : " is-dimmed";
+            }
+            return cls;
+        }
+
+        // Forward edges
+        var orderedForward = highlightTransitions is null
+            ? forwardEdges
+            : forwardEdges.OrderBy(tr => highlightTransitions.Contains(tr.Id) ? 1 : 0).ToList();
+        var forwardPairGroups = forwardEdges
+            .GroupBy(t => (t.From, t.To))
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var tr in orderedForward)
         {
             var f = nodes[tr.From];
             var t = nodes[tr.To];
+            var pairGroup = forwardPairGroups[(tr.From, tr.To)];
+            var pairIdx = pairGroup.IndexOf(tr);
+            var pairCount = pairGroup.Count;
+            var yMultiOffset = pairCount > 1 ? (pairIdx - (pairCount - 1) / 2.0) * 18.0 : 0.0;
+
             List<(double X, double Y)> pts;
             double lx, ly;
 
@@ -215,46 +308,105 @@ public sealed class ActivitySvgRenderer
             {
                 var x1 = f.Cx + f.W / 2.0;
                 var x2 = t.Cx - t.W / 2.0 - 2;
-                pts = [(x1, f.Cy), (x2, t.Cy)];
-                lx = (x1 + x2) / 2.0;
-                ly = f.Cy - 14;
+                var hasObstacleBetween = nodes.Values.Any(n => n.Col > f.Col && n.Col < t.Col && n.Row == f.Row);
+                if (hasObstacleBetween)
+                {
+                    var bypassY = f.Cy + Math.Max(f.H, t.H) / 2.0 + 24.0 + Math.Abs(yMultiOffset);
+                    var c1x = x1 + 14;
+                    var c2x = x2 - 14;
+                    pts = [(x1, f.Cy), (c1x, f.Cy), (c1x, bypassY), (c2x, bypassY), (c2x, t.Cy), (x2, t.Cy)];
+                    lx = (c1x + c2x) / 2.0;
+                    ly = bypassY - 12;
+                }
+                else
+                {
+                    var y = f.Cy + yMultiOffset;
+                    pts = [(x1, y), (x2, y)];
+                    lx = (x1 + x2) / 2.0;
+                    ly = pairCount > 1 && pairIdx > 0 ? y + 14 : y - 14;
+                }
             }
             else if (f.Node.Kind == "decision")
             {
                 var exitY = t.Cy > f.Cy ? f.Cy + f.H / 2.0 : f.Cy - f.H / 2.0;
                 var x2 = t.Cx - t.W / 2.0 - 2;
-                pts = [(f.Cx, exitY), (f.Cx, t.Cy), (x2, t.Cy)];
+                var y2 = t.Cy + yMultiOffset;
+                pts = [(f.Cx, exitY), (f.Cx, y2), (x2, y2)];
                 lx = f.Cx + Math.Min(72, (x2 - f.Cx) / 2.0);
-                ly = t.Cy - 14;
+                ly = y2 - 14;
             }
             else if (t.Node.Kind == "merge")
             {
                 var x1 = f.Cx + f.W / 2.0;
                 var enterY = f.Cy < t.Cy ? t.Cy - t.H / 2.0 - 2 : t.Cy + t.H / 2.0 + 2;
-                pts = [(x1, f.Cy), (t.Cx, f.Cy), (t.Cx, enterY)];
+                var y1 = f.Cy + yMultiOffset;
+                pts = [(x1, y1), (t.Cx, y1), (t.Cx, enterY)];
                 lx = (x1 + t.Cx) / 2.0;
-                ly = f.Cy - 14;
+                ly = y1 - 14;
             }
             else
             {
                 var x1 = f.Cx + f.W / 2.0;
                 var x2 = t.Cx - t.W / 2.0 - 2;
-                var midX = (x1 + x2) / 2.0;
-                pts = [(x1, f.Cy), (midX, f.Cy), (midX, t.Cy), (x2, t.Cy)];
+                var midX = (x1 + x2) / 2.0 + pairIdx * 12;
+                var y1 = f.Cy + yMultiOffset;
+                var y2 = t.Cy + yMultiOffset;
+                pts = [(x1, y1), (midX, y1), (midX, y2), (x2, y2)];
                 lx = midX;
-                ly = (f.Cy + t.Cy) / 2.0;
+                ly = (y1 + y2) / 2.0;
             }
 
-            var uncovered = suc.Scenarios.Count > 0 && !coveredTids.Contains(tr.Id);
-            var cls = uncovered ? "fl fl-uncovered" : "fl";
-            if (highlightTransitions is not null)
-            {
-                cls += highlightTransitions.Contains(tr.Id) ? " is-highlighted" : " is-dimmed";
-            }
-            sb.Append(SvgHelper.PolylinePath(pts, cls, markerId, tr.Id));
+            sb.Append(SvgHelper.PolylinePath(pts, BuildEdgeClass(tr.Id, isLoop: false), markerId, tr.Id));
             if (!string.IsNullOrWhiteSpace(tr.Guard))
             {
                 labels.Add(SvgHelper.LabelPill(lx, ly, $"[{tr.Guard}]"));
+            }
+        }
+
+        // Backward edges (retry/loop transitions routed cleanly via dedicated top tracks)
+        for (var i = 0; i < backwardEdges.Count; i++)
+        {
+            var tr = backwardEdges[i];
+            var f = nodes[tr.From];
+            var t = nodes[tr.To];
+            var trackY = frameTop + 18 + i * loopTrackSpacing;
+
+            var sameFromCount = backwardEdges.Count(b => b.From == tr.From);
+            var sameFromIdx = backwardEdges.Take(i).Count(b => b.From == tr.From);
+            var exitOffset = sameFromCount > 1 ? (sameFromIdx - (sameFromCount - 1) / 2.0) * 18.0 : 0.0;
+
+            var sameTargetCount = backwardEdges.Count(b => b.To == tr.To);
+            var sameTargetIdx = backwardEdges.Take(i).Count(b => b.To == tr.To);
+            var entryOffset = sameTargetCount > 1 ? (sameTargetIdx - (sameTargetCount - 1) / 2.0) * 22.0 : 0.0;
+
+            var startX = f.Cx + exitOffset;
+            var startY = f.Cy - f.H / 2.0;
+            var endX = t.Cx + entryOffset;
+            var endY = t.Cy - t.H / 2.0 - 2;
+
+            List<(double X, double Y)> pts;
+            if (string.Equals(tr.From, tr.To, StringComparison.Ordinal))
+            {
+                var loopLeft = f.Cx - Math.Min(f.W / 3.0, 26);
+                var loopRight = f.Cx + Math.Min(f.W / 3.0, 26);
+                pts = [(loopRight, startY), (loopRight, trackY), (loopLeft, trackY), (loopLeft, endY)];
+                startX = loopRight;
+                endX = loopLeft;
+            }
+            else
+            {
+                pts = [(startX, startY), (startX, trackY), (endX, trackY), (endX, endY)];
+            }
+
+            sb.Append(SvgHelper.PolylinePath(pts, BuildEdgeClass(tr.Id, isLoop: true), markerId, tr.Id));
+            if (!string.IsNullOrWhiteSpace(tr.Guard))
+            {
+                var lx = (startX + endX) / 2.0;
+                var ly = trackY - 11;
+                var lblCls = highlightTransitions is not null && highlightTransitions.Contains(tr.Id)
+                    ? "ft ft-hi"
+                    : "ft ft-loop";
+                labels.Add(SvgHelper.LabelPill(lx, ly, $"[{tr.Guard}]", lblCls));
             }
         }
 

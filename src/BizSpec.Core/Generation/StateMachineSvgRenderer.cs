@@ -219,12 +219,40 @@ public sealed class StateMachineSvgRenderer
         var compSubTop = hasComposite ? compY + compHeaderH + internalCompH : frameTop;
 
         var topPad = !isScoped ? 68.0 : 30.0;
-        const double minSlotGap = 96; // comfortable vertical room for 2-line vertical labels between stacked boxes
+        const double baseMinSlotGap = 96; // comfortable vertical room for 2-line vertical labels between stacked boxes
+        var maxAdjMultiplicity = sameColAdj
+            .GroupBy(t => string.CompareOrdinal(t.From, t.To) <= 0 ? (t.From, t.To) : (t.To, t.From))
+            .Select(g => g.Count())
+            .DefaultIfEmpty(0)
+            .Max();
+        var minSlotGap = maxAdjMultiplicity >= 3 ? baseMinSlotGap + (maxAdjMultiplicity - 2) * 34.0 : baseMinSlotGap;
+
         var slotHeights = new double[maxSlot + 1];
         for (var s = 0; s <= maxSlot; s++)
         {
             var inSlot = ui.Screens.Where(sc => boxes[sc.Id].Slot == s).ToList();
-            slotHeights[s] = inSlot.Count > 0 ? inSlot.Max(sc => boxes[sc.Id].H) : 48;
+            var h = inSlot.Count > 0 ? inSlot.Max(sc => boxes[sc.Id].H) : 48;
+
+            // Ensure slot height accommodates parallel same-slot cross-column transitions
+            var sameSlotCross = crossCol.Where(tr => boxes[tr.From].Slot == s && boxes[tr.To].Slot == s).ToList();
+            if (sameSlotCross.Count >= 3)
+            {
+                var stepY = sameSlotCross.Any(tr => !string.IsNullOrWhiteSpace(tr.Effect)) ? 42.0 : 30.0;
+                h = Math.Max(h, (sameSlotCross.Count - 1) * stepY + 34.0);
+            }
+
+            // Ensure slot height accommodates multiple local transitions targeting the same screen in this slot
+            foreach (var sc in inSlot)
+            {
+                var scLocals = localTransitions.Where(t => string.Equals(t.To, sc.Id, StringComparison.Ordinal)).ToList();
+                if (scLocals.Count >= 2)
+                {
+                    var stepY = scLocals.Any(t => !string.IsNullOrWhiteSpace(t.Effect)) ? 38.0 : 28.0;
+                    h = Math.Max(h, (scLocals.Count - 1) * stepY + 30.0);
+                }
+            }
+
+            slotHeights[s] = h;
         }
 
         var slotCy = new double[maxSlot + 1];
@@ -408,7 +436,10 @@ public sealed class StateMachineSvgRenderer
             return inScope ? "ft-eff" : "fs";
         }
 
-        // 0. UML 2.5 Local Transitions strictly from Left / Right inner borders
+        // 0. UML 2.5 Local Transitions strictly from Left / Right inner borders (supports multiple local transitions per target)
+        var localGroupsByTarget = localTransitions
+            .GroupBy(t => t.To, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var orderedLocals = highlightTransitions is null
             ? localTransitions
             : localTransitions.OrderBy(tr => highlightTransitions.Contains(tr.Id) ? 1 : 0).ToList();
@@ -422,35 +453,64 @@ public sealed class StateMachineSvgRenderer
             var effCls = LabelEffClass(tr.Id, inScope);
             var lines = TransitionLines(tr);
 
+            var group = localGroupsByTarget[tr.To];
+            var idxInGroup = group.IndexOf(tr);
+            var groupCount = group.Count;
+            var stepY = group.Any(g => !string.IsNullOrWhiteSpace(g.Effect)) ? 38.0 : 28.0;
+            var trackY = groupCount == 1
+                ? b.Cy
+                : b.Cy + (idxInGroup - (groupCount - 1) / 2.0) * stepY;
+            var maxPortOffset = Math.Max(4.0, b.H / 2.0 - 10.0);
+            var portY = groupCount == 1
+                ? b.Cy
+                : b.Cy + Math.Clamp((idxInGroup - (groupCount - 1) / 2.0) * (2.0 * maxPortOffset / Math.Max(1, groupCount - 1)), -maxPortOffset, maxPortOffset);
+
             double x1, x2, lx, entryX;
-            var y = b.Cy;
+            List<(double X, double Y)> pts;
             if (wall == WallSide.Left)
             {
                 x1 = compX;
                 x2 = b.Cx - b.W / 2.0 - 2;
-                lx = (x1 + x2) / 2.0;
+                var crankX = x2 - 14;
+                pts = Math.Abs(trackY - portY) < 1.0
+                    ? [(x1, trackY), (x2, trackY)]
+                    : [(x1, trackY), (crankX, trackY), (crankX, portY), (x2, portY)];
+                lx = (x1 + (Math.Abs(trackY - portY) < 1.0 ? x2 : crankX)) / 2.0;
                 entryX = x1 + 14;
             }
             else
             {
                 x1 = compX + compW;
                 x2 = b.Cx + b.W / 2.0 + 2;
-                lx = (x1 + x2) / 2.0;
+                var crankX = x2 + 14;
+                pts = Math.Abs(trackY - portY) < 1.0
+                    ? [(x1, trackY), (x2, trackY)]
+                    : [(x1, trackY), (crankX, trackY), (crankX, portY), (x2, portY)];
+                lx = (x1 + (Math.Abs(trackY - portY) < 1.0 ? x2 : crankX)) / 2.0;
                 entryX = x1 - 14;
             }
 
-            sb.Append(SvgHelper.PolylinePath([(x1, y), (x2, y)], cls, marker, tr.Id));
+            sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
 
             if (isScoped && tr.Id == entryTransitionId)
             {
-                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(entryX)}\" cy=\"{SvgHelper.F(y)}\" r=\"5.5\"/>");
-                labels.Add(SvgHelper.LabelPill(entryX, y - 17, "始点", "ft"));
+                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(entryX)}\" cy=\"{SvgHelper.F(trackY)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(entryX, trackY - 17, "始点", "ft"));
             }
 
-            labels.Add(SvgHelper.LabelPillLines(lx, y, lines, mainCls, effCls));
+            labels.Add(SvgHelper.LabelPillLines(lx, trackY, lines, mainCls, effCls));
         }
 
         // 1. Cross-column transitions (between Left Col 0 and Right Col 1 across center gap)
+        var crossUndirectedGroups = crossCol
+            .GroupBy(t => string.CompareOrdinal(t.From, t.To) <= 0 ? (t.From, t.To) : (t.To, t.From))
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(t => boxes[t.To].Col > boxes[t.From].Col ? 0 : 1).ToList());
+        var crossDirectedGroups = crossCol
+            .GroupBy(t => (t.From, t.To))
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         var orderedCross = highlightTransitions is null
             ? crossCol
             : crossCol.OrderBy(tr => highlightTransitions.Contains(tr.Id) ? 1 : 0).ToList();
@@ -468,7 +528,13 @@ public sealed class StateMachineSvgRenderer
 
             var forward = t.Col > f.Col;
             var hasReverse = crossCol.Any(o => o.From == tr.To && o.To == tr.From);
-            var yShift = hasReverse ? (forward ? -15.0 : 15.0) : 0.0;
+            var undirectedKey = string.CompareOrdinal(tr.From, tr.To) <= 0 ? (tr.From, tr.To) : (tr.To, tr.From);
+            var pairList = crossUndirectedGroups[undirectedKey];
+            var pairIdx = pairList.IndexOf(tr);
+            var pairCount = pairList.Count;
+            var dirList = crossDirectedGroups[(tr.From, tr.To)];
+            var dirIdx = dirList.IndexOf(tr);
+            var dirCount = dirList.Count;
 
             List<(double X, double Y)> pts;
             double lx, ly;
@@ -476,32 +542,76 @@ public sealed class StateMachineSvgRenderer
             {
                 var x1 = forward ? f.Cx + f.W / 2.0 : f.Cx - f.W / 2.0;
                 var x2 = forward ? t.Cx - t.W / 2.0 - 2 : t.Cx + t.W / 2.0 + 2;
-                var y = f.Cy + yShift;
-                pts = [(x1, y), (x2, y)];
                 lx = (x1 + x2) / 2.0;
-                ly = forward ? y - labelOffsetY : y + labelOffsetY;
+
+                if (pairCount == 1)
+                {
+                    var y = f.Cy;
+                    pts = [(x1, y), (x2, y)];
+                    ly = y - labelOffsetY;
+                }
+                else if (pairCount == 2)
+                {
+                    var isUpper = pairIdx == 0;
+                    var y = f.Cy + (isUpper ? -15.0 : 15.0);
+                    pts = [(x1, y), (x2, y)];
+                    ly = isUpper ? y - labelOffsetY : y + labelOffsetY;
+                }
+                else
+                {
+                    var stepY = pairList.Any(p => !string.IsNullOrWhiteSpace(p.Effect)) ? 42.0 : 30.0;
+                    var trackY = f.Cy + (pairIdx - (pairCount - 1) / 2.0) * stepY;
+                    var minBoxH = Math.Min(f.H, t.H);
+                    var maxPort = Math.Max(6.0, minBoxH / 2.0 - 8.0);
+                    var portOffset = (pairIdx - (pairCount - 1) / 2.0) * (2.0 * maxPort / Math.Max(1, pairCount - 1));
+                    var portY = f.Cy + Math.Clamp(portOffset, -maxPort, maxPort);
+                    if (Math.Abs(trackY - portY) < 1.0)
+                    {
+                        pts = [(x1, trackY), (x2, trackY)];
+                    }
+                    else
+                    {
+                        var sign = forward ? 1.0 : -1.0;
+                        var c1x = x1 + sign * 18.0;
+                        var c2x = x2 - sign * 18.0;
+                        pts = [(x1, portY), (c1x, portY), (c1x, trackY), (c2x, trackY), (c2x, portY), (x2, portY)];
+                    }
+                    ly = trackY;
+                }
             }
             else if (forward)
             {
                 var x1 = f.Cx + f.W / 2.0;
                 var x2 = t.Cx - t.W / 2.0 - 2;
-                var y1 = f.Cy + (t.Cy < f.Cy ? -12 : 12);
-                var y2 = t.Cy + yShift;
-                var bendX = x1 + 26;
-                pts = [(x1, y1), (bendX, y1), (bendX, y2), (x2, y2)];
+                var baseYShift = hasReverse ? -15.0 : 0.0;
+                var multiStep = lines.Count > 1 ? 38.0 : 28.0;
+                var multiShift = dirCount > 1 ? (dirIdx - (dirCount - 1) / 2.0) * multiStep : 0.0;
+                var y1 = f.Cy + (t.Cy < f.Cy ? -12 : 12) + (dirCount > 1 ? (dirIdx - (dirCount - 1) / 2.0) * 8.0 : 0.0);
+                var y2 = t.Cy + baseYShift + multiShift;
+                var portY2 = Math.Clamp(y2, t.Cy - t.H / 2.0 + 8.0, t.Cy + t.H / 2.0 - 8.0);
+                var bendX = x1 + 26 + dirIdx * 12;
+                pts = Math.Abs(y2 - portY2) < 1.0
+                    ? [(x1, y1), (bendX, y1), (bendX, y2), (x2, y2)]
+                    : [(x1, y1), (bendX, y1), (bendX, y2), (x2 - 14, y2), (x2 - 14, portY2), (x2, portY2)];
                 lx = (bendX + x2) / 2.0;
-                ly = y2 - labelOffsetY;
+                ly = dirCount > 1 ? y2 : y2 - labelOffsetY;
             }
             else
             {
                 var x1 = f.Cx - f.W / 2.0;
                 var x2 = t.Cx + t.W / 2.0 + 2;
-                var y1 = f.Cy + yShift;
-                var y2 = t.Cy + (f.Cy < t.Cy ? -10 : 10);
-                var bendX = x2 + 34;
-                pts = [(x1, y1), (bendX, y1), (bendX, y2), (x2, y2)];
+                var baseYShift = hasReverse ? 15.0 : 0.0;
+                var multiStep = lines.Count > 1 ? 38.0 : 28.0;
+                var multiShift = dirCount > 1 ? (dirIdx - (dirCount - 1) / 2.0) * multiStep : 0.0;
+                var y1 = f.Cy + baseYShift + multiShift;
+                var portY1 = Math.Clamp(y1, f.Cy - f.H / 2.0 + 8.0, f.Cy + f.H / 2.0 - 8.0);
+                var y2 = t.Cy + (f.Cy < t.Cy ? -10 : 10) + (dirCount > 1 ? (dirIdx - (dirCount - 1) / 2.0) * 8.0 : 0.0);
+                var bendX = x2 + 34 + dirIdx * 12;
+                pts = Math.Abs(y1 - portY1) < 1.0
+                    ? [(x1, y1), (bendX, y1), (bendX, y2), (x2, y2)]
+                    : [(x1, portY1), (x1 - 14, portY1), (x1 - 14, y1), (bendX, y1), (bendX, y2), (x2, y2)];
                 lx = (x1 + bendX) / 2.0;
-                ly = y1 + labelOffsetY;
+                ly = dirCount > 1 ? y1 : y1 + labelOffsetY;
             }
 
             sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
@@ -517,7 +627,12 @@ public sealed class StateMachineSvgRenderer
             labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
         }
 
-        // 2. Same-column adjacent-slot vertical transitions
+        // 2. Same-column adjacent-slot vertical transitions (supports multiple parallel transitions)
+        var sameAdjGroups = sameColAdj
+            .GroupBy(t => string.CompareOrdinal(t.From, t.To) <= 0 ? (t.From, t.To) : (t.To, t.From))
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(t => boxes[t.To].Slot > boxes[t.From].Slot ? 0 : 1).ToList());
         var orderedSameAdj = highlightTransitions is null
             ? sameColAdj
             : sameColAdj.OrderBy(tr => highlightTransitions.Contains(tr.Id) ? 1 : 0).ToList();
@@ -533,8 +648,27 @@ public sealed class StateMachineSvgRenderer
             var lines = TransitionLines(tr);
 
             var down = t.Slot > f.Slot;
-            var hasReverse = sameColAdj.Any(o => o.From == tr.To && o.To == tr.From);
-            var xShift = hasReverse ? (down ? -22.0 : 22.0) : 0.0;
+            var adjKey = string.CompareOrdinal(tr.From, tr.To) <= 0 ? (tr.From, tr.To) : (tr.To, tr.From);
+            var group = sameAdjGroups[adjKey];
+            var idxInGroup = group.IndexOf(tr);
+            var groupCount = group.Count;
+
+            double xShift;
+            if (groupCount == 1)
+            {
+                xShift = 0.0;
+            }
+            else if (groupCount == 2)
+            {
+                xShift = idxInGroup == 0 ? -22.0 : 22.0;
+            }
+            else
+            {
+                var maxOffset = Math.Max(22.0, Math.Min(f.W, t.W) / 2.0 - 16.0);
+                var stepX = Math.Min(26.0, 2.0 * maxOffset / (groupCount - 1));
+                xShift = (idxInGroup - (groupCount - 1) / 2.0) * stepX;
+            }
+
             var x = f.Cx + xShift;
             var y1 = down ? f.Cy + f.H / 2.0 : f.Cy - f.H / 2.0;
             var y2 = down ? t.Cy - t.H / 2.0 - 2 : t.Cy + t.H / 2.0 + 2;
@@ -549,10 +683,28 @@ public sealed class StateMachineSvgRenderer
             }
 
             var midY = (y1 + y2) / 2.0;
-            var lx = hasReverse
-                ? (down ? x - TransitionLabelWidth(tr, 11.0) / 2.0 - 12 : x + TransitionLabelWidth(tr, 11.0) / 2.0 + 12)
-                : x;
-            labels.Add(SvgHelper.LabelPillLines(lx, midY, lines, mainCls, effCls));
+            double lx;
+            double ly = midY;
+            if (groupCount == 1)
+            {
+                lx = x;
+            }
+            else if (groupCount == 2)
+            {
+                var lw = TransitionLabelWidth(tr, 11.0);
+                lx = idxInGroup == 0 ? x - lw / 2.0 - 12 : x + lw / 2.0 + 12;
+            }
+            else
+            {
+                var lw = TransitionLabelWidth(tr, 11.0);
+                var placeLeft = idxInGroup < groupCount / 2;
+                lx = placeLeft ? x - lw / 2.0 - 10 : x + lw / 2.0 + 10;
+                var sideIndices = Enumerable.Range(0, groupCount).Where(i => (i < groupCount / 2) == placeLeft).ToList();
+                var sidePos = sideIndices.IndexOf(idxInGroup);
+                var sideStepY = lines.Count > 1 ? 34.0 : 24.0;
+                ly = midY + (sidePos - (sideIndices.Count - 1) / 2.0) * sideStepY;
+            }
+            labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
         }
 
         // 3. Same-column long-span transitions routed cleanly via inner side of center channel
@@ -561,6 +713,9 @@ public sealed class StateMachineSvgRenderer
             [0] = leftScreens.Select(s => boxes[s.Id].Slot).ToHashSet(),
             [1] = rightScreens.Select(s => boxes[s.Id].Slot).ToHashSet(),
         };
+        var sameLongGroups = sameColLong
+            .GroupBy(t => (t.From, t.To))
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         for (var i = 0; i < sameColLong.Count; i++)
         {
@@ -574,6 +729,10 @@ public sealed class StateMachineSvgRenderer
             var effCls = LabelEffClass(tr.Id, inScope);
             var lines = TransitionLines(tr);
 
+            var dirGroup = sameLongGroups[(tr.From, tr.To)];
+            var dirIdx = dirGroup.IndexOf(tr);
+            var dirCount = dirGroup.Count;
+
             var sideSign = f.Col == 0 ? 1.0 : -1.0; // Left col routes into center gap (+1), Right col routes into center gap (-1)
             var edgeXFrom = f.Cx + sideSign * (f.W / 2.0);
             var edgeXTo = t.Cx + sideSign * (t.W / 2.0 + 2.0);
@@ -581,15 +740,16 @@ public sealed class StateMachineSvgRenderer
                 ? leftColX + leftColW + 22.0 + i * 16.0
                 : rightColX - 22.0 - i * 16.0;
 
-            var y1 = f.Cy + (t.Cy < f.Cy ? -10 : 10);
-            var y2 = t.Cy + (f.Cy < t.Cy ? -10 : 10);
+            var portDelta = dirCount > 1 ? (dirIdx - (dirCount - 1) / 2.0) * 10.0 : 0.0;
+            var y1 = Math.Clamp(f.Cy + (t.Cy < f.Cy ? -10 : 10) + portDelta, f.Cy - f.H / 2.0 + 8.0, f.Cy + f.H / 2.0 - 8.0);
+            var y2 = Math.Clamp(t.Cy + (f.Cy < t.Cy ? -10 : 10) + portDelta, t.Cy - t.H / 2.0 + 8.0, t.Cy + t.H / 2.0 - 8.0);
 
             // If there is a cross-col transition on the same side of f/t, offset vertically to avoid overlapping endpoints
-            if (crossCol.Any(c => c.From == f.Screen.Id || c.To == f.Screen.Id))
+            if (dirCount == 1 && crossCol.Any(c => c.From == f.Screen.Id || c.To == f.Screen.Id))
             {
                 y1 = f.Cy + (t.Cy < f.Cy ? -18 : 18);
             }
-            if (crossCol.Any(c => c.From == t.Screen.Id || c.To == t.Screen.Id))
+            if (dirCount == 1 && crossCol.Any(c => c.From == t.Screen.Id || c.To == t.Screen.Id))
             {
                 y2 = t.Cy + (f.Cy < t.Cy ? -18 : 18);
             }
@@ -613,14 +773,16 @@ public sealed class StateMachineSvgRenderer
             double ly;
             double lx;
             var labelW = TransitionLabelWidth(tr, 11.0);
+            var labelStepY = lines.Count > 1 ? 36.0 : 26.0;
+            var labelDeltaY = dirCount > 1 ? (dirIdx - (dirCount - 1) / 2.0) * labelStepY : 0.0;
             if (freeOppSlot >= 0)
             {
-                ly = slotCy[freeOppSlot];
+                ly = slotCy[freeOppSlot] + labelDeltaY;
                 lx = f.Col == 0 ? laneBaseX + labelW / 2.0 + 12 : laneBaseX - labelW / 2.0 - 12;
             }
             else
             {
-                ly = (y1 + y2) / 2.0;
+                ly = (y1 + y2) / 2.0 + labelDeltaY;
                 lx = f.Col == 0 ? laneBaseX + labelW / 2.0 + 10 : laneBaseX - labelW / 2.0 - 10;
             }
 
