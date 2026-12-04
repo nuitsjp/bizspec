@@ -1,0 +1,1207 @@
+using System.Text;
+using BizSpec.Core.Models;
+
+namespace BizSpec.Core.Generation;
+
+/// <summary>
+/// ビジネスオブジェクトと属性・状態軸・継承・関連を UML クラス図（SVG）として決定論的に描画する。
+/// layouts/class-diagram.yaml に該当ビューの手動レイアウトがある場合はそれを優先適用し、
+/// 未指定の場合は自動で決定論的にレイアウトする。
+/// </summary>
+public sealed class ClassDiagramSvgRenderer
+{
+    private sealed class BoxNode
+    {
+        public required BusinessObject Obj { get; init; }
+        public required string GroupName { get; init; }
+        public required bool IsExternal { get; init; }
+        public required int OrderIndex { get; init; }
+        public List<string> HeaderLines { get; init; } = [];
+        public string? StereotypeText { get; init; }
+        public List<string> AttrLines { get; init; } = [];
+        public List<string> StateLines { get; init; } = [];
+        public int Rank { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double W { get; set; }
+        public double H { get; set; }
+        public double HeaderH { get; set; }
+        public double AttrH { get; set; }
+        public double Cx => X + W / 2.0;
+        public double Cy => Y + H / 2.0;
+        public double Right => X + W;
+        public double Bottom => Y + H;
+    }
+
+    private sealed class BandLayout
+    {
+        public required string Name { get; init; }
+        public required bool IsExternalBand { get; init; }
+        public List<BoxNode> Nodes { get; } = [];
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double W { get; set; }
+        public double H { get; set; }
+    }
+
+    private sealed record RelEdge(BoxNode From, BoxNode To, ObjectRelation Rel, bool IsCrossBand);
+
+    public static IReadOnlyList<string> GetOrderedGroups(BizSpecModel model)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<string>();
+        foreach (var obj in model.Objects)
+        {
+            var g = string.IsNullOrWhiteSpace(obj.Group) ? "ビジネスオブジェクト" : obj.Group.Trim();
+            if (seen.Add(g)) list.Add(g);
+        }
+        return list;
+    }
+
+    public string Render(
+        BizSpecModel model,
+        string? groupFilter = null,
+        string? markerSuffix = null,
+        bool includeLayoutHandles = false)
+    {
+        var allById = model.Objects
+            .GroupBy(o => o.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        string GroupOf(BusinessObject o) => string.IsNullOrWhiteSpace(o.Group) ? "ビジネスオブジェクト" : o.Group.Trim();
+
+        var viewKey = string.IsNullOrWhiteSpace(groupFilter) ? "all" : groupFilter!;
+        ClassDiagramViewLayout? viewLayout = null;
+        model.ClassDiagramLayout?.Views.TryGetValue(viewKey, out viewLayout);
+        var hasManualLayout = viewLayout is not null && viewLayout.Nodes.Count > 0;
+
+        // 表示対象ノードを構築
+        var included = new Dictionary<string, BoxNode>(StringComparer.Ordinal);
+        var primaryObjects = string.IsNullOrWhiteSpace(groupFilter)
+            ? model.Objects.ToList()
+            : model.Objects.Where(o => string.Equals(GroupOf(o), groupFilter, StringComparison.Ordinal)).ToList();
+
+        for (var i = 0; i < primaryObjects.Count; i++)
+        {
+            var obj = primaryObjects[i];
+            included[obj.Id] = BuildNode(obj, GroupOf(obj), isExternal: false, orderIndex: i);
+        }
+
+        // グループ絞り込み時は、直接参照・継承する別グループ要素を外部参照箱として添える
+        if (!string.IsNullOrWhiteSpace(groupFilter))
+        {
+            var extOrder = 1000;
+            foreach (var obj in primaryObjects)
+            {
+                void TryAddExternal(string? targetId)
+                {
+                    if (string.IsNullOrWhiteSpace(targetId) || included.ContainsKey(targetId)) return;
+                    if (!allById.TryGetValue(targetId, out var target)) return;
+                    included[target.Id] = BuildNode(target, GroupOf(target), isExternal: true, orderIndex: extOrder++);
+                }
+
+                TryAddExternal(obj.Extends);
+                foreach (var rel in obj.Relations) TryAddExternal(rel.To);
+            }
+        }
+
+        // バンド（パッケージ）分け
+        var bands = new List<BandLayout>();
+        if (string.IsNullOrWhiteSpace(groupFilter))
+        {
+            foreach (var g in GetOrderedGroups(model))
+            {
+                var band = new BandLayout { Name = g, IsExternalBand = false };
+                band.Nodes.AddRange(included.Values.Where(n => !n.IsExternal && n.GroupName == g).OrderBy(n => n.OrderIndex));
+                if (band.Nodes.Count > 0) bands.Add(band);
+            }
+        }
+        else
+        {
+            var mainBand = new BandLayout { Name = groupFilter!, IsExternalBand = false };
+            mainBand.Nodes.AddRange(included.Values.Where(n => !n.IsExternal).OrderBy(n => n.OrderIndex));
+            if (mainBand.Nodes.Count > 0) bands.Add(mainBand);
+
+            var extNodes = included.Values.Where(n => n.IsExternal).OrderBy(n => n.OrderIndex).ToList();
+            if (extNodes.Count > 0)
+            {
+                var extBand = new BandLayout { Name = "他グループからの参照先", IsExternalBand = true };
+                extBand.Nodes.AddRange(extNodes);
+                bands.Add(extBand);
+            }
+        }
+
+        const double framePad = 14;
+        const double headerH = 26;
+        const double legendH = 34.0;
+
+        double totalW;
+        double totalH;
+        double bandLeftRef;
+        double bandRightRef;
+
+        if (hasManualLayout)
+        {
+            // 手動レイアウトを適用（未指定ノードは下部に自動補完）
+            double maxManualBottom = framePad + headerH + 60;
+            var placedIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (id, node) in included)
+            {
+                if (viewLayout!.Nodes.TryGetValue(id, out var nl))
+                {
+                    node.X = nl.X;
+                    node.Y = nl.Y;
+                    if (nl.W.HasValue && nl.W.Value > 40) node.W = nl.W.Value;
+                    if (nl.H.HasValue && nl.H.Value > node.H) node.H = nl.H.Value;
+                    placedIds.Add(id);
+                    if (node.Bottom > maxManualBottom) maxManualBottom = node.Bottom;
+                }
+            }
+
+            // 未指定ノードがあれば下部に並べる
+            var unplaced = included.Values.Where(n => !placedIds.Contains(n.Obj.Id)).OrderBy(n => n.OrderIndex).ToList();
+            var ux = framePad + 40.0;
+            var uy = maxManualBottom + 60.0;
+            foreach (var n in unplaced)
+            {
+                n.X = ux;
+                n.Y = uy;
+                ux += n.W + 30;
+            }
+
+            // バンド矩形（明示指定があればそれを、なければ内包ノードから自動フィット）
+            foreach (var band in bands)
+            {
+                if (viewLayout!.Bands.TryGetValue(band.Name, out var br))
+                {
+                    band.X = br.X;
+                    band.Y = br.Y;
+                    band.W = br.W;
+                    band.H = br.H;
+                }
+                else if (band.Nodes.Count > 0)
+                {
+                    var minX = band.Nodes.Min(n => n.X) - 22;
+                    var minY = band.Nodes.Min(n => n.Y) - 38;
+                    var maxX = band.Nodes.Max(n => n.Right) + 22;
+                    var maxY = band.Nodes.Max(n => n.Bottom) + 22;
+                    band.X = Math.Max(framePad + 12, minX);
+                    band.Y = Math.Max(framePad + headerH + 12, minY);
+                    band.W = Math.Max(220, maxX - band.X);
+                    band.H = Math.Max(100, maxY - band.Y);
+                }
+            }
+
+            var contentMaxX = included.Values.Count > 0 ? included.Values.Max(n => n.Right) : 640;
+            var contentMaxY = included.Values.Count > 0 ? included.Values.Max(n => n.Bottom) : 240;
+            if (bands.Count > 0)
+            {
+                contentMaxX = Math.Max(contentMaxX, bands.Max(b => b.X + b.W));
+                contentMaxY = Math.Max(contentMaxY, bands.Max(b => b.Y + b.H));
+            }
+            foreach (var el in viewLayout!.Edges)
+            {
+                foreach (var pt in el.Points)
+                {
+                    if (pt.Count >= 2)
+                    {
+                        contentMaxX = Math.Max(contentMaxX, pt[0] + 40);
+                        contentMaxY = Math.Max(contentMaxY, pt[1] + 24);
+                    }
+                }
+                if (el.LabelPos is { Count: 2 })
+                {
+                    contentMaxX = Math.Max(contentMaxX, el.LabelPos[0] + 70);
+                    contentMaxY = Math.Max(contentMaxY, el.LabelPos[1] + 24);
+                }
+            }
+
+            bandLeftRef = bands.Count > 0 ? bands.Min(b => b.X) : framePad + 24;
+            bandRightRef = bands.Count > 0 ? bands.Max(b => b.X + b.W) : contentMaxX;
+            totalW = Math.Max(720, contentMaxX + framePad + 28);
+            totalH = Math.Max(260, contentMaxY + 24 + legendH + framePad);
+        }
+        else
+        {
+            // 自動レイアウト
+            const double bandPadX = 28;
+            const double bandTopPad = 42;
+            const double bandBottomPad = 28;
+            const double colGapX = 34;
+            const double rowGapY = 68;
+            const double bandGapY = 58;
+            const double sideChannelPad = 132;
+
+            var maxBandW = 680.0;
+            var bandRows = new Dictionary<BandLayout, List<List<BoxNode>>>();
+
+            foreach (var band in bands)
+            {
+                var rows = ComputeBandRows(band);
+                bandRows[band] = rows;
+
+                double widestRow = 0;
+                double totalRowsH = 0;
+                for (var r = 0; r < rows.Count; r++)
+                {
+                    var row = rows[r];
+                    var rw = row.Sum(n => n.W) + Math.Max(0, row.Count - 1) * colGapX;
+                    if (rw > widestRow) widestRow = rw;
+                    var rh = row.Max(n => n.H);
+                    totalRowsH += rh;
+                    if (r > 0) totalRowsH += rowGapY;
+                }
+
+                band.W = Math.Max(420, widestRow + bandPadX * 2);
+                band.H = bandTopPad + totalRowsH + bandBottomPad;
+                if (band.W > maxBandW) maxBandW = band.W;
+            }
+
+            var bandX = framePad + sideChannelPad;
+            var curBandY = framePad + headerH + 22;
+            foreach (var band in bands)
+            {
+                band.X = bandX;
+                band.Y = curBandY;
+                band.W = maxBandW;
+
+                var rows = bandRows[band];
+                var curY = band.Y + bandTopPad;
+                for (var r = 0; r < rows.Count; r++)
+                {
+                    var row = rows[r];
+                    var rowW = row.Sum(n => n.W) + Math.Max(0, row.Count - 1) * colGapX;
+                    var startX = band.X + (band.W - rowW) / 2.0;
+                    var rowMaxH = row.Max(n => n.H);
+                    var cx = startX;
+                    foreach (var n in row)
+                    {
+                        n.X = cx;
+                        n.Y = curY + (rowMaxH - n.H) / 2.0;
+                        cx += n.W + colGapX;
+                    }
+                    curY += rowMaxH + rowGapY;
+                }
+
+                curBandY += band.H + bandGapY;
+            }
+
+            bandLeftRef = bandX;
+            bandRightRef = bandX + maxBandW;
+            totalW = bandX + maxBandW + sideChannelPad + framePad;
+            totalH = Math.Max(240, curBandY - bandGapY + 20 + legendH + framePad);
+        }
+
+        // 関係リストを収集（外部参照箱を始点とする関係は出さない）
+        var relEdges = new List<RelEdge>();
+        foreach (var node in included.Values.Where(n => !n.IsExternal).OrderBy(n => n.OrderIndex))
+        {
+            foreach (var rel in node.Obj.Relations)
+            {
+                if (!included.TryGetValue(rel.To, out var target)) continue;
+                var isCross = !string.Equals(node.GroupName, target.GroupName, StringComparison.Ordinal);
+                relEdges.Add(new RelEdge(node, target, rel, isCross));
+            }
+        }
+
+        // マーカー ID
+        var mfx = string.IsNullOrEmpty(markerSuffix) ? "cd" : $"cd-{markerSuffix}";
+        var arrId = $"{mfx}-arr";
+        var arrCrossId = $"{mfx}-arr-cross";
+        var compId = $"{mfx}-comp";
+        var aggId = $"{mfx}-agg";
+
+        var sb = new StringBuilder();
+        var titleLabel = string.IsNullOrWhiteSpace(groupFilter) ? $"class {model.Manifest.Name}" : $"class {groupFilter}";
+        var layoutViewAttr = includeLayoutHandles ? $" data-cd-view=\"{SvgHelper.Esc(viewKey)}\"" : "";
+        sb.Append($"<svg class=\"diagram-svg\"{layoutViewAttr} viewBox=\"0 0 {SvgHelper.F(totalW)} {SvgHelper.F(totalH)}\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{SvgHelper.Esc(titleLabel)} クラス図\">");
+        sb.Append("<defs>");
+        sb.Append($"<marker id=\"{arrId}\" viewBox=\"0 0 12 12\" refX=\"10\" refY=\"6\" markerWidth=\"9\" markerHeight=\"9\" orient=\"auto\"><path class=\"cd-mk\" d=\"M1 1.5 L10 6 L1 10.5\"/></marker>");
+        sb.Append($"<marker id=\"{arrCrossId}\" viewBox=\"0 0 12 12\" refX=\"10\" refY=\"6\" markerWidth=\"9\" markerHeight=\"9\" orient=\"auto\"><path class=\"cd-mk-cross\" d=\"M1 1.5 L10 6 L1 10.5\"/></marker>");
+        sb.Append($"<marker id=\"{compId}\" viewBox=\"0 0 16 10\" refX=\"0\" refY=\"5\" markerWidth=\"13\" markerHeight=\"9\" orient=\"auto\"><polygon class=\"cd-dia-comp\" points=\"0,5 8,1 16,5 8,9\"/></marker>");
+        sb.Append($"<marker id=\"{aggId}\" viewBox=\"0 0 16 10\" refX=\"0\" refY=\"5\" markerWidth=\"13\" markerHeight=\"9\" orient=\"auto\"><polygon class=\"cd-dia-agg\" points=\"0,5 8,1 16,5 8,9\"/></marker>");
+        sb.Append("</defs>");
+
+        // UML フレーム
+        var tabW = Math.Max(150, SvgHelper.EstimateTextWidth(titleLabel, 12) + 28);
+        sb.Append($"<rect class=\"ffr\" x=\"{SvgHelper.F(framePad)}\" y=\"{SvgHelper.F(framePad)}\" width=\"{SvgHelper.F(totalW - framePad * 2)}\" height=\"{SvgHelper.F(totalH - framePad * 2)}\" rx=\"3\"/>");
+        sb.Append($"<path class=\"fft\" d=\"M{SvgHelper.F(framePad)},{SvgHelper.F(framePad)} H{SvgHelper.F(framePad + tabW)} V{SvgHelper.F(framePad + headerH - 7)} L{SvgHelper.F(framePad + tabW - 9)},{SvgHelper.F(framePad + headerH)} H{SvgHelper.F(framePad)} Z\"/>");
+        sb.Append($"<text class=\"ffn\" x=\"{SvgHelper.F(framePad + 10)}\" y=\"{SvgHelper.F(framePad + 17)}\">{SvgHelper.Esc(titleLabel)}</text>");
+
+        // パッケージ（グループ）バンド背景
+        foreach (var band in bands)
+        {
+            var bandCls = band.IsExternalBand ? "cd-band cd-band-ext" : "cd-band";
+            sb.Append($"<rect class=\"{bandCls}\" x=\"{SvgHelper.F(band.X)}\" y=\"{SvgHelper.F(band.Y)}\" width=\"{SvgHelper.F(band.W)}\" height=\"{SvgHelper.F(band.H)}\" rx=\"6\"/>");
+            sb.Append($"<text class=\"cd-band-title\" x=\"{SvgHelper.F(band.X + 14)}\" y=\"{SvgHelper.F(band.Y + 22)}\">{SvgHelper.Esc(band.Name)}</text>");
+        }
+
+        var labelPills = new List<string>();
+
+        // 1. 汎化（継承）ツリーを親ごとに束ねて描画
+        var inheritParentIds = new HashSet<string>(StringComparer.Ordinal);
+        var inheritGroups = included.Values
+            .Where(n => !n.IsExternal && !string.IsNullOrWhiteSpace(n.Obj.Extends) && included.ContainsKey(n.Obj.Extends!))
+            .GroupBy(n => n.Obj.Extends!, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal);
+
+        foreach (var grp in inheritGroups)
+        {
+            var parent = included[grp.Key];
+            inheritParentIds.Add(parent.Obj.Id);
+            var children = grp.OrderBy(c => c.Cx).ThenBy(c => c.Cy).ToList();
+
+            InheritanceLayout? inhLayout = null;
+            viewLayout?.Inheritances.TryGetValue(parent.Obj.Id, out inhLayout);
+
+            RenderInheritance(sb, parent, children, inhLayout, labelPills);
+        }
+
+        // 2. 関係線（コンポジション・集約・関連・依存）を描画
+        var pairGroups = relEdges
+            .GroupBy(e => MakeUndirectedPairKey(e.From.Obj.Id, e.To.Obj.Id), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+
+        var bandIndexOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var bi = 0; bi < bands.Count; bi++)
+        {
+            foreach (var n in bands[bi].Nodes) bandIndexOf[n.Obj.Id] = bi;
+        }
+
+        var usedManualEdges = new HashSet<EdgeLayout>();
+        var leftLaneIdx = 0;
+        var rightLaneIdx = 0;
+        var interBandIdx = new Dictionary<int, int>();
+        var placedLabels = new List<(double Left, double Top, double Right, double Bottom)>();
+
+        foreach (var edge in relEdges)
+        {
+            var manualEdge = FindManualEdge(viewLayout, edge, usedManualEdges);
+            if (manualEdge is { Hide: true }) continue;
+
+            var kind = string.IsNullOrWhiteSpace(edge.Rel.Kind) ? "association" : edge.Rel.Kind;
+            var isDashed = kind == "dependency" || (edge.IsCrossBand && manualEdge is null);
+            var lineCls = edge.IsCrossBand ? "cd-rel cd-rel-cross" : (kind == "dependency" ? "cd-rel cd-rel-dep" : "cd-rel");
+            var markerStart = kind switch
+            {
+                "composition" => $" marker-start=\"url(#{compId})\"",
+                "aggregation" => $" marker-start=\"url(#{aggId})\"",
+                _ => "",
+            };
+            var markerEnd = $" marker-end=\"url(#{(edge.IsCrossBand ? arrCrossId : arrId)})\"";
+
+            List<(double X, double Y)> pts;
+            (double X, double Y) labelPos;
+            bool respectExactLabelPos = false;
+
+            if (manualEdge is not null)
+            {
+                (pts, labelPos) = RouteManualEdge(edge, manualEdge);
+                respectExactLabelPos = manualEdge.LabelPos is { Count: 2 };
+            }
+            else
+            {
+                var pairList = pairGroups[MakeUndirectedPairKey(edge.From.Obj.Id, edge.To.Obj.Id)];
+                var idxInPair = pairList.IndexOf(edge);
+                var pairOffset = (idxInPair - (pairList.Count - 1) / 2.0) * 24.0;
+
+                (pts, labelPos) = hasManualLayout
+                    ? RouteSmartManualNodeEdge(edge, pairOffset, inheritParentIds)
+                    : RouteRelation(
+                        edge,
+                        pairOffset,
+                        bandLeftRef,
+                        bandRightRef,
+                        bands,
+                        bandIndexOf,
+                        inheritParentIds,
+                        included.Values,
+                        interBandIdx,
+                        ref leftLaneIdx,
+                        ref rightLaneIdx);
+            }
+
+            var pathData = BuildPathData(pts);
+            sb.Append($"<path class=\"{lineCls}\"{(isDashed ? " stroke-dasharray=\"5 3\"" : "")} d=\"{pathData}\"{markerStart}{markerEnd}/>");
+
+            var labelText = BuildRelationLabel(edge.Rel);
+            if (!string.IsNullOrEmpty(labelText))
+            {
+                var lblCls = edge.IsCrossBand ? "ft ft-loop" : "ft";
+                var finalPos = respectExactLabelPos
+                    ? labelPos
+                    : ResolveLabelCollision(labelPos.X, labelPos.Y, labelText, framePad + 8, totalW - framePad - 8, placedLabels);
+                labelPills.Add(SvgHelper.LabelPill(finalPos.X, finalPos.Y, labelText, lblCls));
+            }
+        }
+
+        // 3. クラスボックスを描画
+        foreach (var node in included.Values)
+        {
+            RenderClassBox(sb, node, includeLayoutHandles);
+        }
+
+        // 4. ラベルピルを最前面に描画
+        foreach (var pill in labelPills)
+        {
+            sb.Append(pill);
+        }
+
+        // 5. 凡例
+        var ly = totalH - framePad - legendH + 4;
+        var lx = framePad + 12;
+        sb.Append($"<g transform=\"translate({SvgHelper.F(lx)},{SvgHelper.F(ly)})\">");
+        sb.Append($"<rect class=\"flg\" x=\"0\" y=\"0\" width=\"{SvgHelper.F(Math.Min(totalW - framePad * 2 - 24, 650))}\" height=\"26\" rx=\"5\"/>");
+        sb.Append("<polygon class=\"cd-dia-comp\" points=\"12,13 18,9 24,13 18,17\"/>");
+        sb.Append("<line class=\"cd-rel\" x1=\"24\" y1=\"13\" x2=\"44\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"50\" y=\"17\">持つ（コンポジション）</text>");
+        sb.Append("<polygon class=\"cd-tri\" points=\"204,13 214,8 214,18\"/>");
+        sb.Append("<line class=\"cd-inh\" x1=\"214\" y1=\"13\" x2=\"234\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"240\" y=\"17\">種類・継承</text>");
+        sb.Append("<line class=\"cd-rel\" x1=\"322\" y1=\"13\" x2=\"352\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"358\" y=\"17\">関連</text>");
+        sb.Append("<line class=\"cd-rel cd-rel-cross\" stroke-dasharray=\"5 3\" x1=\"404\" y1=\"13\" x2=\"436\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"442\" y=\"17\">依存・別グループ参照</text>");
+        sb.Append("</g>");
+
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    private static void RenderInheritance(
+        StringBuilder sb,
+        BoxNode parent,
+        List<BoxNode> children,
+        InheritanceLayout? layout,
+        List<string> labelPills)
+    {
+        var side = layout?.Side?.ToLowerInvariant() ?? "bottom";
+        var (px, py) = GetSidePoint(parent, side, layout?.Anchor);
+
+        // 1. 親の下端（または上端）に白三角を置き、垂直バス線（bus_x）から左右の子の側面へ繋ぐ形（gen.js の節点パターン）
+        if (layout?.BusX is double busX && side is "bottom" or "top")
+        {
+            var dir = side == "bottom" ? 1.0 : -1.0;
+            var tipY = py + dir * 12;
+            var turnY = tipY + dir * 10;
+            DrawTriangle(sb, px, py, side);
+
+            var childYs = new List<double>();
+            foreach (var c in children)
+            {
+                var cSide = layout.ChildSides is not null && layout.ChildSides.TryGetValue(c.Obj.Id, out var cs)
+                    ? cs
+                    : (c.Cx < busX ? "right" : "left");
+                double? cAnchor = layout.ChildAnchors is not null && layout.ChildAnchors.TryGetValue(c.Obj.Id, out var ca) ? ca : null;
+                var (cx, cy) = GetSidePoint(c, cSide, cAnchor);
+                childYs.Add(cy);
+                sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(busX)} {SvgHelper.F(cy)} L{SvgHelper.F(cx)} {SvgHelper.F(cy)}\"/>");
+            }
+            var minY = Math.Min(turnY, childYs.Min());
+            var maxY = Math.Max(turnY, childYs.Max());
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(px)} {SvgHelper.F(tipY)} L{SvgHelper.F(px)} {SvgHelper.F(turnY)} L{SvgHelper.F(busX)} {SvgHelper.F(turnY)}\"/>");
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(busX)} {SvgHelper.F(minY)} L{SvgHelper.F(busX)} {SvgHelper.F(maxY)}\"/>");
+        }
+        // 2. 親の左辺・右辺に白三角を置き、垂直バス線または直交線で子へ繋ぐ形（gen.js のシステムユースケースパターン）
+        else if (side is "left" or "right")
+        {
+            var dir = side == "right" ? 1.0 : -1.0;
+            var tipX = px + dir * 12;
+            var busXLine = layout?.Bus ?? (tipX + dir * 16);
+            DrawTriangle(sb, px, py, side);
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(tipX)} {SvgHelper.F(py)} L{SvgHelper.F(busXLine)} {SvgHelper.F(py)}\"/>");
+
+            var childPts = new List<(double X, double Y, string Side)>();
+            foreach (var c in children)
+            {
+                var cSide = layout?.ChildSides is not null && layout.ChildSides.TryGetValue(c.Obj.Id, out var cs)
+                    ? cs
+                    : (layout?.ChildSide ?? (side == "right" ? "left" : "right"));
+                double? cAnchor = layout?.ChildAnchors is not null && layout.ChildAnchors.TryGetValue(c.Obj.Id, out var ca) ? ca : null;
+                var (cx, cy) = GetSidePoint(c, cSide, cAnchor);
+                childPts.Add((cx, cy, cSide));
+            }
+
+            // 子が top/bottom 接続を含む場合も美しく直交接続
+            var vertYs = new List<double> { py };
+            foreach (var (cx, cy, cSide) in childPts)
+            {
+                if (cSide is "top" or "bottom")
+                {
+                    var approachY = cSide == "top" ? cy - 22 : cy + 22;
+                    vertYs.Add(approachY);
+                    sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(busXLine)} {SvgHelper.F(approachY)} L{SvgHelper.F(cx)} {SvgHelper.F(approachY)} L{SvgHelper.F(cx)} {SvgHelper.F(cy)}\"/>");
+                }
+                else
+                {
+                    vertYs.Add(cy);
+                    sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(busXLine)} {SvgHelper.F(cy)} L{SvgHelper.F(cx)} {SvgHelper.F(cy)}\"/>");
+                }
+            }
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(busXLine)} {SvgHelper.F(vertYs.Min())} L{SvgHelper.F(busXLine)} {SvgHelper.F(vertYs.Max())}\"/>");
+        }
+        // 3. 通常の親下端（または上端）→ 水平バス線 → 各子の上端（または下端）
+        else if (side == "bottom" && (layout is not null || children.All(c => c.Y > parent.Bottom + 10)))
+        {
+            var tipY = py + 12;
+            var busY = layout?.Bus ?? (py + Math.Min(28, Math.Max(18, (children.Min(c => c.Y) - py) * 0.48)));
+            DrawTriangle(sb, px, py, "bottom");
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(px)} {SvgHelper.F(tipY)} L{SvgHelper.F(px)} {SvgHelper.F(busY)}\"/>");
+            var minX = Math.Min(px, children.Min(c => c.Cx));
+            var maxX = Math.Max(px, children.Max(c => c.Cx));
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(minX)} {SvgHelper.F(busY)} L{SvgHelper.F(maxX)} {SvgHelper.F(busY)}\"/>");
+            foreach (var child in children)
+            {
+                sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(child.Cx)} {SvgHelper.F(busY)} L{SvgHelper.F(child.Cx)} {SvgHelper.F(child.Y)}\"/>");
+            }
+        }
+        else if (side == "top")
+        {
+            var tipY = py - 12;
+            var busY = layout?.Bus ?? (py - 28);
+            DrawTriangle(sb, px, py, "top");
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(px)} {SvgHelper.F(tipY)} L{SvgHelper.F(px)} {SvgHelper.F(busY)}\"/>");
+            var minX = Math.Min(px, children.Min(c => c.Cx));
+            var maxX = Math.Max(px, children.Max(c => c.Cx));
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(minX)} {SvgHelper.F(busY)} L{SvgHelper.F(maxX)} {SvgHelper.F(busY)}\"/>");
+            foreach (var child in children)
+            {
+                sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(child.Cx)} {SvgHelper.F(busY)} L{SvgHelper.F(child.Cx)} {SvgHelper.F(child.Bottom)}\"/>");
+            }
+        }
+        else
+        {
+            // 親が下段・同段にある場合の自動フォールバック
+            foreach (var child in children)
+            {
+                var pTopX = parent.Cx;
+                var pTopY = parent.Y;
+                var midY = (child.Bottom + pTopY) / 2.0;
+                sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(child.Cx)} {SvgHelper.F(child.Bottom)} L{SvgHelper.F(child.Cx)} {SvgHelper.F(midY)} L{SvgHelper.F(pTopX)} {SvgHelper.F(midY)} L{SvgHelper.F(pTopX)} {SvgHelper.F(pTopY - 12)}\"/>");
+                DrawTriangle(sb, pTopX, pTopY, "top");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(layout?.Label) && layout.LabelPos is { Count: 2 })
+        {
+            labelPills.Add(SvgHelper.LabelPill(layout.LabelPos[0], layout.LabelPos[1], layout.Label!, "ft ft-loop"));
+        }
+    }
+
+    private static void DrawTriangle(StringBuilder sb, double x, double y, string side)
+    {
+        var pts = side switch
+        {
+            "bottom" => $"{SvgHelper.F(x)},{SvgHelper.F(y)} {SvgHelper.F(x - 7)},{SvgHelper.F(y + 12)} {SvgHelper.F(x + 7)},{SvgHelper.F(y + 12)}",
+            "top" => $"{SvgHelper.F(x)},{SvgHelper.F(y)} {SvgHelper.F(x - 7)},{SvgHelper.F(y - 12)} {SvgHelper.F(x + 7)},{SvgHelper.F(y - 12)}",
+            "right" => $"{SvgHelper.F(x)},{SvgHelper.F(y)} {SvgHelper.F(x + 12)},{SvgHelper.F(y - 7)} {SvgHelper.F(x + 12)},{SvgHelper.F(y + 7)}",
+            "left" => $"{SvgHelper.F(x)},{SvgHelper.F(y)} {SvgHelper.F(x - 12)},{SvgHelper.F(y - 7)} {SvgHelper.F(x - 12)},{SvgHelper.F(y + 7)}",
+            _ => $"{SvgHelper.F(x)},{SvgHelper.F(y)} {SvgHelper.F(x - 7)},{SvgHelper.F(y + 12)} {SvgHelper.F(x + 7)},{SvgHelper.F(y + 12)}",
+        };
+        sb.Append($"<polygon class=\"cd-tri\" points=\"{pts}\"/>");
+    }
+
+    private static EdgeLayout? FindManualEdge(
+        ClassDiagramViewLayout? viewLayout,
+        RelEdge edge,
+        HashSet<EdgeLayout> used)
+    {
+        if (viewLayout is null || viewLayout.Edges.Count == 0) return null;
+
+        // 1. from + to + label 完全一致を優先
+        foreach (var el in viewLayout.Edges)
+        {
+            if (used.Contains(el)) continue;
+            if (!string.Equals(el.From, edge.From.Obj.Id, StringComparison.Ordinal)) continue;
+            if (!string.Equals(el.To, edge.To.Obj.Id, StringComparison.Ordinal)) continue;
+            if (!string.IsNullOrWhiteSpace(el.Label) && string.Equals(el.Label, edge.Rel.Label, StringComparison.Ordinal))
+            {
+                used.Add(el);
+                return el;
+            }
+        }
+        // 2. label 未指定の from + to 一致
+        foreach (var el in viewLayout.Edges)
+        {
+            if (used.Contains(el)) continue;
+            if (!string.Equals(el.From, edge.From.Obj.Id, StringComparison.Ordinal)) continue;
+            if (!string.Equals(el.To, edge.To.Obj.Id, StringComparison.Ordinal)) continue;
+            if (string.IsNullOrWhiteSpace(el.Label))
+            {
+                used.Add(el);
+                return el;
+            }
+        }
+        return null;
+    }
+
+    private static (List<(double X, double Y)> Pts, (double X, double Y) LabelPos) RouteManualEdge(RelEdge edge, EdgeLayout el)
+    {
+        var a = edge.From;
+        var b = edge.To;
+
+        var fromSide = el.FromSide?.ToLowerInvariant() ?? GuessBestSide(a, b);
+        var toSide = el.ToSide?.ToLowerInvariant() ?? GuessBestSide(b, a);
+
+        var start = GetSidePoint(a, fromSide, el.FromPos);
+        var end = GetSidePoint(b, toSide, el.ToPos);
+
+        var pts = new List<(double X, double Y)> { start };
+        if (el.Points.Count > 0)
+        {
+            foreach (var p in el.Points)
+            {
+                if (p.Count >= 2) pts.Add((p[0], p[1]));
+            }
+            pts.Add(end);
+        }
+        else
+        {
+            pts.AddRange(BuildOrthogonalMidpoints(start, fromSide, end, toSide));
+            pts.Add(end);
+        }
+
+        (double X, double Y) labelPos;
+        if (el.LabelPos is { Count: 2 })
+        {
+            labelPos = (el.LabelPos[0], el.LabelPos[1]);
+        }
+        else
+        {
+            labelPos = ComputePolylineMidpoint(pts);
+        }
+        return (pts, labelPos);
+    }
+
+    private static (List<(double X, double Y)> Pts, (double X, double Y) LabelPos) RouteSmartManualNodeEdge(
+        RelEdge edge,
+        double pairOffset,
+        HashSet<string> inheritParentIds)
+    {
+        var a = edge.From;
+        var b = edge.To;
+
+        if (ReferenceEquals(a, b))
+        {
+            var x0 = a.Right;
+            var y0 = a.Y + Math.Min(18, a.H * 0.3);
+            var y1 = a.Y + Math.Max(a.H - 16, a.H * 0.72);
+            var loopX = a.Right + 26 + Math.Abs(pairOffset);
+            var loopPts = new List<(double, double)> { (x0, y0), (loopX, y0), (loopX, y1), (x0, y1) };
+            return (loopPts, (loopX + 20, (y0 + y1) / 2.0));
+        }
+
+        var fromSide = GuessBestSide(a, b);
+        var toSide = GuessBestSide(b, a);
+
+        var start = GetSidePointWithOffset(a, fromSide, pairOffset, fromSide == "bottom" && inheritParentIds.Contains(a.Obj.Id));
+        var end = GetSidePointWithOffset(b, toSide, pairOffset, avoidCenter: false);
+
+        var pts = new List<(double X, double Y)> { start };
+        pts.AddRange(BuildOrthogonalMidpoints(start, fromSide, end, toSide));
+        pts.Add(end);
+        var mid = ComputePolylineMidpoint(pts);
+        return (pts, (mid.X, mid.Y - 8));
+    }
+
+    private static string GuessBestSide(BoxNode from, BoxNode to)
+    {
+        var dx = to.Cx - from.Cx;
+        var dy = to.Cy - from.Cy;
+        // 水平の重なりが大きければ上下、垂直の重なりが大きければ左右を優先
+        var overlapX = Math.Min(from.Right, to.Right) - Math.Max(from.X, to.X);
+        var overlapY = Math.Min(from.Bottom, to.Bottom) - Math.Max(from.Y, to.Y);
+        if (overlapY > 12) return dx >= 0 ? "right" : "left";
+        if (overlapX > 12) return dy >= 0 ? "bottom" : "top";
+        return Math.Abs(dx) >= Math.Abs(dy)
+            ? (dx >= 0 ? "right" : "left")
+            : (dy >= 0 ? "bottom" : "top");
+    }
+
+    private static (double X, double Y) GetSidePoint(BoxNode node, string side, double? pos)
+    {
+        if (side is "top" or "bottom")
+        {
+            var y = side == "top" ? node.Y : node.Bottom;
+            double x;
+            if (!pos.HasValue) x = node.Cx;
+            else if (pos.Value <= 1.0) x = node.X + node.W * Math.Clamp(pos.Value, 0.05, 0.95);
+            else x = Math.Clamp(pos.Value, node.X + 8, node.Right - 8);
+            return (x, y);
+        }
+        else
+        {
+            var x = side == "left" ? node.X : node.Right;
+            double y;
+            if (!pos.HasValue) y = node.Cy;
+            else if (pos.Value <= 1.0) y = node.Y + node.H * Math.Clamp(pos.Value, 0.05, 0.95);
+            else y = Math.Clamp(pos.Value, node.Y + 8, node.Bottom - 8);
+            return (x, y);
+        }
+    }
+
+    private static (double X, double Y) GetSidePointWithOffset(BoxNode node, string side, double offset, bool avoidCenter)
+    {
+        if (avoidCenter && Math.Abs(offset) < 20) offset = 30;
+        if (side is "top" or "bottom")
+        {
+            return (Math.Clamp(node.Cx + offset, node.X + 14, node.Right - 14), side == "top" ? node.Y : node.Bottom);
+        }
+        return (side == "left" ? node.X : node.Right, Math.Clamp(node.Cy + offset, node.Y + 12, node.Bottom - 12));
+    }
+
+    private static List<(double X, double Y)> BuildOrthogonalMidpoints(
+        (double X, double Y) start,
+        string fromSide,
+        (double X, double Y) end,
+        string toSide)
+    {
+        var fromHoriz = fromSide is "left" or "right";
+        var toHoriz = toSide is "left" or "right";
+
+        if (fromHoriz && toHoriz)
+        {
+            if (Math.Abs(start.Y - end.Y) < 2) return [];
+            var midX = (start.X + end.X) / 2.0;
+            return [(midX, start.Y), (midX, end.Y)];
+        }
+        if (!fromHoriz && !toHoriz)
+        {
+            if (Math.Abs(start.X - end.X) < 2) return [];
+            var midY = (start.Y + end.Y) / 2.0;
+            return [(start.X, midY), (end.X, midY)];
+        }
+        if (fromHoriz && !toHoriz)
+        {
+            return [(end.X, start.Y)];
+        }
+        return [(start.X, end.Y)];
+    }
+
+    private static (double X, double Y) ComputePolylineMidpoint(IReadOnlyList<(double X, double Y)> pts)
+    {
+        if (pts.Count == 0) return (0, 0);
+        if (pts.Count == 1) return pts[0];
+
+        double totalLen = 0;
+        var segLens = new double[pts.Count - 1];
+        for (var i = 0; i < pts.Count - 1; i++)
+        {
+            var dx = pts[i + 1].X - pts[i].X;
+            var dy = pts[i + 1].Y - pts[i].Y;
+            segLens[i] = Math.Sqrt(dx * dx + dy * dy);
+            totalLen += segLens[i];
+        }
+        var half = totalLen / 2.0;
+        double acc = 0;
+        for (var i = 0; i < segLens.Length; i++)
+        {
+            if (acc + segLens[i] >= half && segLens[i] > 0.001)
+            {
+                var t = (half - acc) / segLens[i];
+                return (
+                    pts[i].X + (pts[i + 1].X - pts[i].X) * t,
+                    pts[i].Y + (pts[i + 1].Y - pts[i].Y) * t);
+            }
+            acc += segLens[i];
+        }
+        return pts[pts.Count / 2];
+    }
+
+    private static BoxNode BuildNode(BusinessObject obj, string groupName, bool isExternal, int orderIndex)
+    {
+        var stereo = isExternal
+            ? $"«{groupName}»"
+            : (!string.IsNullOrWhiteSpace(obj.Stereotype) ? $"«{obj.Stereotype}»" : null);
+
+        var headerLines = SvgHelper.WrapText(obj.Name, 14);
+        var attrLines = new List<string>();
+        var stateLines = new List<string>();
+
+        if (!isExternal)
+        {
+            foreach (var a in obj.Attributes)
+            {
+                var line = string.IsNullOrWhiteSpace(a.Type) ? $"・{a.Name}" : $"・{a.Name} : {a.Type}";
+                attrLines.Add(line);
+            }
+            foreach (var ax in obj.StateAxes)
+            {
+                var st = string.Join(" / ", ax.States.Select(s => s.Name));
+                stateLines.Add($"[{ax.Name}] {st}");
+            }
+        }
+
+        double maxTextW = headerLines.Max(l => SvgHelper.EstimateTextWidth(l, 12.5));
+        if (stereo is not null)
+        {
+            maxTextW = Math.Max(maxTextW, SvgHelper.EstimateTextWidth(stereo, 10.5));
+        }
+        foreach (var l in attrLines)
+        {
+            maxTextW = Math.Max(maxTextW, SvgHelper.EstimateTextWidth(l, 11));
+        }
+        foreach (var l in stateLines)
+        {
+            maxTextW = Math.Max(maxTextW, SvgHelper.EstimateTextWidth(l, 10.5));
+        }
+
+        var w = Math.Clamp(maxTextW + 24, isExternal ? 132 : 156, 280);
+        var headerH = (stereo is not null ? 16 : 0) + headerLines.Count * 17 + 16;
+        var attrH = attrLines.Count > 0 ? attrLines.Count * 16 + 12 : 0;
+        var stateH = stateLines.Count > 0 ? stateLines.Count * 15 + 12 : 0;
+        var h = headerH + attrH + stateH;
+        if (!isExternal && attrH == 0 && stateH == 0)
+        {
+            h = Math.Max(h, 44);
+        }
+
+        return new BoxNode
+        {
+            Obj = obj,
+            GroupName = groupName,
+            IsExternal = isExternal,
+            OrderIndex = orderIndex,
+            StereotypeText = stereo,
+            HeaderLines = headerLines,
+            AttrLines = attrLines,
+            StateLines = stateLines,
+            W = w,
+            H = h,
+            HeaderH = headerH,
+            AttrH = attrH,
+        };
+    }
+
+    private static List<List<BoxNode>> ComputeBandRows(BandLayout band)
+    {
+        var byId = band.Nodes.ToDictionary(n => n.Obj.Id, StringComparer.Ordinal);
+        foreach (var n in band.Nodes) n.Rank = 0;
+
+        var parentEdges = new List<(string ParentId, string ChildId)>();
+        foreach (var n in band.Nodes)
+        {
+            if (!string.IsNullOrWhiteSpace(n.Obj.Extends) && byId.ContainsKey(n.Obj.Extends!))
+            {
+                parentEdges.Add((n.Obj.Extends!, n.Obj.Id));
+            }
+            foreach (var rel in n.Obj.Relations)
+            {
+                if (rel.To != n.Obj.Id && byId.ContainsKey(rel.To) && (rel.Kind is "composition" or "aggregation"))
+                {
+                    parentEdges.Add((n.Obj.Id, rel.To));
+                }
+            }
+        }
+
+        for (var iter = 0; iter < band.Nodes.Count; iter++)
+        {
+            var changed = false;
+            foreach (var (pId, cId) in parentEdges)
+            {
+                var p = byId[pId];
+                var c = byId[cId];
+                if (c.Rank < p.Rank + 1)
+                {
+                    c.Rank = p.Rank + 1;
+                    changed = true;
+                }
+            }
+            if (!changed) break;
+        }
+
+        var maxRank = band.Nodes.Count > 0 ? band.Nodes.Max(n => n.Rank) : 0;
+        var rows = new List<List<BoxNode>>();
+        var posInPrev = new Dictionary<string, double>(StringComparer.Ordinal);
+
+        for (var r = 0; r <= maxRank; r++)
+        {
+            var rankNodes = band.Nodes.Where(n => n.Rank == r).ToList();
+            if (rankNodes.Count == 0) continue;
+
+            if (r == 0)
+            {
+                rankNodes = rankNodes.OrderBy(n => n.OrderIndex).ToList();
+            }
+            else
+            {
+                rankNodes = rankNodes
+                    .OrderBy(n =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(n.Obj.Extends) && posInPrev.TryGetValue(n.Obj.Extends!, out var px))
+                            return px;
+                        var compParents = parentEdges
+                            .Where(e => e.ChildId == n.Obj.Id && posInPrev.ContainsKey(e.ParentId))
+                            .Select(e => posInPrev[e.ParentId])
+                            .ToList();
+                        return compParents.Count > 0 ? compParents.Average() : 999.0 + n.OrderIndex;
+                    })
+                    .ThenBy(n => n.OrderIndex)
+                    .ToList();
+            }
+
+            const int maxCols = 6;
+            for (var start = 0; start < rankNodes.Count; start += maxCols)
+            {
+                var chunk = rankNodes.Skip(start).Take(maxCols).ToList();
+                rows.Add(chunk);
+                for (var idx = 0; idx < chunk.Count; idx++)
+                {
+                    posInPrev[chunk[idx].Obj.Id] = idx;
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    private static (List<(double X, double Y)> Pts, (double X, double Y) LabelPos) RouteRelation(
+        RelEdge edge,
+        double pairOffset,
+        double bandLeft,
+        double bandRight,
+        List<BandLayout> bands,
+        Dictionary<string, int> bandIndexOf,
+        HashSet<string> inheritParentIds,
+        IEnumerable<BoxNode> allNodes,
+        Dictionary<int, int> interBandIdx,
+        ref int leftLaneIdx,
+        ref int rightLaneIdx)
+    {
+        var a = edge.From;
+        var b = edge.To;
+
+        if (ReferenceEquals(a, b))
+        {
+            var x0 = a.Right;
+            var y0 = a.Y + Math.Min(18, a.H * 0.3);
+            var y1 = a.Y + Math.Max(a.H - 16, a.H * 0.72);
+            var loopX = a.Right + 28 + Math.Abs(pairOffset);
+            var pts = new List<(double, double)> { (x0, y0), (loopX, y0), (loopX, y1), (x0, y1) };
+            return (pts, (loopX + 18, (y0 + y1) / 2.0));
+        }
+
+        var sameRow = Math.Abs(a.Cy - b.Cy) < 28;
+        var aAboveB = a.Bottom < b.Y - 8;
+        var bAboveA = b.Bottom < a.Y - 8;
+
+        if (sameRow && !HasNodeBetweenHorizontal(a, b, allNodes))
+        {
+            var leftToRight = a.Cx < b.Cx;
+            var sx = leftToRight ? a.Right : a.X;
+            var ex = leftToRight ? b.X : b.Right;
+            var y = Math.Clamp(a.Cy + pairOffset, Math.Max(a.Y + 10, b.Y + 10), Math.Min(a.Bottom - 10, b.Bottom - 10));
+            return ([(sx, y), (ex, y)], ((sx + ex) / 2.0, y - 10));
+        }
+
+        if (edge.IsCrossBand
+            && bandIndexOf.TryGetValue(a.Obj.Id, out var aBi)
+            && bandIndexOf.TryGetValue(b.Obj.Id, out var bBi)
+            && bBi == aBi + 1
+            && !HasNodeBelowInBand(a, bands[aBi])
+            && !HasNodeAboveInBand(b, bands[bBi]))
+        {
+            var idx = interBandIdx.GetValueOrDefault(aBi);
+            interBandIdx[aBi] = idx + 1;
+            var sxShift = (idx - 2) * 14.0 + pairOffset;
+            if (inheritParentIds.Contains(a.Obj.Id) && Math.Abs(sxShift) < 20) sxShift = 30;
+            var sx = Math.Clamp(a.Cx + sxShift, a.X + 16, a.Right - 16);
+            var ex = Math.Clamp(b.Cx + pairOffset, b.X + 16, b.Right - 16);
+            var sy = a.Bottom;
+            var ey = b.Y;
+            var gapTop = bands[aBi].Y + bands[aBi].H;
+            var gapBot = bands[bBi].Y;
+            var busY = gapTop + 12 + (idx % 4) * 10;
+            if (busY > gapBot - 10) busY = (gapTop + gapBot) / 2.0;
+            var pts = new List<(double, double)> { (sx, sy), (sx, busY), (ex, busY), (ex, ey) };
+            return (pts, ((sx + ex) / 2.0, busY - 8));
+        }
+
+        if (!edge.IsCrossBand && (aAboveB || bAboveA) && !HasNodeBetweenVertical(a, b, allNodes))
+        {
+            var startShift = pairOffset;
+            if (aAboveB && inheritParentIds.Contains(a.Obj.Id) && Math.Abs(startShift) < 22)
+            {
+                startShift = b.Cx >= a.Cx ? 34 : -34;
+            }
+            var sx = Math.Clamp(a.Cx + startShift, a.X + 16, a.Right - 16);
+            var ex = Math.Clamp(b.Cx + pairOffset, b.X + 16, b.Right - 16);
+            var sy = aAboveB ? a.Bottom : a.Y;
+            var ey = aAboveB ? b.Y : b.Bottom;
+            var midY = (sy + ey) / 2.0 + (pairOffset * 0.25);
+            var pts = Math.Abs(sx - ex) < 2
+                ? new List<(double, double)> { (sx, sy), (ex, ey) }
+                : new List<(double, double)> { (sx, sy), (sx, midY), (ex, midY), (ex, ey) };
+            var lblX = Math.Abs(sx - ex) < 2 ? sx + (pairOffset >= 0 ? 22 : -22) : (sx + ex) / 2.0;
+            return (pts, (lblX, midY - 8));
+        }
+
+        var useLeft = (a.Cx + b.Cx) / 2.0 < (bandLeft + bandRight) / 2.0;
+        double laneX;
+        if (useLeft)
+        {
+            laneX = bandLeft - 22 - (leftLaneIdx % 6) * 14;
+            leftLaneIdx++;
+        }
+        else
+        {
+            laneX = bandRight + 22 + (rightLaneIdx % 6) * 14;
+            rightLaneIdx++;
+        }
+
+        var startX = useLeft ? a.X : a.Right;
+        var endX = useLeft ? b.X : b.Right;
+        var startY = Math.Clamp(a.Cy + pairOffset * 0.6, a.Y + 12, a.Bottom - 12);
+        var endY = Math.Clamp(b.Cy + pairOffset * 0.6, b.Y + 12, b.Bottom - 12);
+        var routePts = new List<(double, double)> { (startX, startY), (laneX, startY), (laneX, endY), (endX, endY) };
+        var labelY = (startY + endY) / 2.0 + pairOffset * 0.35;
+        return (routePts, (laneX, labelY));
+    }
+
+    private static bool HasNodeBelowInBand(BoxNode node, BandLayout band) =>
+        band.Nodes.Any(n => !ReferenceEquals(n, node) && n.Y > node.Bottom + 4);
+
+    private static bool HasNodeAboveInBand(BoxNode node, BandLayout band) =>
+        band.Nodes.Any(n => !ReferenceEquals(n, node) && n.Bottom < node.Y - 4);
+
+    private static (double X, double Y) ResolveLabelCollision(
+        double x,
+        double y,
+        string text,
+        double minX,
+        double maxX,
+        List<(double Left, double Top, double Right, double Bottom)> placed)
+    {
+        var w = SvgHelper.EstimateTextWidth(text, 11.5) + 12;
+        const double h = 19.0;
+        var cx = Math.Clamp(x, minX + w / 2.0, maxX - w / 2.0);
+        var cy = y;
+
+        for (var step = 0; step < 12; step++)
+        {
+            var tryY = step == 0 ? cy : cy + (step % 2 == 1 ? 1 : -1) * ((step + 1) / 2) * 20.0;
+            var left = cx - w / 2.0;
+            var right = cx + w / 2.0;
+            var top = tryY - h / 2.0;
+            var bot = tryY + h / 2.0;
+
+            var overlaps = placed.Any(p => left < p.Right + 2 && right > p.Left - 2 && top < p.Bottom + 2 && bot > p.Top - 2);
+            if (!overlaps)
+            {
+                placed.Add((left, top, right, bot));
+                return (cx, tryY);
+            }
+        }
+
+        placed.Add((cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0));
+        return (cx, cy);
+    }
+
+    private static bool HasNodeBetweenHorizontal(BoxNode a, BoxNode b, IEnumerable<BoxNode> allNodes)
+    {
+        var minX = Math.Min(a.Right, b.Right);
+        var maxX = Math.Max(a.X, b.X);
+        var minY = Math.Min(a.Y, b.Y);
+        var maxY = Math.Max(a.Bottom, b.Bottom);
+        foreach (var n in allNodes)
+        {
+            if (ReferenceEquals(n, a) || ReferenceEquals(n, b)) continue;
+            if (n.Right > minX + 2 && n.X < maxX - 2 && n.Bottom > minY + 4 && n.Y < maxY - 4)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasNodeBetweenVertical(BoxNode a, BoxNode b, IEnumerable<BoxNode> allNodes)
+    {
+        var topY = Math.Min(a.Bottom, b.Bottom);
+        var botY = Math.Max(a.Y, b.Y);
+        var minX = Math.Min(a.Cx, b.Cx) - 24;
+        var maxX = Math.Max(a.Cx, b.Cx) + 24;
+        foreach (var n in allNodes)
+        {
+            if (ReferenceEquals(n, a) || ReferenceEquals(n, b)) continue;
+            if (n.Bottom > topY + 6 && n.Y < botY - 6 && n.Right > minX && n.X < maxX)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void RenderClassBox(StringBuilder sb, BoxNode node, bool includeLayoutHandles)
+    {
+        var boxCls = node.IsExternal ? "cd-box cd-box-ext" : "cd-box";
+        var handleAttrs = includeLayoutHandles
+            ? $" data-node-id=\"{SvgHelper.Esc(node.Obj.Id)}\" data-x=\"{SvgHelper.F(node.X)}\" data-y=\"{SvgHelper.F(node.Y)}\" data-w=\"{SvgHelper.F(node.W)}\" data-h=\"{SvgHelper.F(node.H)}\""
+            : "";
+        sb.Append($"<g class=\"{boxCls}\"{handleAttrs}>");
+        sb.Append($"<rect class=\"cd-rect\" x=\"{SvgHelper.F(node.X)}\" y=\"{SvgHelper.F(node.Y)}\" width=\"{SvgHelper.F(node.W)}\" height=\"{SvgHelper.F(node.H)}\" rx=\"4\"/>");
+
+        var curY = node.Y + 14;
+        if (node.StereotypeText is not null)
+        {
+            sb.Append($"<text class=\"cd-stereo\" x=\"{SvgHelper.F(node.Cx)}\" y=\"{SvgHelper.F(curY)}\" text-anchor=\"middle\">{SvgHelper.Esc(node.StereotypeText)}</text>");
+            curY += 16;
+        }
+        var isAbstract = string.Equals(node.Obj.Stereotype, "abstract", StringComparison.OrdinalIgnoreCase);
+        var nameCls = isAbstract ? "cd-name cd-name-abs" : "cd-name";
+        foreach (var line in node.HeaderLines)
+        {
+            sb.Append($"<text class=\"{nameCls}\" x=\"{SvgHelper.F(node.Cx)}\" y=\"{SvgHelper.F(curY + 3)}\" text-anchor=\"middle\">{SvgHelper.Esc(line)}</text>");
+            curY += 17;
+        }
+
+        var sepY = node.Y + node.HeaderH;
+        if (node.AttrLines.Count > 0)
+        {
+            sb.Append($"<line class=\"cd-sep\" x1=\"{SvgHelper.F(node.X)}\" y1=\"{SvgHelper.F(sepY)}\" x2=\"{SvgHelper.F(node.Right)}\" y2=\"{SvgHelper.F(sepY)}\"/>");
+            var ay = sepY + 15;
+            foreach (var a in node.AttrLines)
+            {
+                sb.Append($"<text class=\"cd-attr\" x=\"{SvgHelper.F(node.X + 10)}\" y=\"{SvgHelper.F(ay)}\">{SvgHelper.Esc(a)}</text>");
+                ay += 16;
+            }
+            sepY += node.AttrH;
+        }
+
+        if (node.StateLines.Count > 0)
+        {
+            sb.Append($"<line class=\"cd-sep\" x1=\"{SvgHelper.F(node.X)}\" y1=\"{SvgHelper.F(sepY)}\" x2=\"{SvgHelper.F(node.Right)}\" y2=\"{SvgHelper.F(sepY)}\"/>");
+            var sy = sepY + 14;
+            foreach (var st in node.StateLines)
+            {
+                sb.Append($"<text class=\"cd-state\" x=\"{SvgHelper.F(node.X + 10)}\" y=\"{SvgHelper.F(sy)}\">{SvgHelper.Esc(st)}</text>");
+                sy += 15;
+            }
+        }
+
+        sb.Append("</g>");
+    }
+
+    private static string BuildPathData(IReadOnlyList<(double X, double Y)> pts)
+    {
+        var sb = new StringBuilder();
+        for (var i = 0; i < pts.Count; i++)
+        {
+            sb.Append(i == 0 ? 'M' : 'L');
+            sb.Append(SvgHelper.F(pts[i].X)).Append(' ').Append(SvgHelper.F(pts[i].Y)).Append(' ');
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string BuildRelationLabel(ObjectRelation rel)
+    {
+        var lbl = rel.Label?.Trim() ?? "";
+        var mul = rel.Multiplicity?.Trim() ?? "";
+        if (lbl.Length == 0 && mul.Length == 0) return "";
+        if (lbl.Length == 0) return mul;
+        if (mul.Length == 0) return lbl;
+        return $"{lbl} ({mul})";
+    }
+
+    private static string MakeUndirectedPairKey(string a, string b) =>
+        string.CompareOrdinal(a, b) <= 0 ? $"{a}|{b}" : $"{b}|{a}";
+}

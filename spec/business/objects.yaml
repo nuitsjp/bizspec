@@ -1,0 +1,506 @@
+objects:
+  # ===== モデル全体・成果物 =====
+  - id: logical-model
+    name: 論理モデル
+    group: モデル全体・成果物
+    description: 対象業務と対象システムの静的構造・動的シナリオを記述した、分割 YAML ファイル群からなる SSOT。
+    attributes:
+      - name: スキーマ版
+      - name: 対象名
+      - name: 概要
+    relations:
+      - to: business-use-case
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: task
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: actor
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: business-object
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: system
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+    state_axes:
+      - id: validation
+        name: 構造検証状態
+        states:
+          - id: unvalidated
+            name: 未検証
+          - id: invalid
+            name: 構造エラー
+          - id: validated
+            name: 検証済み
+      - id: agreement
+        name: 合意状態
+        states:
+          - id: unagreed
+            name: 未合意
+          - id: agreed
+            name: 合意済み
+
+  - id: diagram-layout
+    name: レイアウト定義
+    group: モデル全体・成果物
+    description: 論理モデルから分離して持つ任意のビュー配置定義（layouts/class-diagram.yaml）。未指定時は自動レイアウトを使う。
+    attributes:
+      - name: ビュー定義
+      - name: ノード座標
+      - name: 継承・関係配線
+    relations:
+      - to: logical-model
+        kind: dependency
+        label: 配置対象
+        multiplicity: "1"
+
+  - id: spec-docs
+    name: 配布用仕様書（単一HTML）
+    group: モデル全体・成果物
+    description: 検証済みの論理モデルから書き出される、仕様書・BPMN/UML 図・シナリオ経路ハイライトをまとめた自己完結 HTML。
+    relations:
+      - to: logical-model
+        kind: dependency
+        label: 生成元
+        multiplicity: "1"
+      - to: diagram-layout
+        kind: dependency
+        label: 参照
+        multiplicity: "0..1"
+    state_axes:
+      - id: lifecycle
+        name: 配布共有状態
+        states:
+          - id: not-exported
+            name: 未出力
+          - id: exported
+            name: 出力済み
+          - id: shared
+            name: 共有済み
+
+  - id: coverage-report
+    name: 網羅状況
+    group: モデル全体・成果物
+    description: 論理モデルの静的構造とシナリオから決定論的に算出される、確認済み経路数と未網羅遷移の一覧。
+    relations:
+      - to: logical-model
+        kind: dependency
+        label: 評価対象
+        multiplicity: "1"
+    state_axes:
+      - id: evaluation
+        name: 網羅状態
+        states:
+          - id: uncovered
+            name: 未網羅経路あり
+          - id: all-covered
+            name: 全経路網羅済み
+
+  # ===== ビジネスレイヤー =====
+  - id: business-use-case
+    name: ビジネスユースケース
+    group: ビジネスレイヤー
+    description: 業務の単位。節点と作業遷移の集まりとして静的モデルを持ち、シナリオのまとまりになる。
+    attributes:
+      - name: 名前
+      - name: 概要
+      - name: きっかけ
+      - name: 事前条件
+    relations:
+      - to: task-transition
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: node
+        kind: composition
+        label: 持つ
+        multiplicity: "2..*"
+      - to: business-use-case-scenario
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+
+  - id: business-use-case-scenario
+    name: ビジネスユースケースシナリオ
+    group: ビジネスレイヤー
+    description: 作業遷移を選んで並べた動的モデル。ビジネスユースケーステストの源になる。
+    attributes:
+      - name: 名前
+      - name: 目的
+      - name: 事前条件
+      - name: 手順
+      - name: 期待結果
+    relations:
+      - to: task-transition
+        kind: association
+        label: 選んで並べる
+        multiplicity: "1..*"
+
+  - id: task-transition
+    name: 作業遷移
+    group: ビジネスレイヤー
+    description: 節点と節点をつなぐ線。元が作業のときは、その作業の作業結果を1つ指す。
+    relations:
+      - to: node
+        kind: association
+        label: 元
+        multiplicity: "1"
+      - to: node
+        kind: association
+        label: 先
+        multiplicity: "1"
+      - to: task-outcome
+        kind: association
+        label: 作業から出るとき
+        multiplicity: "0..1"
+
+  - id: node
+    name: 節点
+    group: ビジネスレイヤー
+    stereotype: abstract
+    description: 作業遷移の両端になる抽象要素。作業・始点・終点・並行分岐・合流の5種類がある。
+
+  - id: start-node
+    name: 始点
+    group: ビジネスレイヤー
+    description: ビジネスユースケースの始まりを表す節点。
+    extends: node
+
+  - id: end-node
+    name: 終点
+    group: ビジネスレイヤー
+    description: ビジネスユースケースの終わりを表す節点。名前・事後条件・変える状態を持つ。
+    attributes:
+      - name: 名前
+      - name: 事後条件
+    extends: node
+    relations:
+      - to: object-state
+        kind: association
+        label: 状態を変える
+        multiplicity: "0..*"
+
+  - id: fork-node
+    name: 並行分岐
+    group: ビジネスレイヤー
+    description: 並行する複数の作業の流れに分かれる節点。
+    extends: node
+
+  - id: join-node
+    name: 合流
+    group: ビジネスレイヤー
+    description: 並行する作業の流れがそろうのを待つ節点。
+    extends: node
+
+  - id: task
+    name: 作業
+    group: ビジネスレイヤー
+    description: 業務の1つの仕事。複数のビジネスユースケースで共有し、1つのユースケース内では1回だけ現れる。
+    attributes:
+      - name: 名前
+      - name: 概要
+      - name: 事前条件
+    extends: node
+    relations:
+      - to: task-outcome
+        kind: composition
+        label: 持つ
+        multiplicity: "1..*"
+      - to: business-object
+        kind: association
+        label: 生成・参照・変更
+        multiplicity: "0..*"
+      - to: object-state
+        kind: association
+        label: 状態を前提とする
+        multiplicity: "0..*"
+
+  - id: user-task
+    name: ユーザー作業
+    group: ビジネスレイヤー
+    description: ユーザーの操作を伴う作業。ユーザーユースケースで1対1に詳細化する。
+    extends: task
+
+  - id: service-task
+    name: サービス作業
+    group: ビジネスレイヤー
+    description: システムが単独で行う作業。サービスユースケースで1対1に詳細化する。
+    extends: task
+
+  - id: manual-task
+    name: マニュアル作業
+    group: ビジネスレイヤー
+    description: システムを使わない作業。システムユースケースを持たない。
+    extends: task
+
+  - id: task-outcome
+    name: 作業結果
+    group: ビジネスレイヤー
+    description: 作業の名前付きの終わり方（承認、差戻しなど）。事後条件と変える状態を持つ。
+    attributes:
+      - name: 名前
+      - name: 事後条件
+    relations:
+      - to: object-state
+        kind: association
+        label: 状態を変える
+        multiplicity: "0..*"
+
+  - id: actor
+    name: アクター
+    group: ビジネスレイヤー
+    description: 作業の担い手。システムレイヤーからも参照する。
+    attributes:
+      - name: 名前
+      - name: 役割
+    relations:
+      - to: task
+        kind: association
+        label: 担う
+        multiplicity: "0..*"
+
+  - id: business-object
+    name: ビジネスオブジェクト
+    group: ビジネスレイヤー
+    description: 業務が扱う対象。グループ・ステレオタイプ・主要属性・継承・関係・状態軸を持ち、システムレイヤーからも参照する。
+    attributes:
+      - name: 名前・説明
+      - name: グループ・ステレオタイプ
+      - name: 主要属性
+    relations:
+      - to: state-axis
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: business-object
+        kind: association
+        label: 継承・関係
+        multiplicity: "0..*"
+
+  - id: state-axis
+    name: 状態軸
+    group: ビジネスレイヤー
+    description: ビジネスオブジェクトが持つ独立した状態の観点（例：構造検証状態、合意状態）。
+    attributes:
+      - name: 名前
+    relations:
+      - to: object-state
+        kind: composition
+        label: 持つ
+        multiplicity: "1..*"
+
+  - id: object-state
+    name: 状態
+    group: ビジネスレイヤー
+    description: 状態軸に属する有限で数え上げられる状態値。
+    attributes:
+      - name: 名前
+
+  # ===== システムレイヤー =====
+  - id: system
+    name: システム
+    group: システムレイヤー
+    description: 業務を支えるソフトウェアシステムの単位。ユーザーインターフェースとシステムユースケースを持つ。
+    attributes:
+      - name: 名前
+      - name: 概要
+    relations:
+      - to: user-interface
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: system-use-case
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+
+  - id: system-use-case
+    name: システムユースケース
+    group: システムレイヤー
+    stereotype: abstract
+    description: システムの単位。ユーザーユースケースとサービスユースケースの2種類がある。
+    attributes:
+      - name: 名前
+      - name: 概要
+      - name: きっかけ
+      - name: 事前条件
+    relations:
+      - to: system-use-case-scenario
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+
+  - id: user-use-case
+    name: ユーザーユースケース
+    group: システムレイヤー
+    description: ユーザー作業を1対1で詳細化する。同一システム内のユーザーインターフェースと画面遷移の範囲・始点を指す。
+    extends: system-use-case
+    relations:
+      - to: user-task
+        kind: dependency
+        label: 詳細化する
+        multiplicity: "1"
+      - to: user-interface
+        kind: association
+        label: 参照
+        multiplicity: "1"
+      - to: screen-transition
+        kind: association
+        label: 範囲
+        multiplicity: "1..*"
+      - to: screen-transition
+        kind: association
+        label: 始点
+        multiplicity: "1"
+
+  - id: service-use-case
+    name: サービスユースケース
+    group: システムレイヤー
+    description: サービス作業を1対1で詳細化する。処理節点と処理遷移をユースケースごとに持つ。
+    extends: system-use-case
+    relations:
+      - to: service-task
+        kind: dependency
+        label: 詳細化する
+        multiplicity: "1"
+      - to: action-transition
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+      - to: service-node
+        kind: composition
+        label: 持つ
+        multiplicity: "2..*"
+
+  - id: system-use-case-scenario
+    name: システムユースケースシナリオ
+    group: システムレイヤー
+    description: 遷移を選んで並べた動的モデル。終わり方として詳細化先作業の作業結果を1つ宣言する。
+    attributes:
+      - name: 名前
+      - name: 目的
+      - name: 事前条件
+      - name: 手順
+      - name: 期待結果
+    relations:
+      - to: task-outcome
+        kind: association
+        label: 終わり方
+        multiplicity: "1"
+      - to: screen-transition
+        kind: association
+        label: 選ぶ（UI）
+        multiplicity: "0..*"
+      - to: action-transition
+        kind: association
+        label: 選ぶ（処理）
+        multiplicity: "0..*"
+
+  - id: user-interface
+    name: ユーザーインターフェース
+    group: システムレイヤー
+    description: 画面と画面遷移を持つ。ユースケースとは独立に作り、同一システム内の複数ユースケースから使われる。
+    attributes:
+      - name: 名前
+      - name: 説明
+      - name: 初期画面
+    relations:
+      - to: screen
+        kind: composition
+        label: 持つ
+        multiplicity: "1..*"
+      - to: screen-transition
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+
+  - id: screen
+    name: 画面
+    group: システムレイヤー
+    description: ユーザーインターフェースの状態を表す画面。
+    attributes:
+      - name: 名前
+      - name: 説明
+
+  - id: screen-transition
+    name: 画面遷移
+    group: システムレイヤー
+    description: アクターの操作（イベント）で起こる画面間の遷移。
+    attributes:
+      - name: イベント
+    relations:
+      - to: screen
+        kind: association
+        label: 元
+        multiplicity: "1"
+      - to: screen
+        kind: association
+        label: 先
+        multiplicity: "1"
+
+  - id: service-node
+    name: 処理節点
+    group: システムレイヤー
+    stereotype: abstract
+    description: 処理遷移の両端になる抽象要素。開始・終了・処理・分岐・合流の5種類がある。
+
+  - id: service-start-node
+    name: 開始節点
+    group: システムレイヤー
+    description: サービスユースケースの処理開始を表す節点。
+    extends: service-node
+
+  - id: service-end-node
+    name: 終了節点
+    group: システムレイヤー
+    description: サービスユースケースの処理終了を表す節点。対応する作業結果を1つ指す。
+    extends: service-node
+    relations:
+      - to: task-outcome
+        kind: association
+        label: 終わり方
+        multiplicity: "1"
+
+  - id: action
+    name: 処理
+    group: システムレイヤー
+    description: サービスユースケース内の個別の処理手順を表す節点。
+    attributes:
+      - name: 名前
+      - name: 説明
+    extends: service-node
+
+  - id: decision-node
+    name: 分岐節点
+    group: システムレイヤー
+    description: 条件（ガード）によって処理の流れを分ける節点。
+    extends: service-node
+
+  - id: merge-node
+    name: 合流節点
+    group: システムレイヤー
+    description: 分岐した処理の流れを合流させる節点。
+    extends: service-node
+
+  - id: action-transition
+    name: 処理遷移
+    group: システムレイヤー
+    description: サービスユースケース内の処理節点間の遷移。分岐節点から出るときは条件を持つ。
+    attributes:
+      - name: 条件
+    relations:
+      - to: service-node
+        kind: association
+        label: 元
+        multiplicity: "1"
+      - to: service-node
+        kind: association
+        label: 先
+        multiplicity: "1"

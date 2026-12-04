@@ -1,0 +1,47 @@
+id: share-docs
+kind: user
+refines: share-docs
+ui: bizspec-cli-viewer
+name: 仕様書と図の共有
+summary: 検証済みの論理モデルから bizspec で単一自己完結 HTML を書き出す。配布用表示を確かめたうえで関係者へ渡し、レビューを依頼する。
+trigger: システムレイヤーの詳細化が完了し、関係者へ仕様書と図を共有する準備が整った。
+preconditions:
+  - 論理モデルが構造検証に合格し、対象範囲の網羅状況が確認済みである
+objects:
+  - object: logical-model
+    usage: 検証済みの分割 YAML 群を読み込み、仕様書と図の生成元として参照する。
+  - object: diagram-layout
+    usage: クラス図の手動レイアウト定義があれば読み込み、図の配置に反映する。
+  - object: coverage-report
+    usage: 配布用 HTML 内に埋め込む網羅率・確認済み経路の情報として参照する。
+  - object: spec-docs
+    usage: オフラインでも閲覧できる配布用の単一自己完結 HTML ファイルを書き出す。
+
+scope: [tr-export, tr-verify-dist, tr-share-done]
+entry: tr-export
+
+scenarios:
+  - id: share-docs-happy
+    name: 単一HTMLを書き出して関係者へ共有する
+    purpose: 検証済みの論理モデルから単一自己完結 HTML を書き出し、そのまま関係者へ共有できることを確かめる。
+    preconditions:
+      - 論理モデルが検証済みである
+    outcome: shared
+    path: [tr-export, tr-share-done]
+    steps:
+      - 開発者が bizspec export コマンドまたはライブ UI の書き出し操作で配布用の単一 HTML を書き出す。
+      - 開発者が出力された単一 HTML ファイルを関係者へ渡し、レビューを依頼する。
+    expected: 最新の論理モデルに対応する配布用仕様書（単一 HTML）が共有済みになり、作業結果「共有済み」で終わる。
+
+  - id: share-docs-verify-dist
+    name: 配布用HTMLの表示とシナリオ経路をブラウザーで確認してから共有する
+    purpose: 書き出した単一 HTML をブラウザーで開き、開発用編集 UI が含まれないことと BPMN/UML 図・シナリオ専用画面が正しく表示されることを確かめてから共有できることを確かめる。
+    preconditions:
+      - 論理モデルが検証済みである
+    outcome: shared
+    path: [tr-export, tr-verify-dist, tr-share-done]
+    steps:
+      - 開発者が bizspec export コマンドまたはライブ UI の書き出し操作で配布用の単一 HTML を書き出す。
+      - 開発者が出力された単一 HTML をブラウザーで開き、開発用編集 UI が非表示であること、BPMN/UML 図およびシナリオ専用画面の表示に崩れがないことを確かめる。
+      - 開発者が確認済みの単一 HTML ファイルを関係者へ渡し、レビューを依頼する。
+    expected: 配布用表示が確認された単一 HTML が共有済みになり、作業結果「共有済み」で終わる。

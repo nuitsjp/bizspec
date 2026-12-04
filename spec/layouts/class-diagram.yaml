@@ -1,0 +1,867 @@
+# クラス図の手動レイアウト定義（論理モデル SSOT から分離されたビュー設定）
+views:
+  "モデル全体・成果物":
+    bands:
+      "モデル全体・成果物": { x: 40, y: 58, w: 1260, h: 204 }
+      "他グループからの参照先": { x: 40, y: 312, w: 1260, h: 112 }
+    nodes:
+      logical-model: { x: 70, y: 112, w: 260, h: 132 }
+      diagram-layout: { x: 410, y: 116, w: 210, h: 116 }
+      spec-docs: { x: 700, y: 132, w: 240, h: 86 }
+      coverage-report: { x: 1020, y: 132, w: 250, h: 86 }
+      business-use-case: { x: 70, y: 350, w: 190, h: 56 }
+      task: { x: 310, y: 350, w: 170, h: 56 }
+      actor: { x: 530, y: 350, w: 170, h: 56 }
+      business-object: { x: 750, y: 350, w: 190, h: 56 }
+      system: { x: 990, y: 350, w: 170, h: 56 }
+    edges:
+      - from: diagram-layout
+        to: logical-model
+        from_side: left
+        to_side: right
+        from_pos: 174
+        to_pos: 174
+        label_pos: [370, 162]
+      - from: spec-docs
+        to: diagram-layout
+        from_side: left
+        to_side: right
+        from_pos: 174
+        to_pos: 174
+        label_pos: [660, 162]
+      - from: spec-docs
+        to: logical-model
+        from_side: top
+        to_side: top
+        from_pos: 820
+        to_pos: 230
+        points: [[820, 92], [230, 92]]
+        label_pos: [525, 82]
+      - from: coverage-report
+        to: logical-model
+        from_side: top
+        to_side: top
+        from_pos: 1145
+        to_pos: 165
+        points: [[1145, 72], [165, 72]]
+        label_pos: [655, 62]
+      - from: logical-model
+        to: business-use-case
+        from_side: bottom
+        to_side: top
+        from_pos: 165
+        to_pos: 165
+        label_pos: [165, 286]
+      - from: logical-model
+        to: task
+        from_side: bottom
+        to_side: top
+        from_pos: 195
+        to_pos: 395
+        points: [[195, 294], [395, 294]]
+        label_pos: [335, 284]
+      - from: logical-model
+        to: actor
+        from_side: bottom
+        to_side: top
+        from_pos: 225
+        to_pos: 615
+        points: [[225, 286], [615, 286]]
+        label_pos: [555, 276]
+      - from: logical-model
+        to: business-object
+        from_side: bottom
+        to_side: top
+        from_pos: 255
+        to_pos: 845
+        points: [[255, 278], [845, 278]]
+        label_pos: [785, 268]
+      - from: logical-model
+        to: system
+        from_side: bottom
+        to_side: top
+        from_pos: 285
+        to_pos: 1075
+        points: [[285, 270], [1075, 270]]
+        label_pos: [1015, 260]
+
+  "ビジネスレイヤー":
+    bands:
+      "ビジネスレイヤー": { x: 30, y: 54, w: 1230, h: 862 }
+    nodes:
+      business-use-case-scenario: { x: 70, y: 112, w: 210, h: 124 }
+      business-use-case: { x: 430, y: 112, w: 220, h: 112 }
+      task-transition: { x: 740, y: 112, w: 190, h: 64 }
+      node: { x: 1020, y: 112, w: 170, h: 64 }
+      task-outcome: { x: 740, y: 252, w: 190, h: 80 }
+      state-axis: { x: 70, y: 400, w: 200, h: 64 }
+      business-object: { x: 70, y: 504, w: 200, h: 98 }
+      object-state: { x: 70, y: 644, w: 200, h: 64 }
+      task: { x: 430, y: 380, w: 230, h: 380 }
+      start-node: { x: 1020, y: 356, w: 170, h: 48 }
+      end-node: { x: 1020, y: 428, w: 170, h: 80 }
+      fork-node: { x: 1020, y: 534, w: 170, h: 48 }
+      join-node: { x: 1020, y: 606, w: 170, h: 48 }
+      actor: { x: 1020, y: 680, w: 170, h: 78 }
+      user-task: { x: 340, y: 824, w: 170, h: 50 }
+      service-task: { x: 550, y: 824, w: 170, h: 50 }
+      manual-task: { x: 760, y: 824, w: 170, h: 50 }
+    inheritances:
+      node:
+        side: bottom
+        anchor: 0.32
+        bus_x: 985
+        child_anchors:
+          task: 406
+        label: "節点の種類"
+        label_pos: [1045, 212]
+      task:
+        side: bottom
+        anchor: 0.5
+        bus: 796
+        label: "3種類"
+        label_pos: [590, 782]
+    edges:
+      - from: business-use-case
+        to: business-use-case-scenario
+        from_side: left
+        to_side: right
+        from_pos: 158
+        to_pos: 158
+        label_pos: [355, 146]
+      - from: business-use-case
+        to: task-transition
+        from_side: right
+        to_side: left
+        from_pos: 144
+        to_pos: 144
+        label_pos: [695, 132]
+      - from: business-use-case
+        to: node
+        from_side: top
+        to_side: top
+        from_pos: 540
+        to_pos: 1105
+        points: [[540, 82], [1105, 82]]
+        label_pos: [822, 72]
+      - from: business-use-case-scenario
+        to: task-transition
+        from_side: bottom
+        to_side: bottom
+        from_pos: 175
+        to_pos: 785
+        points: [[175, 262], [690, 262], [690, 204], [785, 204]]
+        label_pos: [430, 250]
+      - from: task-transition
+        to: node
+        label: "元"
+        from_side: right
+        to_side: left
+        from_pos: 130
+        to_pos: 130
+        label_pos: [975, 120]
+      - from: task-transition
+        to: node
+        label: "先"
+        from_side: right
+        to_side: left
+        from_pos: 160
+        to_pos: 160
+        label_pos: [975, 172]
+      - from: task-transition
+        to: task-outcome
+        from_side: bottom
+        to_side: top
+        from_pos: 835
+        to_pos: 835
+        label_pos: [898, 214]
+      - from: task
+        to: task-outcome
+        from_side: top
+        to_side: left
+        from_pos: 580
+        to_pos: 292
+        points: [[580, 292]]
+        label_pos: [665, 280]
+      - from: task-outcome
+        to: object-state
+        from_side: bottom
+        to_side: right
+        from_pos: 765
+        to_pos: 690
+        points: [[765, 356], [404, 356], [404, 690]]
+        label_pos: [338, 704]
+      - from: end-node
+        to: object-state
+        from_side: right
+        to_side: bottom
+        from_pos: 468
+        to_pos: 170
+        points: [[1232, 468], [1232, 896], [170, 896]]
+        label_pos: [620, 886]
+      - from: task
+        to: business-object
+        from_side: left
+        to_side: right
+        from_pos: 574
+        to_pos: 574
+        label_pos: [344, 562]
+      - from: task
+        to: object-state
+        from_side: left
+        to_side: right
+        from_pos: 660
+        to_pos: 660
+        label_pos: [344, 648]
+      - from: business-object
+        to: state-axis
+        from_side: top
+        to_side: bottom
+        from_pos: 170
+        to_pos: 170
+        label_pos: [215, 484]
+      - from: state-axis
+        to: object-state
+        from_side: left
+        to_side: left
+        from_pos: 432
+        to_pos: 676
+        points: [[46, 432], [46, 676]]
+        label_pos: [94, 628]
+      - from: business-object
+        to: business-object
+        from_side: right
+        to_side: right
+        from_pos: 518
+        to_pos: 538
+        points: [[302, 518], [302, 538]]
+        label_pos: [344, 508]
+      - from: actor
+        to: task
+        from_side: left
+        to_side: right
+        from_pos: 720
+        to_pos: 720
+        label_pos: [840, 708]
+
+  "システムレイヤー":
+    bands:
+      "他グループからの参照先": { x: 30, y: 58, w: 1500, h: 108 }
+      "システムレイヤー": { x: 30, y: 204, w: 1500, h: 540 }
+    nodes:
+      task-outcome: { x: 280, y: 94, w: 190, h: 54 }
+      user-task: { x: 560, y: 94, w: 190, h: 54 }
+      service-task: { x: 820, y: 94, w: 190, h: 54 }
+      system: { x: 52, y: 420, w: 180, h: 80 }
+      system-use-case: { x: 280, y: 256, w: 200, h: 112 }
+      system-use-case-scenario: { x: 280, y: 424, w: 200, h: 132 }
+      user-interface: { x: 280, y: 616, w: 200, h: 96 }
+      user-use-case: { x: 560, y: 268, w: 190, h: 54 }
+      service-use-case: { x: 820, y: 268, w: 190, h: 54 }
+      screen-transition: { x: 560, y: 424, w: 190, h: 66 }
+      screen: { x: 560, y: 624, w: 190, h: 80 }
+      action-transition: { x: 1090, y: 262, w: 150, h: 66 }
+      service-node: { x: 1340, y: 262, w: 160, h: 66 }
+      service-start-node: { x: 1340, y: 374, w: 160, h: 46 }
+      service-end-node: { x: 1340, y: 438, w: 160, h: 46 }
+      action: { x: 1340, y: 502, w: 160, h: 78 }
+      decision-node: { x: 1340, y: 598, w: 160, h: 46 }
+      merge-node: { x: 1340, y: 662, w: 160, h: 46 }
+    inheritances:
+      system-use-case:
+        side: right
+        anchor: 295
+        bus: 516
+        child_sides:
+          user-use-case: left
+          service-use-case: top
+        label: "2種類"
+        label_pos: [675, 236]
+      service-node:
+        side: bottom
+        anchor: 0.28
+        bus_x: 1308
+        label: "5種類"
+        label_pos: [1375, 352]
+    edges:
+      - from: system
+        to: system-use-case
+        from_side: top
+        to_side: left
+        from_pos: 142
+        to_pos: 312
+        points: [[142, 312]]
+        label_pos: [195, 300]
+      - from: system
+        to: user-interface
+        from_side: bottom
+        to_side: left
+        from_pos: 142
+        to_pos: 664
+        points: [[142, 664]]
+        label_pos: [195, 652]
+      - from: system-use-case
+        to: system-use-case-scenario
+        from_side: bottom
+        to_side: top
+        from_pos: 380
+        to_pos: 380
+        label_pos: [425, 396]
+      - from: user-use-case
+        to: user-task
+        from_side: top
+        to_side: bottom
+        from_pos: 655
+        to_pos: 655
+        label_pos: [715, 184]
+      - from: service-use-case
+        to: service-task
+        from_side: top
+        to_side: bottom
+        from_pos: 915
+        to_pos: 915
+        label_pos: [975, 184]
+      - from: user-use-case
+        to: user-interface
+        from_side: bottom
+        to_side: right
+        from_pos: 582
+        to_pos: 632
+        points: [[582, 396], [504, 396], [504, 632]]
+        label_pos: [524, 384]
+      - from: user-use-case
+        to: screen-transition
+        label: "範囲"
+        from_side: bottom
+        to_side: top
+        from_pos: 636
+        to_pos: 636
+        label_pos: [604, 362]
+      - from: user-use-case
+        to: screen-transition
+        label: "始点"
+        from_side: bottom
+        to_side: top
+        from_pos: 706
+        to_pos: 706
+        label_pos: [738, 362]
+      - from: screen-transition
+        to: screen
+        label: "元"
+        from_side: bottom
+        to_side: top
+        from_pos: 625
+        to_pos: 625
+        label_pos: [595, 558]
+      - from: screen-transition
+        to: screen
+        label: "先"
+        from_side: bottom
+        to_side: top
+        from_pos: 695
+        to_pos: 695
+        label_pos: [725, 558]
+      - from: user-interface
+        to: screen
+        from_side: right
+        to_side: left
+        from_pos: 668
+        to_pos: 668
+        label_pos: [520, 682]
+      - from: user-interface
+        to: screen-transition
+        from_side: top
+        to_side: left
+        from_pos: 430
+        to_pos: 476
+        points: [[430, 588], [526, 588], [526, 476]]
+        label_pos: [528, 574]
+      - from: system-use-case-scenario
+        to: screen-transition
+        from_side: right
+        to_side: left
+        from_pos: 452
+        to_pos: 452
+        label_pos: [524, 440]
+      - from: system-use-case-scenario
+        to: action-transition
+        from_side: right
+        to_side: bottom
+        from_pos: 526
+        to_pos: 1165
+        points: [[1165, 526]]
+        label_pos: [950, 514]
+      - from: system-use-case-scenario
+        to: task-outcome
+        from_side: left
+        to_side: bottom
+        from_pos: 490
+        to_pos: 375
+        points: [[254, 490], [254, 184], [375, 184]]
+        label_pos: [305, 174]
+      - from: service-use-case
+        to: action-transition
+        from_side: right
+        to_side: left
+        from_pos: 295
+        to_pos: 295
+        label_pos: [1050, 282]
+      - from: service-use-case
+        to: service-node
+        from_side: top
+        to_side: top
+        from_pos: 960
+        to_pos: 1420
+        points: [[960, 224], [1420, 224]]
+        label_pos: [1190, 214]
+      - from: action-transition
+        to: service-node
+        label: "元"
+        from_side: right
+        to_side: left
+        from_pos: 280
+        to_pos: 280
+        label_pos: [1290, 268]
+      - from: action-transition
+        to: service-node
+        label: "先"
+        from_side: right
+        to_side: left
+        from_pos: 310
+        to_pos: 310
+        label_pos: [1290, 322]
+      - from: service-end-node
+        to: task-outcome
+        from_side: right
+        to_side: top
+        from_pos: 461
+        to_pos: 375
+        points: [[1548, 461], [1548, 72], [375, 72]]
+        label_pos: [980, 62]
+
+  all:
+    bands:
+      "モデル全体・成果物": { x: 30, y: 54, w: 1500, h: 204 }
+      "ビジネスレイヤー": { x: 30, y: 296, w: 1500, h: 862 }
+      "システムレイヤー": { x: 30, y: 1218, w: 1500, h: 540 }
+    nodes:
+      # モデル全体・成果物
+      logical-model: { x: 70, y: 108, w: 260, h: 132 }
+      diagram-layout: { x: 410, y: 112, w: 210, h: 116 }
+      spec-docs: { x: 700, y: 128, w: 240, h: 86 }
+      coverage-report: { x: 1020, y: 128, w: 250, h: 86 }
+      # ビジネスレイヤー
+      business-use-case-scenario: { x: 70, y: 354, w: 210, h: 124 }
+      business-use-case: { x: 430, y: 354, w: 220, h: 112 }
+      task-transition: { x: 740, y: 354, w: 190, h: 64 }
+      node: { x: 1020, y: 354, w: 170, h: 64 }
+      task-outcome: { x: 740, y: 494, w: 190, h: 80 }
+      state-axis: { x: 70, y: 642, w: 200, h: 64 }
+      business-object: { x: 70, y: 746, w: 200, h: 98 }
+      object-state: { x: 70, y: 886, w: 200, h: 64 }
+      task: { x: 430, y: 622, w: 230, h: 380 }
+      start-node: { x: 1020, y: 598, w: 170, h: 48 }
+      end-node: { x: 1020, y: 670, w: 170, h: 80 }
+      fork-node: { x: 1020, y: 776, w: 170, h: 48 }
+      join-node: { x: 1020, y: 848, w: 170, h: 48 }
+      actor: { x: 1020, y: 922, w: 170, h: 78 }
+      user-task: { x: 340, y: 1066, w: 180, h: 50 }
+      service-task: { x: 580, y: 1066, w: 180, h: 50 }
+      manual-task: { x: 820, y: 1066, w: 180, h: 50 }
+      # システムレイヤー（user-use-case を user-task の真下、service-use-case を service-task の真下へ）
+      system: { x: 70, y: 1258, w: 200, h: 80 }
+      system-use-case: { x: 70, y: 1388, w: 200, h: 112 }
+      system-use-case-scenario: { x: 70, y: 1560, w: 200, h: 132 }
+      user-use-case: { x: 340, y: 1282, w: 180, h: 54 }
+      service-use-case: { x: 580, y: 1282, w: 180, h: 54 }
+      screen-transition: { x: 340, y: 1438, w: 190, h: 66 }
+      screen: { x: 340, y: 1626, w: 190, h: 80 }
+      user-interface: { x: 610, y: 1618, w: 200, h: 96 }
+      action-transition: { x: 1070, y: 1276, w: 150, h: 66 }
+      service-node: { x: 1330, y: 1276, w: 160, h: 66 }
+      service-start-node: { x: 1330, y: 1388, w: 160, h: 46 }
+      service-end-node: { x: 1330, y: 1452, w: 160, h: 46 }
+      action: { x: 1330, y: 1516, w: 160, h: 78 }
+      decision-node: { x: 1330, y: 1612, w: 160, h: 46 }
+      merge-node: { x: 1330, y: 1676, w: 160, h: 46 }
+    inheritances:
+      node:
+        side: bottom
+        anchor: 0.32
+        bus_x: 985
+        child_anchors:
+          task: 648
+        label: "節点の種類"
+        label_pos: [1045, 454]
+      task:
+        side: bottom
+        anchor: 0.5
+        bus: 1038
+        label: "3種類"
+        label_pos: [600, 1024]
+      system-use-case:
+        side: right
+        anchor: 1424
+        bus: 304
+        child_sides:
+          user-use-case: left
+          service-use-case: bottom
+        label: "2種類"
+        label_pos: [460, 1368]
+      service-node:
+        side: bottom
+        anchor: 0.28
+        bus_x: 1298
+        label: "5種類"
+        label_pos: [1365, 1366]
+    edges:
+      # モデル全体・成果物
+      - from: diagram-layout
+        to: logical-model
+        from_side: left
+        to_side: right
+        from_pos: 170
+        to_pos: 170
+        label_pos: [370, 158]
+      - from: spec-docs
+        to: diagram-layout
+        from_side: left
+        to_side: right
+        from_pos: 170
+        to_pos: 170
+        label_pos: [660, 158]
+      - from: spec-docs
+        to: logical-model
+        from_side: top
+        to_side: top
+        from_pos: 820
+        to_pos: 230
+        points: [[820, 88], [230, 88]]
+        label_pos: [525, 78]
+      - from: coverage-report
+        to: logical-model
+        from_side: top
+        to_side: top
+        from_pos: 1145
+        to_pos: 165
+        points: [[1145, 68], [165, 68]]
+        label_pos: [655, 58]
+      # 論理モデル → 各層の主要ルート
+      - from: logical-model
+        to: business-use-case
+        from_side: bottom
+        to_side: top
+        from_pos: 280
+        to_pos: 540
+        points: [[280, 276], [540, 276]]
+        label_pos: [410, 266]
+      - from: logical-model
+        to: task
+        from_side: bottom
+        to_side: top
+        from_pos: 245
+        to_pos: 495
+        points: [[245, 284], [398, 284], [398, 588], [495, 588]]
+        label_pos: [345, 274]
+      - from: logical-model
+        to: actor
+        from_side: bottom
+        to_side: right
+        from_pos: 310
+        to_pos: 960
+        points: [[310, 268], [1260, 268], [1260, 960]]
+        label_pos: [850, 258]
+      - from: logical-model
+        to: business-object
+        from_side: bottom
+        to_side: left
+        from_pos: 130
+        to_pos: 795
+        points: [[130, 276], [48, 276], [48, 795]]
+        label_pos: [85, 266]
+      - from: logical-model
+        to: system
+        from_side: bottom
+        to_side: left
+        from_pos: 96
+        to_pos: 1298
+        points: [[96, 268], [18, 268], [18, 1298]]
+        label_pos: [50, 1188]
+      # ビジネスレイヤー内部
+      - from: business-use-case
+        to: business-use-case-scenario
+        from_side: left
+        to_side: right
+        from_pos: 400
+        to_pos: 400
+        label_pos: [355, 388]
+      - from: business-use-case
+        to: task-transition
+        from_side: right
+        to_side: left
+        from_pos: 386
+        to_pos: 386
+        label_pos: [695, 374]
+      - from: business-use-case
+        to: node
+        from_side: top
+        to_side: top
+        from_pos: 540
+        to_pos: 1105
+        points: [[540, 324], [1105, 324]]
+        label_pos: [822, 314]
+      - from: business-use-case-scenario
+        to: task-transition
+        from_side: bottom
+        to_side: bottom
+        from_pos: 175
+        to_pos: 785
+        points: [[175, 504], [690, 504], [690, 446], [785, 446]]
+        label_pos: [430, 492]
+      - from: task-transition
+        to: node
+        label: "元"
+        from_side: right
+        to_side: left
+        from_pos: 372
+        to_pos: 372
+        label_pos: [975, 362]
+      - from: task-transition
+        to: node
+        label: "先"
+        from_side: right
+        to_side: left
+        from_pos: 402
+        to_pos: 402
+        label_pos: [975, 414]
+      - from: task-transition
+        to: task-outcome
+        from_side: bottom
+        to_side: top
+        from_pos: 835
+        to_pos: 835
+        label_pos: [898, 456]
+      - from: task
+        to: task-outcome
+        from_side: top
+        to_side: left
+        from_pos: 580
+        to_pos: 534
+        points: [[580, 534]]
+        label_pos: [665, 522]
+      - from: task-outcome
+        to: object-state
+        from_side: bottom
+        to_side: right
+        from_pos: 765
+        to_pos: 932
+        points: [[765, 598], [404, 598], [404, 932]]
+        label_pos: [338, 946]
+      - from: end-node
+        to: object-state
+        from_side: right
+        to_side: bottom
+        from_pos: 710
+        to_pos: 170
+        points: [[1232, 710], [1232, 1138], [170, 1138]]
+        label_pos: [620, 1128]
+      - from: task
+        to: business-object
+        from_side: left
+        to_side: right
+        from_pos: 816
+        to_pos: 816
+        label_pos: [344, 804]
+      - from: task
+        to: object-state
+        from_side: left
+        to_side: right
+        from_pos: 902
+        to_pos: 902
+        label_pos: [344, 890]
+      - from: business-object
+        to: state-axis
+        from_side: top
+        to_side: bottom
+        from_pos: 170
+        to_pos: 170
+        label_pos: [215, 726]
+      - from: state-axis
+        to: object-state
+        from_side: left
+        to_side: left
+        from_pos: 674
+        to_pos: 918
+        points: [[46, 674], [46, 918]]
+        label_pos: [94, 870]
+      - from: business-object
+        to: business-object
+        from_side: right
+        to_side: right
+        from_pos: 760
+        to_pos: 780
+        points: [[302, 760], [302, 780]]
+        label_pos: [344, 750]
+      - from: actor
+        to: task
+        from_side: left
+        to_side: right
+        from_pos: 960
+        to_pos: 960
+        label_pos: [840, 948]
+      # システムレイヤー ⇔ ビジネスレイヤー
+      - from: user-use-case
+        to: user-task
+        from_side: top
+        to_side: bottom
+        from_pos: 430
+        to_pos: 430
+        label_pos: [485, 1190]
+      - from: service-use-case
+        to: service-task
+        from_side: top
+        to_side: bottom
+        from_pos: 670
+        to_pos: 670
+        label_pos: [725, 1190]
+      - from: system-use-case-scenario
+        to: task-outcome
+        from_side: right
+        to_side: right
+        from_pos: 1682
+        to_pos: 534
+        points: [[1278, 1682], [1278, 534]]
+        label_pos: [1205, 1190]
+      - from: service-end-node
+        to: task-outcome
+        from_side: right
+        to_side: right
+        from_pos: 1475
+        to_pos: 518
+        points: [[1548, 1475], [1548, 518]]
+        label_pos: [1485, 1190]
+      # システムレイヤー内部
+      - from: system
+        to: system-use-case
+        from_side: bottom
+        to_side: top
+        from_pos: 170
+        to_pos: 170
+        label_pos: [215, 1364]
+      - from: system
+        to: user-interface
+        from_side: bottom
+        to_side: bottom
+        from_pos: 110
+        to_pos: 710
+        points: [[110, 1360], [48, 1360], [48, 1736], [710, 1736]]
+        label_pos: [420, 1726]
+      - from: system-use-case
+        to: system-use-case-scenario
+        from_side: bottom
+        to_side: top
+        from_pos: 170
+        to_pos: 170
+        label_pos: [215, 1530]
+      - from: user-use-case
+        to: user-interface
+        from_side: right
+        to_side: top
+        from_pos: 1320
+        to_pos: 710
+        points: [[710, 1320]]
+        label_pos: [755, 1495]
+      - from: user-use-case
+        to: screen-transition
+        label: "範囲"
+        from_side: bottom
+        to_side: top
+        from_pos: 405
+        to_pos: 405
+        label_pos: [372, 1396]
+      - from: user-use-case
+        to: screen-transition
+        label: "始点"
+        from_side: bottom
+        to_side: top
+        from_pos: 475
+        to_pos: 475
+        label_pos: [510, 1396]
+      - from: screen-transition
+        to: screen
+        label: "元"
+        from_side: bottom
+        to_side: top
+        from_pos: 405
+        to_pos: 405
+        label_pos: [375, 1564]
+      - from: screen-transition
+        to: screen
+        label: "先"
+        from_side: bottom
+        to_side: top
+        from_pos: 475
+        to_pos: 475
+        label_pos: [505, 1564]
+      - from: user-interface
+        to: screen
+        from_side: left
+        to_side: right
+        from_pos: 1666
+        to_pos: 1666
+        label_pos: [570, 1654]
+      - from: user-interface
+        to: screen-transition
+        from_side: top
+        to_side: right
+        from_pos: 650
+        to_pos: 1471
+        points: [[650, 1471]]
+        label_pos: [592, 1459]
+      - from: system-use-case-scenario
+        to: screen-transition
+        from_side: right
+        to_side: left
+        from_pos: 1592
+        to_pos: 1471
+        points: [[304, 1592], [304, 1471]]
+        label_pos: [305, 1536]
+      - from: system-use-case-scenario
+        to: action-transition
+        from_side: right
+        to_side: bottom
+        from_pos: 1644
+        to_pos: 1145
+        points: [[1145, 1644]]
+        label_pos: [950, 1632]
+      - from: service-use-case
+        to: action-transition
+        from_side: right
+        to_side: left
+        from_pos: 1309
+        to_pos: 1309
+        label_pos: [915, 1296]
+      - from: service-use-case
+        to: service-node
+        from_side: top
+        to_side: top
+        from_pos: 720
+        to_pos: 1410
+        points: [[720, 1244], [1410, 1244]]
+        label_pos: [1065, 1234]
+      - from: action-transition
+        to: service-node
+        label: "元"
+        from_side: right
+        to_side: left
+        from_pos: 1294
+        to_pos: 1294
+        label_pos: [1275, 1282]
+      - from: action-transition
+        to: service-node
+        label: "先"
+        from_side: right
+        to_side: left
+        from_pos: 1324
+        to_pos: 1324
+        label_pos: [1275, 1336]

@@ -1,0 +1,112 @@
+id: specification-agreement
+name: 業務・システム仕様の作成とテスト十分性の合意
+summary: 開発者がライブ UI で図と網羅状況を確認しながらビジネス・システム仕様を設計する。共有した単一 HTML を通じて、関係者と仕様の妥当性およびテスト十分性に一体で合意する。
+trigger: 対象システムの開発または仕様変更に伴い、業務とシステムの仕様およびテスト十分性を作成・確認する必要が生じた。
+preconditions:
+  - 対象業務または対象システムについて、仕様化したい要件や変更点が把握されている
+
+nodes:
+  - id: start
+    kind: start
+  - id: design-business-layer
+    kind: task
+    task: design-business-layer
+  - id: refine-system-layer
+    kind: task
+    task: refine-system-layer
+  - id: share-docs
+    kind: task
+    task: share-docs
+  - id: review-spec
+    kind: task
+    task: review-spec
+  - id: spec-agreed
+    kind: end
+    name: 合意完了
+    postconditions:
+      - 論理モデルが検証済みかつ合意済みである
+      - すべての経路がシナリオで確認されている
+      - 対応する仕様書と図（HTML）が共有済みである
+    state_changes:
+      - object: logical-model
+        axis: agreement
+        state: agreed
+  - id: creation-cancelled
+    kind: end
+    name: 作成中止
+    postconditions:
+      - 仕様およびテスト十分性の合意は行われず、今回の作成・更新作業が終了している
+
+transitions:
+  - { id: start-design,       from: start,                 to: design-business-layer }
+  - { id: business-completed, from: design-business-layer, outcome: completed,        to: refine-system-layer }
+  - { id: business-cancelled, from: design-business-layer, outcome: cancelled,        to: creation-cancelled }
+  - { id: system-completed,   from: refine-system-layer,   outcome: completed,        to: share-docs }
+  - { id: revisit-business,   from: refine-system-layer,   outcome: revisit-business, to: design-business-layer }
+  - { id: docs-shared,        from: share-docs,            outcome: shared,           to: review-spec }
+  - { id: spec-agreed,        from: review-spec,           outcome: agreed,           to: spec-agreed }
+  - { id: revise-business,    from: review-spec,           outcome: revise-business,  to: design-business-layer }
+  - { id: revise-system,      from: review-spec,           outcome: revise-system,    to: refine-system-layer }
+
+scenarios:
+  - id: happy-path
+    name: ビジネス設計とシステム詳細化を経て仕様とテスト十分性に合意する
+    purpose: 見直しや修正依頼がなく進み、HTML で可視化確認しながら作成した仕様とテスト十分性に合意できることを確かめる。
+    preconditions:
+      - 対象業務・システムの要件が把握されている
+    path: [start-design, business-completed, system-completed, docs-shared, spec-agreed]
+    steps:
+      - 開発者が bizspec で構造検証・BPMN 図・網羅状況を確認しながらビジネスレイヤーを設計する。
+      - 開発者が未詳細化一覧と UML 図・網羅状況を確認しながらシステムレイヤーを詳細化する。
+      - 開発者が bizspec で単一 HTML の仕様書と図を書き出し、関係者へ共有する。
+      - 関係者が HTML の仕様書と図および網羅状況を読んで確認し、合意する。
+    expected: 論理モデルが検証済みかつ合意済み、仕様書と図が共有済みになり、「合意完了」で終わる。
+
+  - id: revisit-business-during-refinement
+    name: システム詳細化中に業務の抜けに気づきビジネスレイヤーを見直す
+    purpose: システム詳細化の過程で業務フローや作業の不備が見つかったとき、ビジネスレイヤー設計へ戻って直し、改めて詳細化・合意できることを確かめる。
+    preconditions:
+      - 対象業務・システムの要件が把握されている
+    path: [start-design, business-completed, revisit-business, business-completed, system-completed, docs-shared, spec-agreed]
+    steps:
+      - 開発者がビジネスレイヤーを設計する。
+      - 開発者がシステムレイヤーを詳細化する途中で業務フローの抜けに気づき、ビジネス見直しへ戻る。
+      - 開発者がビジネスレイヤーのモデルとシナリオを修正し、BPMN 図で確認する。
+      - 開発者が更新されたビジネスレイヤーに合わせてシステムレイヤーを詳細化し、共有・合意に至る。
+    expected: ビジネスレイヤーとシステムレイヤーが整合した状態で「合意完了」で終わる。
+
+  - id: revise-business-after-review
+    name: 関係者のビジネス修正依頼を受けてビジネス設計から見直し合意する
+    purpose: 関係者から業務フローやビジネスシナリオの修正依頼を受けたとき、ビジネス設計とシステム詳細化を見直して合意できることを確かめる。
+    preconditions:
+      - 対象業務・システムの要件が把握されている
+    path: [start-design, business-completed, system-completed, docs-shared, revise-business, business-completed, system-completed, docs-shared, spec-agreed]
+    steps:
+      - 開発者がビジネス設計・システム詳細化を行い、仕様書と図を共有する。
+      - 関係者が業務フローの不足を指摘し、ビジネス修正を依頼する。
+      - 開発者がビジネスレイヤーと影響するシステムレイヤーを見直し、単一 HTML を再出力して共有する。
+      - 関係者が更新された仕様書と図を確認して合意する。
+    expected: 指摘を反映した仕様書と図が共有済みになり、「合意完了」で終わる。
+
+  - id: revise-system-after-review
+    name: 関係者のシステム修正依頼を受けてシステム詳細化を見直し合意する
+    purpose: 関係者から画面遷移・処理遷移・システムシナリオの修正依頼を受けたとき、システム詳細化を見直して合意できることを確かめる。
+    preconditions:
+      - 対象業務・システムの要件が把握されている
+    path: [start-design, business-completed, system-completed, docs-shared, revise-system, system-completed, docs-shared, spec-agreed]
+    steps:
+      - 開発者がビジネス設計・システム詳細化を行い、仕様書と図を共有する。
+      - 関係者がシステムレイヤーの振る舞いやシナリオ網羅状況の見直しを依頼する。
+      - 開発者がシステムレイヤーを修正して UML 図と網羅状況を確認し、単一 HTML を再出力して共有する。
+      - 関係者が更新された仕様書と図を確認して合意する。
+    expected: 指摘を反映した仕様書と図が共有済みになり、「合意完了」で終わる。
+
+  - id: cancel-creation
+    name: ビジネスレイヤーの設計途中で作成を中止する
+    purpose: 開発者がビジネスレイヤー設計の途中で中止したとき、共有や合意を行わずに終わることを確かめる。
+    preconditions:
+      - 対象業務の要件検討に着手している
+    path: [start-design, business-cancelled]
+    steps:
+      - 開発者がビジネスレイヤーの設計に着手した後、作成を中止する。
+    expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。

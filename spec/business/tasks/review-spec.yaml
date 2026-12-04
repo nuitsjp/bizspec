@@ -1,0 +1,28 @@
+id: review-spec
+name: 仕様とテスト十分性の確認
+kind: manual
+actor: stakeholder
+summary: 共有された仕様書・図（BPMN・UML）および網羅状況をブラウザーで読み、業務・システムの振る舞いとテスト十分性の妥当性を一体で確かめる。
+preconditions:
+  - 仕様書と図が共有済みである
+objects:
+  - object: spec-docs
+    access: [read]
+    precondition_states:
+      - axis: lifecycle
+        state: shared
+  - object: coverage-report
+    access: [read]
+outcomes:
+  - id: agreed
+    name: 合意
+    postconditions:
+      - 仕様の妥当性とテスト十分性について関係者の合意が得られている
+  - id: revise-business
+    name: ビジネス修正依頼
+    postconditions:
+      - 業務フロー・作業・ビジネスオブジェクト・ビジネスシナリオの見直し内容が開発者へ伝えられている
+  - id: revise-system
+    name: システム修正依頼
+    postconditions:
+      - 画面遷移・処理遷移・システムシナリオの見直し内容が開発者へ伝えられている

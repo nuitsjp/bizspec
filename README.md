@@ -1,22 +1,38 @@
 # bizspec
 
-**業務をモデルとして記述し、「このシステムで業務が回ることを、どこまで確かめれば十分と言えるか」を決定論的に測るためのツールセットです。**
+業務をモデルとして記述し、「このシステムで業務が回ることを、どこまで確かめれば十分と言えるか」を決定論的に測るためのツールセットです。
 
-> **状態：構想段階**
-> 実装はまだありません。このリポジトリーにあるのは、概念設計の文書です。
+> 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力）
+> C#（.NET 10+）による CLI（`validate` / `serve` / `export`）を実装し、`spec/` に置いた bizspec 自身の論理モデル（SSOT）に対して動作を確認しています。
+
+## 使い方（CLI）
+
+```bash
+# 論理モデル（SSOT）の構造検証
+dotnet run --project src/BizSpec.Cli -- validate spec
+
+# 開発モード起動（YAML変更のリアルタイム反映＋UIからの軽微な文言書き戻し）
+dotnet run --project src/BizSpec.Cli -- serve spec
+
+# 配布用・単一自己完結HTMLの書き出し（1ファイルで共有可能）
+dotnet run --project src/BizSpec.Cli -- export spec -o out/spec.html
+
+# テスト実行
+dotnet test bizspec.slnx
+```
 
 ## 構成
 
-モデルは、論理モデルと実装ビューからなります。
+モデルは論理モデルと実装ビューからなります。
 
-- **論理モデル**：ビジネスレイヤーとシステムレイヤーで、業務とシステムの振る舞いを記述します。
-- **実装ビュー**：論理モデルを、BPMNとUMLの図として表します。
+- 論理モデル：ビジネスレイヤーとシステムレイヤーで、業務とシステムの振る舞いを記述します。
+- 実装ビュー：論理モデルをBPMNとUMLの図として表します。
 
-文書やテストケースは、モデルから導きます。詳しくは [概念モデル](docs/concept-model.md) を参照してください。
+文書やテストケースはモデルから導きます。詳しくは [概念モデル](docs/concept-model.md) を参照してください。
 
 ## ucspecとの関係
 
-[ucspec](https://github.com/nuitsjp/ucspec) は、ユースケースごとに状態遷移モデル・シナリオ・網羅率を扱うCLIです。bizspecは業務全体を扱い、ucspecを内包します。
+[ucspec](https://github.com/nuitsjp/ucspec) はユースケースごとに状態遷移モデル・シナリオ・網羅率を扱うCLIです。bizspecは業務全体を扱い、ucspecを内包します。
 
 ## 文書
 
@@ -24,9 +40,11 @@
 |---|---|
 | [目的と保証範囲](docs/purpose.md) | 何のためのツールか、何を保証しないか |
 | [概念モデル](docs/concept-model.md) | 概念の定義、構造の規則 |
-| [概念モデルの図](model/bizspec-concept-overview.html) | クラス図と、経費精算を題材にした仕様書の記述例。`model/build.sh` で生成する |
+| [概念モデルの図](docs/concept-overview/bizspec-concept-overview.html) | 構想時のクラス図と、経費精算を題材にした仕様書の記述例。`docs/concept-overview/build.sh` で生成する |
 | [決定記録](docs/decisions.md) | 決定とその理由、採用しなかった案 |
 | [未決事項](docs/open-issues.md) | これから決める事項 |
+| [モデルの記述形式](docs/model-format.md) | 論理モデル（SSOT）のファイル分割・参照規約・YAMLスキーマ |
 | [レビューチェックリスト](docs/review-checklist.md) | 仕様書・記述例・概念モデル図の点検項目 |
+| [bizspec自身の論理モデル](spec/bizspec.yaml) | bizspecの記述形式で作成したbizspec自身のSSOT |
 
 文書の中で、決定していない事項には【提案】【未決】と書いています。表記のないものは決定済みです。

@@ -1,0 +1,41 @@
+id: bizspec-cli-viewer
+name: bizspec ライブUI・CLI
+description: 分割 YAML の編集をリアルタイムに BPMN/UML 図へ反映し、軽微な文言を UI から YAML へ書き戻せる開発者向け UI。配布時は単一の自己完結 HTML を書き出す。
+initial_screen: workspace
+
+screens:
+  - id: workspace
+    name: 作業ディレクトリー
+    description: 対象プロジェクトのモデルリポジトリーの起点状態。bizspec serve の起動や bizspec export による単一 HTML 出力を行う。
+  - id: model-edit
+    name: YAML編集（エディター）
+    description: 分割された YAML ファイル（ビジネス・システム・シナリオ・レイアウト定義）をエディターや AI で編集・保存する状態。保存すると即座にライブ UI へ反映される。
+  - id: error-overlay
+    name: 構造エラー表示（ライブUI）
+    description: YAML 保存時に検出された構文違反・ファイル名不一致・参照切れ・構造規則違反を、直前の図を保ったままライブ UI 上に一覧表示する状態。
+  - id: business-view
+    name: ビジネス仕様・BPMN（ライブUI）
+    description: ユースケース図、クラス図（ドラッグ配置保存付き）、BPMN 図（拡大縮小・全画面・シナリオ経路と未網羅遷移ハイライト）、作業一覧を表示する状態。文言レベルの軽微な修正は UI 上から直接 YAML へ書き戻せる。
+  - id: system-view
+    name: システム仕様・UML（ライブUI）
+    description: UI ステートマシン図、ユーザーUC 範囲強調図、サービスUC アクティビティ図、シナリオ経路ハイライトを表示する状態。文言レベルの軽微な修正は UI 上から直接 YAML へ書き戻せる。
+  - id: exported-html
+    name: 配布用HTML確認（ブラウザー）
+    description: bizspec export またはライブ UI の書き出し操作で出力された単一自己完結 HTML をブラウザーで開き、編集 UI 非表示・図・シナリオ経路の表示を確かめる状態。
+
+transitions:
+  - { id: tr-start,       from: workspace,     event: ライブプレビュー起動・編集開始, to: model-edit }
+  - { id: tr-cancel,      from: model-edit,    event: 作成を中止,                     to: workspace }
+  - { id: tr-err,         from: model-edit,    event: YAML保存（構造エラー検出）,     to: error-overlay }
+  - { id: tr-fix,         from: error-overlay, event: エラー箇所を確認してYAML修正,   to: model-edit }
+  - { id: tr-sync-biz,    from: model-edit,    event: YAML保存（ビジネスへ即時反映）, to: business-view }
+  - { id: tr-revise-biz,  from: business-view, event: BPMN・網羅状況を見てYAML修正,   to: model-edit }
+  - { id: tr-inline-biz,  from: business-view, event: UI上で文言を直接編集・書戻し,   to: business-view }
+  - { id: tr-done-biz,    from: business-view, event: ビジネス設計を完了,             to: workspace }
+  - { id: tr-open-sys,    from: business-view, event: 作業・一覧からシステム図を開く, to: system-view }
+  - { id: tr-revise-sys,  from: system-view,   event: UML・網羅状況を見てYAML修正,    to: model-edit }
+  - { id: tr-inline-sys,  from: system-view,   event: UI上で文言を直接編集・書戻し,   to: system-view }
+  - { id: tr-done-sys,    from: system-view,   event: システム詳細化を終了,           to: workspace }
+  - { id: tr-export,      from: workspace,     event: 単一HTMLを書き出す,             to: exported-html }
+  - { id: tr-verify-dist, from: exported-html, event: 配布用HTMLの表示・経路を確認,   to: exported-html }
+  - { id: tr-share-done,  from: exported-html, event: 配布用HTMLを関係者へ共有,       to: workspace }

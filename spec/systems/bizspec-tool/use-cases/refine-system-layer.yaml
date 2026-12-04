@@ -1,0 +1,81 @@
+id: refine-system-layer
+kind: user
+refines: refine-system-layer
+ui: bizspec-cli-viewer
+name: システムレイヤーの詳細化
+summary: BPMN 図と未詳細化一覧を見ながらシステムレイヤーの YAML を編集する。UML 図への即時反映と UI からの文言書き戻し、網羅状況の確認を反復して仕上げる。
+trigger: ビジネスレイヤーの設計が完了した、または関係者からシステム修正依頼を受けた。
+preconditions:
+  - ビジネスレイヤーの論理モデルが検証済みである
+objects:
+  - object: logical-model
+    usage: システムレイヤーの分割 YAML（システム・UI・ユーザーUC・サービスUC・シナリオ）をエディターおよびライブ UI から更新する。
+  - object: coverage-report
+    usage: ライブ UI 上でシステムシナリオの経路ハイライトと未網羅遷移を確認する。
+
+scope: [tr-start, tr-err, tr-fix, tr-sync-biz, tr-open-sys, tr-revise-sys, tr-inline-sys, tr-done-sys]
+entry: tr-start
+
+scenarios:
+  - id: refine-system-happy
+    name: システムモデルをライブ反映しUML図と網羅状況を確認して完了する
+    purpose: 未詳細化のユーザー作業・サービス作業を詳細化し、ライブ UI 上で UML 図と網羅状況を確認して完了できることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みで、詳細化対象の作業が把握されている
+    outcome: completed
+    path: [tr-start, tr-sync-biz, tr-open-sys, tr-done-sys]
+    steps:
+      - 開発者がシステムレイヤーの分割 YAML（UI・ユーザーUC・サービスUC・シナリオ）を編集・保存する。
+      - ライブ UI がリアルタイム更新され、開発者がビジネス仕様・作業リンクからシステム仕様・UML 図を開く。
+      - 開発者がステートマシン図・範囲強調図・アクティビティ図とシナリオ網羅状況を確認し、システム詳細化を完了する。
+    expected: システムレイヤーが検証済みかつ目視確認済みとなり、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-inline-edit
+    name: システム仕様の文言をライブUI上で直接修正してYAMLへ書き戻す
+    purpose: UML 図やシステムシナリオの説明文をライブ UI 上で直接修正し、該当 YAML へ最小差分で書き戻せることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+    outcome: completed
+    path: [tr-start, tr-sync-biz, tr-open-sys, tr-inline-sys, tr-done-sys]
+    steps:
+      - 開発者がシステムレイヤーの YAML を保存し、ライブ UI でシステム仕様・UML 図を開く。
+      - 開発者が画面説明やシナリオ手順などの文言を UI 上で直接編集して確定する。
+      - システムが該当 YAML の対象箇所だけを書き戻してライブ UI を更新し、開発者が確認後に完了する。
+    expected: UI 上の修正が該当 YAML へ直接反映された状態で、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-fix-error
+    name: システム詳細化の構造エラーを修正して完了する
+    purpose: refines の不整合・UI 範囲違反・シナリオ経路不整合があるとき、ライブ UI 上のエラー表示を見て修正し、UML 図確認まで完了できることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+    outcome: completed
+    path: [tr-start, tr-err, tr-fix, tr-sync-biz, tr-open-sys, tr-done-sys]
+    steps:
+      - 開発者が構造エラーを含むシステムレイヤーの YAML を保存する。
+      - ライブ UI 上のエラー表示を確認して YAML を修正・保存する。
+      - 開発者がリアルタイム反映された UML 図と網羅状況を確認して完了する。
+    expected: 構造エラー解消後に最新 UML 図が確認済みとなり、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-iterate
+    name: UML図と網羅状況を見てシステムYAMLを見直して完了する
+    purpose: ライブ UI の UML 図や未網羅遷移の色分けを見て画面遷移やシナリオを編集し直し、再反映を確認して仕上げられることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+    outcome: completed
+    path: [tr-start, tr-sync-biz, tr-open-sys, tr-revise-sys, tr-sync-biz, tr-open-sys, tr-done-sys]
+    steps:
+      - 開発者がシステムレイヤーを保存し、ライブ UI で UML 図と未網羅遷移を確認する。
+      - 開発者が画面遷移やシナリオを補うため YAML を修正・保存し、再反映された UML 図と網羅状況を確認して完了する。
+    expected: 反復修正が反映されたシステムモデルが揃い、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-revisit-business
+    name: 詳細化中に業務の抜けに気づきビジネス見直しへ戻る
+    purpose: システムレイヤーを詳細化している過程でビジネスレイヤーの作業や遷移の不備に気づいたとき、ビジネス見直しとして終了できることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+    outcome: revisit-business
+    path: [tr-start, tr-sync-biz, tr-open-sys, tr-done-sys]
+    steps:
+      - 開発者がシステムレイヤーの詳細化と UML 図確認を進める中で、前提となる業務フローや作業結果の不足に気づく。
+      - 開発者がシステム詳細化を一旦終了し、ビジネスレイヤーの見直しへ戻る。
+    expected: 作業結果「ビジネス見直し」で終わり、親プロセスでビジネスレイヤーの設計へ戻る。

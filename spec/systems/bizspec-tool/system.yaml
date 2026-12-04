@@ -1,0 +1,3 @@
+id: bizspec-tool
+name: bizspec ツール
+summary: 論理モデル（SSOT）の構造検証・ライブ仕様ビューアー・単一 HTML 書き出しを提供する CLI とビューアーのシステム。

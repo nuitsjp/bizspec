@@ -1,0 +1,84 @@
+id: design-business-layer
+kind: user
+refines: design-business-layer
+ui: bizspec-cli-viewer
+name: ビジネスレイヤーの設計
+summary: 分割 YAML のビジネスレイヤー編集をライブ UI の BPMN 図へ即時反映し、網羅状況の確認と UI からの文言書き戻しを反復して仕上げる。
+trigger: 開発者が作業ディレクトリーでビジネスレイヤーの設計または修正に着手した。
+preconditions:
+  - 対象業務の要件または修正指摘が把握されている
+objects:
+  - object: logical-model
+    usage: ビジネスレイヤーの分割 YAML をエディターおよびライブ UI からの直接文言編集で更新する。
+  - object: diagram-layout
+    usage: クラス図のノード配置をライブ UI 上のドラッグ操作または YAML 編集で更新する。
+  - object: coverage-report
+    usage: ライブ UI 上でシナリオ経路ハイライトと未網羅遷移の色分けを確認する。
+
+scope: [tr-start, tr-cancel, tr-err, tr-fix, tr-sync-biz, tr-revise-biz, tr-inline-biz, tr-done-biz]
+entry: tr-start
+
+scenarios:
+  - id: design-business-happy
+    name: YAML編集をライブ反映しBPMNと網羅状況を確認して完了する
+    purpose: 構造エラーや手戻りなくビジネスレイヤーを記述し、ライブ UI 上で BPMN 図とシナリオ経路ハイライトを確認して完了できることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+    outcome: completed
+    path: [tr-start, tr-sync-biz, tr-done-biz]
+    steps:
+      - 開発者が bizspec serve でライブ UI を起動し、ビジネスレイヤーの分割 YAML とシナリオを編集・保存する。
+      - ライブ UI が YAML 保存を検知し、最新のビジネス仕様・BPMN 図とシナリオ網羅状況をリアルタイムに反映する。
+      - 開発者が BPMN 図（拡大縮小・全画面・シナリオ経路ハイライト）を確認し、ビジネス設計を完了する。
+    expected: ビジネスレイヤーが検証済みかつ目視確認済みとなり、作業結果「設計完了」で終わる。
+
+  - id: design-business-inline-edit
+    name: ライブUI上で文言を直接修正してYAMLへ書き戻す
+    purpose: BPMN 図や仕様書本文を見ながら気づいた軽微な文言の誤りを UI 上で直接編集し、コメントや書式を保ったまま該当 YAML へ書き戻せることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+    outcome: completed
+    path: [tr-start, tr-sync-biz, tr-inline-biz, tr-done-biz]
+    steps:
+      - 開発者がビジネスレイヤーの YAML を保存してライブ UI で仕様書と BPMN 図を確認する。
+      - 開発者が仕様書上の概要や手順などの文言を UI 上で直接編集して確定する。
+      - システムが該当 YAML ファイルの対象箇所だけを最小差分で書き戻し、ライブ UI を即時更新する。
+      - 開発者が反映結果を確認してビジネス設計を完了する。
+    expected: UI 上の文言修正が該当 YAML へ直接反映された状態で、作業結果「設計完了」で終わる。
+
+  - id: design-business-fix-error
+    name: 構造エラー表示を確認してYAMLを修正する
+    purpose: YAML 保存時に構文違反や参照切れ・作業結果遷移の過不足があるとき、ライブ UI 上のエラー表示を見て修正し、最新図へ復帰できることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+    outcome: completed
+    path: [tr-start, tr-err, tr-fix, tr-sync-biz, tr-done-biz]
+    steps:
+      - 開発者が構造エラーを含むビジネスレイヤーの YAML を保存する。
+      - ライブ UI が直前の図を保ったまま構造エラー一覧（対象ファイル・要素・理由）を表示する。
+      - 開発者がエラー内容に基づき YAML を修正・保存し、リアルタイム更新された BPMN 図を確認して完了する。
+    expected: 構造エラー解消後にライブ UI が最新モデルへ復帰し、作業結果「設計完了」で終わる。
+
+  - id: design-business-iterate
+    name: BPMN図と網羅状況を見てYAMLを見直して完了する
+    purpose: ライブ UI 上の BPMN 図や未網羅遷移の色分けを見て構造やシナリオを編集し直し、再反映を確認して仕上げられることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+    outcome: completed
+    path: [tr-start, tr-sync-biz, tr-revise-biz, tr-sync-biz, tr-done-biz]
+    steps:
+      - 開発者がビジネスレイヤーの初期モデルを保存してライブ UI で BPMN 図と未網羅遷移を確認する。
+      - 開発者が業務フローの抜けや不足シナリオを補うためエディターで YAML を更新・保存する。
+      - 開発者がリアルタイム反映された BPMN 図と網羅状況を確認し、ビジネス設計を完了する。
+    expected: 反復修正が反映されたビジネスモデルが揃い、作業結果「設計完了」で終わる。
+
+  - id: design-business-cancel
+    name: ビジネスレイヤーの設計を途中で中止する
+    purpose: 編集途中で作業を取りやめたとき、作業ディレクトリーへ戻って中止できることを確かめる。
+    preconditions:
+      - 対象業務の要件検討に着手している
+    outcome: cancelled
+    path: [tr-start, tr-cancel]
+    steps:
+      - 開発者がモデル編集を開始した後、作成を中止する。
+    expected: 作業結果「中止」で終わる。

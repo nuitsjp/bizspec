@@ -1,0 +1,1676 @@
+using System.Text;
+using System.Text.Json;
+using BizSpec.Core.Models;
+
+namespace BizSpec.Core.Generation;
+
+/// <summary>
+/// 全仕様書と BPMN/UML 図を 1 つの自己完結 HTML にまとめるビルダー。
+/// 配布モード（export）と開発モード（serve）の双方で同じ描画エンジンを共有する。
+/// </summary>
+public sealed class SingleFileHtmlBuilder
+{
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    private readonly BpmnSvgRenderer _bpmn = new();
+    private readonly ActivitySvgRenderer _activity = new();
+    private readonly StateMachineSvgRenderer _stateMachine = new();
+    private readonly UseCaseDiagramSvgRenderer _useCaseDiagram = new();
+    private readonly ClassDiagramSvgRenderer _classDiagram = new();
+
+    public void ExportToFile(BizSpecModel model, string outputFilePath)
+    {
+        var fullPath = Path.GetFullPath(outputFilePath);
+        var dir = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        var html = BuildDocument(model, isDevMode: false);
+        File.WriteAllText(fullPath, html.Replace("\r\n", "\n"), Utf8NoBom);
+    }
+
+    public string BuildDocument(BizSpecModel model, bool isDevMode)
+    {
+        var appHtml = BuildAppMarkup(model, isDevMode);
+        return WrapShell(model.Manifest.Name, appHtml, isDevMode);
+    }
+
+    public string BuildAppMarkup(BizSpecModel model, bool isDevMode)
+    {
+        var sucByTaskId = model.SystemUseCases.ToDictionary(s => s.Refines, StringComparer.Ordinal);
+        var tasksById = model.Tasks.ToDictionary(t => t.Id, StringComparer.Ordinal);
+        var actorsById = model.Actors.ToDictionary(a => a.Id, StringComparer.Ordinal);
+        var objectsById = model.Objects.ToDictionary(o => o.Id, StringComparer.Ordinal);
+        var orderedSystems = model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
+
+        var sb = new StringBuilder();
+        sb.Append(RenderSidebar(model, orderedSystems, isDevMode));
+        sb.Append("<div class=\"content-area\">");
+
+        // 1. Business overview (top page)
+        sb.Append("<article class=\"view\" data-route=\"/\">");
+        sb.Append(RenderBusinessOverview(model, isDevMode));
+        sb.Append("</article>");
+
+        // 1. Business -> Business objects (UML class diagram & table)
+        sb.Append("<article class=\"view\" data-route=\"/business/objects\">");
+        sb.Append(RenderBusinessObjects(model, objectsById, isDevMode));
+        sb.Append("</article>");
+
+        // 1. Business -> Cross-cutting task catalog
+        sb.Append("<article class=\"view\" data-route=\"/business/tasks\">");
+        sb.Append(RenderBusinessTasks(model, actorsById, sucByTaskId, isDevMode));
+        sb.Append("</article>");
+
+        // 1. Business -> Business use cases + dedicated scenario pages
+        foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
+        {
+            var bucRoute = $"/business/use-cases/{buc.Id}";
+            sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(bucRoute)}\">");
+            sb.Append(RenderBusinessUseCase(model, buc, actorsById, tasksById, sucByTaskId, isDevMode));
+            sb.Append("</article>");
+
+            var transitionsById = buc.Transitions.ToDictionary(t => t.Id, StringComparer.Ordinal);
+            var nodesById = buc.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
+            for (var i = 0; i < buc.Scenarios.Count; i++)
+            {
+                var sc = buc.Scenarios[i];
+                var scRoute = $"{bucRoute}/scenarios/{sc.Id}";
+                sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(scRoute)}\" data-parent-route=\"{SvgHelper.Esc(bucRoute)}\">");
+                sb.Append(RenderBusinessScenarioPage(model, buc, i, transitionsById, nodesById, isDevMode));
+                sb.Append("</article>");
+            }
+        }
+
+        // 2. Systems overview + each system (2.1, 2.2, ...)
+        if (orderedSystems.Count > 0)
+        {
+            sb.Append("<article class=\"view\" data-route=\"/systems\">");
+            sb.Append(RenderSystemsOverview(orderedSystems, tasksById, isDevMode));
+            sb.Append("</article>");
+
+            for (var sysIdx = 0; sysIdx < orderedSystems.Count; sysIdx++)
+            {
+                var sys = orderedSystems[sysIdx];
+                var sysNumber = $"2.{sysIdx + 1}.";
+                var sysRoute = $"/systems/{sys.Id}";
+
+                sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sysRoute)}\">");
+                sb.Append(RenderSystemOverview(sys, sysNumber, tasksById, isDevMode));
+                sb.Append("</article>");
+
+                foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
+                {
+                    sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sysRoute)}/ui/{SvgHelper.Esc(ui.Id)}\">");
+                    sb.Append(RenderUserInterface(sys, sysNumber, ui, isDevMode));
+                    sb.Append("</article>");
+                }
+
+                foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
+                {
+                    var sucRoute = $"{sysRoute}/use-cases/{suc.Id}";
+                    sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sucRoute)}\">");
+                    sb.Append(RenderSystemUseCase(model, sys, sysNumber, suc, tasksById, actorsById, objectsById, isDevMode));
+                    sb.Append("</article>");
+
+                    for (var i = 0; i < suc.Scenarios.Count; i++)
+                    {
+                        var sc = suc.Scenarios[i];
+                        var scRoute = $"{sucRoute}/scenarios/{sc.Id}";
+                        sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(scRoute)}\" data-parent-route=\"{SvgHelper.Esc(sucRoute)}\">");
+                        sb.Append(RenderSystemScenarioPage(model, sys, sysNumber, suc, i, tasksById, isDevMode));
+                        sb.Append("</article>");
+                    }
+                }
+            }
+        }
+
+        sb.Append("</div>");
+        return sb.ToString();
+    }
+
+    private static string RenderSidebar(BizSpecModel model, IReadOnlyList<SystemDefinition> orderedSystems, bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<aside class=\"sidebar\">");
+        sb.Append("<div class=\"brand\">");
+        sb.Append("<div class=\"eyebrow\">bizspec</div>");
+        sb.Append($"<a class=\"brand-name\" href=\"#/\">{Editable(model.Manifest.Name, model.Manifest.SourceFile, ["name"], isDevMode)}</a>");
+        if (!string.IsNullOrWhiteSpace(model.Manifest.Summary))
+        {
+            sb.Append($"<p class=\"brand-summary\">{Editable(model.Manifest.Summary, model.Manifest.SourceFile, ["summary"], isDevMode)}</p>");
+        }
+        sb.Append("</div>");
+
+        if (isDevMode)
+        {
+            sb.Append("<div class=\"dev-tools\">");
+            sb.Append("<div class=\"dev-badge\" data-dev-status>● ライブ反映中</div>");
+            sb.Append("<button type=\"button\" class=\"edit-toggle\" data-edit-toggle aria-pressed=\"false\">文言編集モード：OFF</button>");
+            sb.Append("<a class=\"export-btn\" href=\"/api/export\" download>単一HTMLを書き出す</a>");
+            sb.Append("</div>");
+        }
+
+        sb.Append("<div class=\"nav-search-wrap\">");
+        sb.Append("<input type=\"search\" class=\"nav-search\" data-nav-search placeholder=\"仕様を絞り込み...\" aria-label=\"仕様を絞り込み\">");
+        sb.Append("</div>");
+
+        sb.Append("<nav class=\"nav\" data-nav-list>");
+
+        // 1. Business (top)
+        sb.Append("<div class=\"nav-group\" data-nav-group>");
+        sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/\" href=\"#/\">1. ビジネス</a>");
+        sb.Append("<div class=\"nav-children\">");
+        sb.Append("<a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/objects\" href=\"#/business/objects\">ビジネスオブジェクト</a>");
+        sb.Append("<a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/tasks\" href=\"#/business/tasks\">作業一覧</a>");
+        foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
+        {
+            sb.Append($"<a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/use-cases/{SvgHelper.Esc(buc.Id)}\" href=\"#/business/use-cases/{SvgHelper.Esc(buc.Id)}\">{SvgHelper.Esc(buc.Name)}</a>");
+        }
+        sb.Append("</div></div>");
+
+        // 2. Systems
+        if (orderedSystems.Count > 0)
+        {
+            sb.Append("<div class=\"nav-group\" data-nav-group>");
+            sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/systems\" href=\"#/systems\">2. システム</a>");
+            sb.Append("<div class=\"nav-children\">");
+            for (var i = 0; i < orderedSystems.Count; i++)
+            {
+                var sys = orderedSystems[i];
+                var sysNum = $"2.{i + 1}.";
+                var sysRoute = $"/systems/{sys.Id}";
+                sb.Append("<div class=\"nav-subgroup\" data-nav-subgroup>");
+                sb.Append($"<a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a>");
+                sb.Append("<div class=\"nav-subchildren\">");
+                if (sys.UserInterfaces.Count > 0)
+                {
+                    sb.Append("<div class=\"nav-subheading\">ユーザーインターフェース</div>");
+                    foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
+                    {
+                        sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}/ui/{SvgHelper.Esc(ui.Id)}\" href=\"#{SvgHelper.Esc(sysRoute)}/ui/{SvgHelper.Esc(ui.Id)}\">{SvgHelper.Esc(ui.Name)}</a>");
+                    }
+                }
+                if (sys.SystemUseCases.Count > 0)
+                {
+                    sb.Append("<div class=\"nav-subheading\">システムユースケース</div>");
+                    foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
+                    {
+                        sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}/use-cases/{SvgHelper.Esc(suc.Id)}\" href=\"#{SvgHelper.Esc(sysRoute)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>");
+                    }
+                }
+                sb.Append("</div></div>");
+            }
+            sb.Append("</div></div>");
+        }
+
+        sb.Append("</nav></aside>");
+        return sb.ToString();
+    }
+
+    private string RenderBusinessOverview(BizSpecModel model, bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append("<div class=\"eyebrow\">第 1 部</div>");
+        sb.Append("<h1>1. ビジネス</h1>");
+        sb.Append("<p class=\"lead\">業務の単位であるビジネスユースケースと、関わるアクターの全体像です。</p>");
+        sb.Append("</header>");
+
+        sb.Append("<section class=\"doc\">");
+        sb.Append("<h2>ビジネスユースケース図</h2>");
+        sb.Append(RenderDiagramCard($"{model.Manifest.Name}（ユースケース図）", _useCaseDiagram.Render(model), ""));
+        sb.Append("<p class=\"note\">楕円をクリックすると、該当するビジネスユースケース仕様書へ移動できます。</p>");
+
+        sb.Append("<h2>ビジネスユースケース一覧</h2>");
+        sb.Append(RenderTable(
+            ["ビジネスユースケース", "概要", "確認済み経路"],
+            model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal).Select(b =>
+            {
+                var cov = b.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal).Count;
+                return new[]
+                {
+                    $"<a href=\"#/business/use-cases/{SvgHelper.Esc(b.Id)}\">{SvgHelper.Esc(b.Name)}</a>",
+                    Editable(b.Summary, b.SourceFile, ["summary"], isDevMode),
+                    $"<span class=\"nowrap\">{cov} / {b.Transitions.Count}（シナリオ {b.Scenarios.Count}）</span>",
+                };
+            }),
+            firstColName: true));
+
+        sb.Append("<h2>アクター一覧</h2>");
+        sb.Append(RenderTable(
+            ["アクター", "役割"],
+            model.Actors.Select(a => new[]
+            {
+                Editable(a.Name, a.SourceFile, ["actors", $"id={a.Id}", "name"], isDevMode),
+                Editable(a.Role, a.SourceFile, ["actors", $"id={a.Id}", "role"], isDevMode),
+            }),
+            firstColName: true));
+
+        sb.Append($"<p class=\"note\">概念構造とクラス図は <a href=\"#/business/objects\">ビジネスオブジェクト（{model.Objects.Count}）</a>、全作業とシステム詳細化の一覧は <a href=\"#/business/tasks\">作業一覧（{model.Tasks.Count}）</a> にまとめています。</p>");
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderSystemsOverview(
+        IReadOnlyList<SystemDefinition> orderedSystems,
+        Dictionary<string, BusinessTask> tasksById,
+        bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append("<div class=\"eyebrow\">第 2 部</div>");
+        sb.Append("<h1>2. システム</h1>");
+        sb.Append("<p class=\"lead\">業務の作業を詳細化する対象システムの一覧です。各システムからユーザーインターフェースとシステムユースケースを参照できます。</p>");
+        sb.Append("</header>");
+
+        sb.Append("<section class=\"doc\"><h2>システム一覧</h2>");
+        sb.Append(RenderTable(
+            ["システム", "概要", "担う作業", "構成"],
+            orderedSystems.Select((sys, idx) =>
+            {
+                var sysNum = $"2.{idx + 1}.";
+                var refinedTaskNames = sys.SystemUseCases
+                    .OrderBy(s => s.Id, StringComparer.Ordinal)
+                    .Select(s => tasksById.TryGetValue(s.Refines, out var t) ? t.Name : s.Refines)
+                    .ToList();
+                var tasksText = refinedTaskNames.Count > 0 ? SvgHelper.Esc(string.Join("、", refinedTaskNames)) : "—";
+                return new[]
+                {
+                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a>",
+                    Editable(sys.Summary, sys.SourceFile, ["summary"], isDevMode),
+                    tasksText,
+                    $"<span class=\"nowrap\">UI {sys.UserInterfaces.Count} / UC {sys.SystemUseCases.Count}</span>",
+                };
+            }),
+            firstColName: true));
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderSystemOverview(
+        SystemDefinition sys,
+        string sysNumber,
+        Dictionary<string, BusinessTask> tasksById,
+        bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a></div>");
+        sb.Append($"<h1>{sysNumber} {Editable(sys.Name, sys.SourceFile, ["name"], isDevMode)}</h1>");
+        if (!string.IsNullOrWhiteSpace(sys.Summary))
+        {
+            sb.Append($"<p class=\"lead\">{Editable(sys.Summary, sys.SourceFile, ["summary"], isDevMode)}</p>");
+        }
+        sb.Append("</header>");
+
+        if (sys.UserInterfaces.Count > 0)
+        {
+            sb.Append("<section class=\"doc\"><h2>ユーザーインターフェース</h2>");
+            sb.Append(RenderTable(
+                ["ユーザーインターフェース", "説明", "画面数"],
+                sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal).Select(u => new[]
+                {
+                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(u.Id)}\">{SvgHelper.Esc(u.Name)}</a>",
+                    Editable(u.Description, u.SourceFile, ["description"], isDevMode),
+                    u.Screens.Count.ToString(),
+                }),
+                firstColName: true));
+            sb.Append("</section>");
+        }
+
+        if (sys.SystemUseCases.Count > 0)
+        {
+            sb.Append("<section class=\"doc\"><h2>システムユースケース</h2>");
+            sb.Append(RenderTable(
+                ["システムユースケース", "種別", "詳細化する作業", "概要", "確認済み経路"],
+                sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal).Select(s =>
+                {
+                    var total = s.Kind == "service" ? s.Transitions.Count : s.Scope.Count;
+                    var cov = s.Scenarios.SelectMany(sc => sc.Path).ToHashSet(StringComparer.Ordinal).Count;
+                    var taskName = tasksById.TryGetValue(s.Refines, out var t) ? t.Name : s.Refines;
+                    return new[]
+                    {
+                        $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(s.Id)}\">{SvgHelper.Esc(s.Name)}</a>",
+                        $"<span class=\"nowrap\">{SvgHelper.Esc(s.Kind == "service" ? "自動処理" : "ユーザー操作")}</span>",
+                        $"<span class=\"nowrap\">{SvgHelper.Esc(taskName)}</span>",
+                        Editable(s.Summary, s.SourceFile, ["summary"], isDevMode),
+                        $"<span class=\"nowrap\">{cov} / {total}（シナリオ {s.Scenarios.Count}）</span>",
+                    };
+                }),
+                firstColName: true));
+            sb.Append("</section>");
+        }
+
+        return sb.ToString();
+    }
+
+    private string RenderBusinessObjects(
+        BizSpecModel model,
+        Dictionary<string, BusinessObject> objectsById,
+        bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a></div>");
+        sb.Append("<h1>ビジネスオブジェクト</h1>");
+        sb.Append("<p class=\"lead\">業務が扱う概念とその関係・属性・状態軸を UML クラス図と一覧で定義します。</p>");
+        sb.Append("</header>");
+
+        var groups = ClassDiagramSvgRenderer.GetOrderedGroups(model);
+        sb.Append("<section class=\"doc\">");
+        sb.Append("<h2>ビジネスオブジェクト図（クラス図）</h2>");
+
+        if (model.Objects.Count == 0)
+        {
+            sb.Append("<p class=\"note\">ビジネスオブジェクトはまだ定義されていません。</p>");
+        }
+        else if (groups.Count <= 1)
+        {
+            sb.Append(RenderDiagramCard(
+                $"{model.Manifest.Name}（クラス図）",
+                _classDiagram.Render(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode),
+                "",
+                layoutViewKey: isDevMode ? "all" : null));
+        }
+        else
+        {
+            sb.Append("<div class=\"diagram-tabs\" data-tab-group>");
+            sb.Append("<div class=\"tab-bar\" role=\"tablist\" aria-label=\"クラス図の表示範囲\">");
+            sb.Append("<button type=\"button\" class=\"tab-btn is-active\" role=\"tab\" aria-selected=\"true\" data-tab-target=\"all\">全体</button>");
+            for (var i = 0; i < groups.Count; i++)
+            {
+                sb.Append($"<button type=\"button\" class=\"tab-btn\" role=\"tab\" aria-selected=\"false\" data-tab-target=\"g{i}\">{SvgHelper.Esc(groups[i])}</button>");
+            }
+            sb.Append("</div>");
+
+            sb.Append("<div class=\"tab-panel is-active\" data-tab-panel=\"all\">");
+            sb.Append(RenderDiagramCard(
+                $"{model.Manifest.Name}（クラス図：全体）",
+                _classDiagram.Render(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode),
+                "",
+                layoutViewKey: isDevMode ? "all" : null));
+            sb.Append("</div>");
+
+            for (var i = 0; i < groups.Count; i++)
+            {
+                var g = groups[i];
+                sb.Append($"<div class=\"tab-panel\" data-tab-panel=\"g{i}\" hidden>");
+                sb.Append(RenderDiagramCard(
+                    $"{g}（クラス図）",
+                    _classDiagram.Render(model, groupFilter: g, markerSuffix: $"g{i}", includeLayoutHandles: isDevMode),
+                    "",
+                    layoutViewKey: isDevMode ? g : null));
+                sb.Append("</div>");
+            }
+            sb.Append("</div>");
+        }
+
+        sb.Append("<h2>ビジネスオブジェクト一覧</h2>");
+        if (groups.Count <= 1)
+        {
+            sb.Append(RenderObjectTable(model.Objects, objectsById, isDevMode));
+        }
+        else
+        {
+            foreach (var g in groups)
+            {
+                var groupObjs = model.Objects
+                    .Where(o => string.Equals(string.IsNullOrWhiteSpace(o.Group) ? "ビジネスオブジェクト" : o.Group.Trim(), g, StringComparison.Ordinal))
+                    .ToList();
+                if (groupObjs.Count == 0) continue;
+                sb.Append($"<h3>{SvgHelper.Esc(g)}</h3>");
+                sb.Append(RenderObjectTable(groupObjs, objectsById, isDevMode));
+            }
+        }
+
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private static string RenderObjectTable(
+        IEnumerable<BusinessObject> items,
+        Dictionary<string, BusinessObject> objectsById,
+        bool isDevMode) =>
+        RenderTable(
+            ["ビジネスオブジェクト", "説明", "主要属性・関係", "状態軸"],
+            items.Select(o =>
+            {
+                var nameHtml = Editable(o.Name, o.SourceFile, ["objects", $"id={o.Id}", "name"], isDevMode);
+                if (!string.IsNullOrWhiteSpace(o.Stereotype))
+                {
+                    nameHtml = $"<span class=\"obj-stereo\">«{SvgHelper.Esc(o.Stereotype)}»</span><br>{nameHtml}";
+                }
+                return new[]
+                {
+                    nameHtml,
+                    Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
+                    FormatObjectStructure(o, objectsById),
+                    FormatObjectStates(o),
+                };
+            }),
+            firstColName: true);
+
+    private static string FormatObjectStructure(BusinessObject obj, Dictionary<string, BusinessObject> objectsById)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(obj.Extends))
+        {
+            var parentName = objectsById.TryGetValue(obj.Extends, out var p) ? p.Name : obj.Extends;
+            parts.Add($"<div class=\"outcome-item\"><b>継承</b>：{SvgHelper.Esc(parentName)}</div>");
+        }
+        if (obj.Attributes.Count > 0)
+        {
+            var attrs = string.Join("、", obj.Attributes.Select(a =>
+                string.IsNullOrWhiteSpace(a.Type) ? a.Name : $"{a.Name}（{a.Type}）"));
+            parts.Add($"<div class=\"outcome-item\"><b>属性</b>：{SvgHelper.Esc(attrs)}</div>");
+        }
+        if (obj.Relations.Count > 0)
+        {
+            var rels = string.Join("<br>", obj.Relations.Select(r =>
+            {
+                var targetName = objectsById.TryGetValue(r.To, out var t) ? t.Name : r.To;
+                var kindLabel = r.Kind switch
+                {
+                    "composition" => "持つ",
+                    "aggregation" => "集約",
+                    "dependency" => "依存",
+                    _ => "関連",
+                };
+                var label = string.IsNullOrWhiteSpace(r.Label) ? kindLabel : r.Label;
+                var mul = string.IsNullOrWhiteSpace(r.Multiplicity) ? "" : $" [{r.Multiplicity}]";
+                return $"{SvgHelper.Esc(label)} → {SvgHelper.Esc(targetName)}{SvgHelper.Esc(mul)}";
+            }));
+            parts.Add($"<div class=\"outcome-item\"><b>関係</b>：<div class=\"obj-rels\">{rels}</div></div>");
+        }
+        return parts.Count > 0 ? string.Join("", parts) : "—";
+    }
+
+    private string RenderBusinessTasks(
+        BizSpecModel model,
+        Dictionary<string, Actor> actorsById,
+        Dictionary<string, SystemUseCase> sucByTaskId,
+        bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a></div>");
+        sb.Append("<h1>作業一覧</h1>");
+        sb.Append("<p class=\"lead\">ビジネスユースケース間で共有するすべての作業と、システム詳細化の対応状況です。</p>");
+        sb.Append("</header>");
+
+        sb.Append("<section class=\"doc\">");
+        sb.Append(RenderTable(
+            ["作業", "種類", "担い手", "概要", "システム詳細化"],
+            model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t =>
+            {
+                var actorName = actorsById.TryGetValue(t.Actor, out var a) ? a.Name : t.Actor;
+                var refinement = t.Kind == "manual"
+                    ? "—"
+                    : sucByTaskId.TryGetValue(t.Id, out var suc)
+                        ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>"
+                        : "<span class=\"badge-warn\">未定義</span>";
+                return new[]
+                {
+                    Editable(t.Name, t.SourceFile, ["name"], isDevMode),
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(FormatTaskKind(t.Kind))}</span>",
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(actorName)}</span>",
+                    Editable(t.Summary, t.SourceFile, ["summary"], isDevMode),
+                    refinement,
+                };
+            }),
+            firstColName: true));
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderBusinessUseCase(
+        BizSpecModel model,
+        BusinessUseCase buc,
+        Dictionary<string, Actor> actorsById,
+        Dictionary<string, BusinessTask> tasksById,
+        Dictionary<string, SystemUseCase> sucByTaskId,
+        bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<section class=\"doc\">");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a> / ビジネスユースケース</div>");
+        sb.Append($"<h1>{Editable(buc.Name, buc.SourceFile, ["name"], isDevMode)}</h1>");
+
+        var ends = buc.Nodes.Where(n => n.Kind == "end").ToList();
+        sb.Append("<dl class=\"facts\">");
+        sb.Append($"<dt>概要</dt><dd>{Editable(buc.Summary, buc.SourceFile, ["summary"], isDevMode)}</dd>");
+        sb.Append($"<dt>きっかけ</dt><dd>{Editable(buc.Trigger, buc.SourceFile, ["trigger"], isDevMode)}</dd>");
+        sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(buc.Preconditions, buc.SourceFile, ["preconditions"], isDevMode)}</dd>");
+        sb.Append("<dt>事後条件</dt><dd><ul class=\"post-groups\">");
+        foreach (var end in ends)
+        {
+            sb.Append($"<li><b>{Editable(end.Name ?? "", buc.SourceFile, ["nodes", $"id={end.Id}", "name"], isDevMode)}</b>");
+            if (end.Postconditions.Count == 1)
+            {
+                sb.Append($"：{Editable(end.Postconditions[0], buc.SourceFile, ["nodes", $"id={end.Id}", "postconditions", "0"], isDevMode)}");
+            }
+            else if (end.Postconditions.Count > 1)
+            {
+                sb.Append("<ul class=\"post-sub\">");
+                for (var i = 0; i < end.Postconditions.Count; i++)
+                {
+                    sb.Append($"<li>{Editable(end.Postconditions[i], buc.SourceFile, ["nodes", $"id={end.Id}", "postconditions", i.ToString()], isDevMode)}</li>");
+                }
+                sb.Append("</ul>");
+            }
+            sb.Append("</li>");
+        }
+        sb.Append("</ul></dd></dl>");
+
+        var coveredCount = buc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal).Count;
+        var statusBar = RenderCoverageBar(coveredCount, buc.Transitions.Count, "下のシナリオを選ぶと、該当経路を強調したシナリオ専用画面へ移動します");
+        sb.Append("<h2>業務の流れ</h2>");
+        sb.Append(RenderDiagramCard($"{buc.Name}（BPMN）", _bpmn.Render(model, buc), statusBar));
+        sb.Append("<p class=\"note\">太い実線が主幹の流れ、控えめな破線が差し戻しです。右上に「詳細 ↗」のある作業ボックスをクリックするとシステム詳細化へ移動できます。</p>");
+
+        // Clean scenario index table -> navigates to dedicated scenario page
+        var transitionsById = buc.Transitions.ToDictionary(t => t.Id, StringComparer.Ordinal);
+        var nodesById = buc.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
+        sb.Append("<h2>シナリオ一覧</h2>");
+        sb.Append(RenderTable(
+            ["シナリオ", "目的", "終わり方"],
+            buc.Scenarios.Select(sc =>
+            {
+                var endName = sc.Path.Count > 0 && transitionsById.TryGetValue(sc.Path[^1], out var lastTr) && nodesById.TryGetValue(lastTr.To, out var endNode)
+                    ? endNode.Name ?? "—"
+                    : "—";
+                var href = $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}";
+                return new[]
+                {
+                    $"<a class=\"sc-link\" href=\"{href}\">{SvgHelper.Esc(sc.Name)} →</a>",
+                    Editable(sc.Purpose, buc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode),
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(endName)}</span>",
+                };
+            }),
+            firstColName: true));
+
+        // Tasks table
+        var bucTasks = buc.Nodes
+            .Where(n => n.Kind == "task" && n.Task is not null && tasksById.ContainsKey(n.Task))
+            .Select(n => tasksById[n.Task!])
+            .ToList();
+        sb.Append("<h2>作業</h2>");
+        sb.Append(RenderTable(
+            ["作業", "種類", "担い手", "概要", "事前条件", "作業結果と事後条件"],
+            bucTasks.Select(t =>
+            {
+                var nameHtml = sucByTaskId.TryGetValue(t.Id, out var suc)
+                    ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(t.Name)} ↗</a>"
+                    : Editable(t.Name, t.SourceFile, ["name"], isDevMode);
+                var actorName = actorsById.TryGetValue(t.Actor, out var a) ? a.Name : t.Actor;
+                var outcomesHtml = string.Join("", t.Outcomes.Select(o =>
+                {
+                    var condHtml = o.Postconditions.Count <= 1
+                        ? (o.Postconditions.Count == 1 ? Editable(o.Postconditions[0], t.SourceFile, ["outcomes", $"id={o.Id}", "postconditions", "0"], isDevMode) : "—")
+                        : "<ul class=\"post-sub\">" + string.Join("", o.Postconditions.Select((p, i) => $"<li>{Editable(p, t.SourceFile, ["outcomes", $"id={o.Id}", "postconditions", i.ToString()], isDevMode)}</li>")) + "</ul>";
+                    return $"<div class=\"outcome-item\"><b>{Editable(o.Name, t.SourceFile, ["outcomes", $"id={o.Id}", "name"], isDevMode)}</b>：{condHtml}</div>";
+                }));
+                return new[]
+                {
+                    nameHtml,
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(FormatTaskKind(t.Kind))}</span>",
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(actorName)}</span>",
+                    Editable(t.Summary, t.SourceFile, ["summary"], isDevMode),
+                    RenderEditableList(t.Preconditions, t.SourceFile, ["preconditions"], isDevMode),
+                    outcomesHtml,
+                };
+            }),
+            firstColName: true));
+
+        // Actors & Objects (collapsible secondary reference)
+        var usedActorIds = bucTasks.Select(t => t.Actor).ToHashSet(StringComparer.Ordinal);
+        var usedObjIds = bucTasks.SelectMany(t => t.Objects.Select(o => o.Object))
+            .Concat(ends.SelectMany(e => e.StateChanges.Select(s => s.Object)))
+            .ToHashSet(StringComparer.Ordinal);
+
+        sb.Append("<details class=\"ref-fold\"><summary>アクター・扱う情報の詳細を表示</summary>");
+        sb.Append("<h3>アクター</h3>");
+        sb.Append(RenderTable(
+            ["アクター", "役割"],
+            model.Actors.Where(a => usedActorIds.Contains(a.Id)).Select(a => new[]
+            {
+                Editable(a.Name, a.SourceFile, ["actors", $"id={a.Id}", "name"], isDevMode),
+                Editable(a.Role, a.SourceFile, ["actors", $"id={a.Id}", "role"], isDevMode),
+            }),
+            firstColName: true));
+        if (usedObjIds.Count > 0)
+        {
+            sb.Append("<h3>扱う情報</h3>");
+            sb.Append(RenderTable(
+                ["ビジネスオブジェクト", "説明", "状態"],
+                model.Objects.Where(o => usedObjIds.Contains(o.Id)).Select(o => new[]
+                {
+                    Editable(o.Name, o.SourceFile, ["objects", $"id={o.Id}", "name"], isDevMode),
+                    Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
+                    FormatObjectStates(o),
+                }),
+                firstColName: true));
+        }
+        sb.Append("</details>");
+
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderBusinessScenarioPage(
+        BizSpecModel model,
+        BusinessUseCase buc,
+        int index,
+        Dictionary<string, BusinessTransition> transitionsById,
+        Dictionary<string, BusinessNode> nodesById,
+        bool isDevMode)
+    {
+        var sc = buc.Scenarios[index];
+        var parentHref = $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}";
+        var prevHref = index > 0 ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index - 1].Id)}" : null;
+        var nextHref = index + 1 < buc.Scenarios.Count ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index + 1].Id)}" : null;
+        var endName = sc.Path.Count > 0 && transitionsById.TryGetValue(sc.Path[^1], out var lastTr) && nodesById.TryGetValue(lastTr.To, out var endNode)
+            ? endNode.Name ?? "—"
+            : "—";
+
+        var pathSet = sc.Path.ToHashSet(StringComparer.Ordinal);
+        var highlightedSvg = _bpmn.Render(model, buc, pathSet, markerSuffix: sc.Id);
+
+        var sb = new StringBuilder();
+        sb.Append(RenderScenarioTopNav(parentHref, buc.Name, index + 1, buc.Scenarios.Count, prevHref, nextHref));
+
+        sb.Append("<section class=\"doc\">");
+        sb.Append("<div class=\"sc-page-head\">");
+        sb.Append($"<div><div class=\"eyebrow\">ビジネスシナリオ</div><h1>{Editable(sc.Name, buc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
+        sb.Append($"<span class=\"end-badge\">終わり方：{SvgHelper.Esc(endName)}</span>");
+        sb.Append("</div>");
+
+        sb.Append(RenderDiagramCard($"{sc.Name}（通過経路）", highlightedSvg, ""));
+
+        sb.Append("<dl class=\"facts\">");
+        sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, buc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
+        sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, buc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
+        sb.Append("<dt>手順</dt><dd><ol class=\"steps\">");
+        for (var i = 0; i < sc.Steps.Count; i++)
+        {
+            sb.Append($"<li>{Editable(sc.Steps[i], buc.SourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString()], isDevMode)}</li>");
+        }
+        sb.Append("</ol></dd>");
+        sb.Append($"<dt>期待結果</dt><dd>{Editable(sc.Expected, buc.SourceFile, ["scenarios", $"id={sc.Id}", "expected"], isDevMode)}</dd>");
+        sb.Append($"<dt>終わり方</dt><dd>{SvgHelper.Esc(endName)}</dd>");
+        sb.Append("</dl>");
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderUserInterface(SystemDefinition sys, string sysNumber, UserInterface ui, bool isDevMode)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<section class=\"doc\">");
+        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / ユーザーインターフェース</div>");
+        sb.Append($"<h1>{Editable(ui.Name, ui.SourceFile, ["name"], isDevMode)}</h1>");
+        sb.Append($"<p class=\"lead\">{Editable(ui.Description, ui.SourceFile, ["description"], isDevMode)}</p>");
+
+        sb.Append("<h2>画面遷移</h2>");
+        sb.Append(RenderDiagramCard($"{ui.Name}（ステートマシン図）", _stateMachine.Render(ui), ""));
+
+        var outgoing = ui.Transitions.GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Event).ToList(), StringComparer.Ordinal);
+        sb.Append("<h2>画面</h2>");
+        sb.Append(RenderTable(
+            ["画面", "説明", "そこから出る画面遷移"],
+            ui.Screens.Select(s => new[]
+            {
+                Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
+                Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
+                outgoing.TryGetValue(s.Id, out var evs) ? SvgHelper.Esc(string.Join("、", evs)) : "—",
+            }),
+            firstColName: true));
+
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderSystemUseCase(
+        BizSpecModel model,
+        SystemDefinition sys,
+        string sysNumber,
+        SystemUseCase suc,
+        Dictionary<string, BusinessTask> tasksById,
+        Dictionary<string, Actor> actorsById,
+        Dictionary<string, BusinessObject> objectsById,
+        bool isDevMode)
+    {
+        var task = tasksById[suc.Refines];
+        var outcomesById = task.Outcomes.ToDictionary(o => o.Id, o => o.Name, StringComparer.Ordinal);
+        var referencingBucs = model.BusinessUseCases
+            .Where(b => b.Nodes.Any(n => n.Kind == "task" && n.Task == task.Id))
+            .OrderBy(b => b.Id, StringComparer.Ordinal)
+            .ToList();
+
+        var kindLabel = suc.Kind == "service" ? "サービスユースケース" : "ユーザーユースケース";
+        var sb = new StringBuilder();
+        sb.Append("<section class=\"doc\">");
+        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / {kindLabel}</div>");
+        sb.Append($"<h1>{Editable(suc.Name, suc.SourceFile, ["name"], isDevMode)}</h1>");
+
+        var bucLinks = referencingBucs.Count > 0
+            ? "（使用元：" + string.Join("、", referencingBucs.Select(b => $"<a href=\"#/business/use-cases/{SvgHelper.Esc(b.Id)}\">{SvgHelper.Esc(b.Name)}</a>")) + "）"
+            : "";
+        var actorName = actorsById.TryGetValue(task.Actor, out var a) ? a.Name : task.Actor;
+
+        sb.Append("<dl class=\"facts\">");
+        sb.Append($"<dt>詳細化する作業</dt><dd>{SvgHelper.Esc(task.Name)}（{SvgHelper.Esc(FormatTaskKind(task.Kind))}）{bucLinks}</dd>");
+        sb.Append($"<dt>担い手</dt><dd>{SvgHelper.Esc(actorName)}</dd>");
+        sb.Append($"<dt>概要</dt><dd>{Editable(suc.Summary, suc.SourceFile, ["summary"], isDevMode)}</dd>");
+        sb.Append($"<dt>きっかけ</dt><dd>{Editable(suc.Trigger, suc.SourceFile, ["trigger"], isDevMode)}</dd>");
+        sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(suc.Preconditions, suc.SourceFile, ["preconditions"], isDevMode)}</dd>");
+        sb.Append("</dl>");
+
+        var coveredSet = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var totalTransitions = suc.Kind == "service" ? suc.Transitions.Count : suc.Scope.Count;
+        var statusBar = RenderCoverageBar(coveredSet.Count, totalTransitions, "下のシナリオを選ぶと、該当経路を強調したシナリオ専用画面へ移動します");
+
+        if (suc.Kind == "service")
+        {
+            sb.Append("<h2>処理の流れ</h2>");
+            sb.Append(RenderDiagramCard($"{suc.Name}（アクティビティ図）", _activity.Render(model, suc), statusBar));
+        }
+        else if (suc.Kind == "user" && suc.Ui is not null)
+        {
+            var ui = sys.UserInterfaces.First(u => u.Id == suc.Ui);
+            var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
+            sb.Append("<h2>画面遷移と、このユースケースの範囲</h2>");
+            sb.Append($"<p class=\"note\">ユーザーインターフェース：<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(ui.Id)}\">{SvgHelper.Esc(ui.Name)}</a></p>");
+            sb.Append(RenderDiagramCard(
+                $"{suc.Name}（範囲付きステートマシン図）",
+                _stateMachine.Render(ui, scopeSet, suc.Entry, suc.Scenarios.Count > 0 ? coveredSet : null, markerSuffix: suc.Id),
+                statusBar));
+        }
+
+        // Clean scenario index table -> navigates to dedicated scenario page
+        sb.Append("<h2>シナリオ一覧</h2>");
+        sb.Append(RenderTable(
+            ["シナリオ", "目的", "終わり方（作業結果）"],
+            suc.Scenarios.Select(sc =>
+            {
+                var ocName = outcomesById.TryGetValue(sc.Outcome, out var oc) ? oc : sc.Outcome;
+                var href = $"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}";
+                return new[]
+                {
+                    $"<a class=\"sc-link\" href=\"{href}\">{SvgHelper.Esc(sc.Name)} →</a>",
+                    Editable(sc.Purpose, suc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode),
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(ocName)}</span>",
+                };
+            }),
+            firstColName: true));
+
+        if (suc.Kind == "service")
+        {
+            sb.Append("<h2>処理</h2>");
+            sb.Append(RenderTable(
+                ["処理", "説明"],
+                suc.Nodes.Where(n => n.Kind == "action").Select(n => new[]
+                {
+                    Editable(n.Name ?? "", suc.SourceFile, ["nodes", $"id={n.Id}", "name"], isDevMode),
+                    Editable(n.Description ?? "", suc.SourceFile, ["nodes", $"id={n.Id}", "description"], isDevMode),
+                }),
+                firstColName: true));
+        }
+
+        if (suc.Objects.Count > 0)
+        {
+            sb.Append("<details class=\"ref-fold\"><summary>扱う情報の詳細を表示</summary>");
+            sb.Append(RenderTable(
+                ["ビジネスオブジェクト", "使い方"],
+                suc.Objects.Select((o, idx) => new[]
+                {
+                    SvgHelper.Esc(objectsById.TryGetValue(o.Object, out var bo) ? bo.Name : o.Object),
+                    Editable(o.Usage, suc.SourceFile, ["objects", idx.ToString(), "usage"], isDevMode),
+                }),
+                firstColName: true));
+            sb.Append("</details>");
+        }
+
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderSystemScenarioPage(
+        BizSpecModel model,
+        SystemDefinition sys,
+        string sysNumber,
+        SystemUseCase suc,
+        int index,
+        Dictionary<string, BusinessTask> tasksById,
+        bool isDevMode)
+    {
+        var sc = suc.Scenarios[index];
+        var task = tasksById[suc.Refines];
+        var outcomesById = task.Outcomes.ToDictionary(o => o.Id, o => o.Name, StringComparer.Ordinal);
+        var ocName = outcomesById.TryGetValue(sc.Outcome, out var oc) ? oc : sc.Outcome;
+
+        var baseHref = $"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}";
+        var parentHref = baseHref;
+        var prevHref = index > 0 ? $"{baseHref}/scenarios/{SvgHelper.Esc(suc.Scenarios[index - 1].Id)}" : null;
+        var nextHref = index + 1 < suc.Scenarios.Count ? $"{baseHref}/scenarios/{SvgHelper.Esc(suc.Scenarios[index + 1].Id)}" : null;
+
+        var pathSet = sc.Path.ToHashSet(StringComparer.Ordinal);
+        var coveredSet = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        string diagramSvg;
+        if (suc.Kind == "service")
+        {
+            diagramSvg = _activity.Render(model, suc, pathSet, markerSuffix: sc.Id);
+        }
+        else
+        {
+            var ui = sys.UserInterfaces.First(u => u.Id == suc.Ui);
+            var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
+            diagramSvg = _stateMachine.Render(ui, scopeSet, suc.Entry, coveredSet, pathSet, markerSuffix: $"{suc.Id}-{sc.Id}");
+        }
+
+        var sb = new StringBuilder();
+        sb.Append(RenderScenarioTopNav(parentHref, suc.Name, index + 1, suc.Scenarios.Count, prevHref, nextHref));
+
+        sb.Append("<section class=\"doc\">");
+        sb.Append("<div class=\"sc-page-head\">");
+        sb.Append($"<div><div class=\"eyebrow\">{sysNumber} {SvgHelper.Esc(sys.Name)} / システムシナリオ</div><h1>{Editable(sc.Name, suc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
+        sb.Append($"<span class=\"end-badge\">作業結果：{SvgHelper.Esc(ocName)}</span>");
+        sb.Append("</div>");
+
+        sb.Append(RenderDiagramCard($"{sc.Name}（通過経路）", diagramSvg, ""));
+
+        sb.Append("<dl class=\"facts\">");
+        sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, suc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
+        sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, suc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
+        sb.Append("<dt>手順</dt><dd><ol class=\"steps\">");
+        for (var i = 0; i < sc.Steps.Count; i++)
+        {
+            sb.Append($"<li>{Editable(sc.Steps[i], suc.SourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString()], isDevMode)}</li>");
+        }
+        sb.Append("</ol></dd>");
+        sb.Append($"<dt>期待結果</dt><dd>{Editable(sc.Expected, suc.SourceFile, ["scenarios", $"id={sc.Id}", "expected"], isDevMode)}</dd>");
+        sb.Append($"<dt>終わり方</dt><dd>作業結果「{SvgHelper.Esc(ocName)}」</dd>");
+        sb.Append("</dl>");
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private static string RenderScenarioTopNav(string parentHref, string parentName, int position, int total, string? prevHref, string? nextHref)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<div class=\"sc-top-nav\">");
+        sb.Append($"<a class=\"back-link\" href=\"{parentHref}\">← {SvgHelper.Esc(parentName)} に戻る</a>");
+        sb.Append("<div class=\"sc-pager\">");
+        if (prevHref is not null)
+        {
+            sb.Append($"<a class=\"pager-btn\" href=\"{prevHref}\">← 前のシナリオ</a>");
+        }
+        else
+        {
+            sb.Append("<span class=\"pager-btn is-disabled\">← 前のシナリオ</span>");
+        }
+        sb.Append($"<span class=\"pager-pos\">{position} / {total}</span>");
+        if (nextHref is not null)
+        {
+            sb.Append($"<a class=\"pager-btn\" href=\"{nextHref}\">次のシナリオ →</a>");
+        }
+        else
+        {
+            sb.Append("<span class=\"pager-btn is-disabled\">次のシナリオ →</span>");
+        }
+        sb.Append("</div></div>");
+        return sb.ToString();
+    }
+
+    private static string RenderCoverageBar(int coveredCount, int totalCount, string hint)
+    {
+        if (totalCount == 0) return "";
+        var pct = (int)Math.Round(coveredCount * 100.0 / totalCount);
+        var badgeCls = coveredCount == totalCount ? "cov-badge cov-ok" : "cov-badge cov-warn";
+        return $"""
+        <div class="diagram-status" data-diagram-status>
+          <span class="{badgeCls}" title="シナリオで確認済みの遷移数 / 全遷移数">確認済み経路 {coveredCount}/{totalCount} ({pct}%)</span>
+          <span class="status-hint">{SvgHelper.Esc(hint)}</span>
+        </div>
+        """;
+    }
+
+    private static string RenderDiagramCard(string title, string svgHtml, string statusBarHtml, string? layoutViewKey = null)
+    {
+        var layoutControls = string.IsNullOrEmpty(layoutViewKey)
+            ? ""
+            : """
+              <span class="toolbar-sep"></span>
+              <button type="button" class="layout-btn" data-layout-toggle aria-pressed="false" title="クラス箱をドラッグして配置を編集">レイアウト編集：OFF</button>
+              <button type="button" class="layout-btn layout-save" data-layout-save hidden>配置を保存</button>
+              <button type="button" class="layout-btn" data-layout-reset hidden title="手動配置を解除して自動レイアウトへ戻す">自動配置に戻す</button>
+              """;
+        var layoutAttr = string.IsNullOrEmpty(layoutViewKey)
+            ? ""
+            : $" data-layout-view=\"{SvgHelper.Esc(layoutViewKey)}\"";
+        return $"""
+        <div class="diagram-card" data-diagram{layoutAttr}>
+          <div class="diagram-toolbar">
+            <span class="diagram-title">{SvgHelper.Esc(title)}</span>
+            <div class="diagram-controls">
+              {layoutControls}
+              <button type="button" data-action="zoom-out" title="縮小">−</button>
+              <span class="diagram-zoom" data-zoom-label>100%</span>
+              <button type="button" data-action="zoom-in" title="拡大">＋</button>
+              <button type="button" data-action="reset" title="表示をリセット">リセット</button>
+              <button type="button" data-action="fullscreen" title="全画面表示の切替">全画面</button>
+            </div>
+          </div>
+          {statusBarHtml}
+          <div class="diagram-viewport" data-viewport>
+            <div class="diagram-stage" data-stage>{svgHtml}</div>
+          </div>
+        </div>
+        """;
+    }
+
+    private static string Editable(string text, string file, string[] pathSegments, bool isDevMode)
+    {
+        if (!isDevMode || string.IsNullOrEmpty(file))
+        {
+            return SvgHelper.Esc(text);
+        }
+        var pathJson = JsonSerializer.Serialize(pathSegments);
+        return $"<span class=\"editable\" data-edit-file=\"{SvgHelper.Esc(file)}\" data-edit-path=\"{SvgHelper.Esc(pathJson)}\">{SvgHelper.Esc(text)}</span>";
+    }
+
+    private static string RenderEditableList(IReadOnlyList<string> items, string file, string[] basePath, bool isDevMode)
+    {
+        if (items.Count == 0) return "—";
+        if (items.Count == 1)
+        {
+            return Editable(items[0], file, [.. basePath, "0"], isDevMode);
+        }
+        var sb = new StringBuilder("<ul class=\"plain\">");
+        for (var i = 0; i < items.Count; i++)
+        {
+            sb.Append($"<li>{Editable(items[i], file, [.. basePath, i.ToString()], isDevMode)}</li>");
+        }
+        sb.Append("</ul>");
+        return sb.ToString();
+    }
+
+    private static string RenderTable(IEnumerable<string> headers, IEnumerable<string[]> rows, bool firstColName = false)
+    {
+        var headerList = headers.ToList();
+        var sb = new StringBuilder();
+        sb.Append("<div class=\"tbl\"><table><thead><tr>");
+        for (var i = 0; i < headerList.Count; i++)
+        {
+            var cls = firstColName && i == 0 ? " class=\"col-name\"" : "";
+            sb.Append($"<th{cls}>{SvgHelper.Esc(headerList[i])}</th>");
+        }
+        sb.Append("</tr></thead><tbody>");
+        foreach (var row in rows)
+        {
+            sb.Append("<tr>");
+            for (var i = 0; i < row.Length; i++)
+            {
+                var cls = firstColName && i == 0 ? " class=\"col-name\"" : "";
+                sb.Append($"<td{cls}>{row[i]}</td>");
+            }
+            sb.Append("</tr>");
+        }
+        sb.Append("</tbody></table></div>");
+        return sb.ToString();
+    }
+
+    private static string FormatTaskKind(string kind) => kind switch
+    {
+        "user" => "ユーザー作業",
+        "service" => "サービス作業",
+        "manual" => "マニュアル作業",
+        _ => kind,
+    };
+
+    private static string FormatObjectStates(BusinessObject obj)
+    {
+        if (obj.StateAxes.Count == 0) return "—";
+        return string.Join("<br>", obj.StateAxes.Select(ax =>
+            $"<b>{SvgHelper.Esc(ax.Name)}</b>：{SvgHelper.Esc(string.Join("、", ax.States.Select(s => s.Name)))}"));
+    }
+
+    private static string WrapShell(string title, string appHtml, bool isDevMode)
+    {
+        var devScript = isDevMode
+            ? """
+              var isEditMode = false;
+              function syncEditModeUI(){
+                document.body.classList.toggle('is-edit-mode', isEditMode);
+                document.querySelectorAll('[data-edit-toggle]').forEach(function(btn){
+                  btn.textContent = isEditMode ? '文言編集モード：ON' : '文言編集モード：OFF';
+                  btn.classList.toggle('is-on', isEditMode);
+                  btn.setAttribute('aria-pressed', isEditMode ? 'true' : 'false');
+                });
+              }
+              function renderErrors(errors){
+                var banner = document.getElementById('error-banner');
+                if (!errors || errors.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
+                var items = errors.map(function(e){
+                  var loc = e.element ? (e.filePath + ' (' + e.element + ')') : e.filePath;
+                  return '<li><b>' + loc.replace(/</g,'&lt;') + '</b>: ' + e.message.replace(/</g,'&lt;') + '</li>';
+                }).join('');
+                banner.innerHTML = '<h4>構造エラーが検出されました（直前の図を表示しています）</h4><ul>' + items + '</ul>';
+                banner.hidden = false;
+              }
+              function refreshSnapshot(){
+                var activeTabBtn = document.querySelector('[data-tab-group] .tab-btn.is-active');
+                var activeTabTarget = activeTabBtn ? activeTabBtn.getAttribute('data-tab-target') : null;
+                fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
+                  renderErrors(data.errors || []);
+                  if (data.ok && data.appHtml){
+                    var scrollY = window.scrollY;
+                    var app = document.getElementById('app');
+                    app.innerHTML = data.appHtml;
+                    bindInteractions(app);
+                    applyRoute(true);
+                    if (activeTabTarget){
+                      var restored = app.querySelector('[data-tab-target="' + activeTabTarget + '"]');
+                      if (restored) restored.click();
+                    }
+                    syncEditModeUI();
+                    window.scrollTo(0, scrollY);
+                  }
+                }).catch(function(){});
+              }
+              function bindLayoutEditing(root){
+                root.querySelectorAll('[data-layout-view]').forEach(function(card){
+                  var viewKey = card.getAttribute('data-layout-view');
+                  var toggleBtn = card.querySelector('[data-layout-toggle]');
+                  var saveBtn = card.querySelector('[data-layout-save]');
+                  var resetBtn = card.querySelector('[data-layout-reset]');
+                  var svg = card.querySelector('svg[data-cd-view]');
+                  if (!toggleBtn || !svg) return;
+                  var editing = false;
+                  var offsets = {};
+
+                  function syncLayoutUI(){
+                    card.classList.toggle('is-layout-edit', editing);
+                    toggleBtn.textContent = editing ? 'レイアウト編集：ON' : 'レイアウト編集：OFF';
+                    toggleBtn.classList.toggle('is-on', editing);
+                    toggleBtn.setAttribute('aria-pressed', editing ? 'true' : 'false');
+                    if (saveBtn) saveBtn.hidden = !editing;
+                    if (resetBtn) resetBtn.hidden = !editing;
+                  }
+
+                  toggleBtn.addEventListener('click', function(){
+                    editing = !editing;
+                    syncLayoutUI();
+                    showToast(editing ? 'レイアウト編集 ON：クラス箱をドラッグして配置し「配置を保存」を押してください' : 'レイアウト編集 OFF');
+                  });
+
+                  svg.querySelectorAll('.cd-box[data-node-id]').forEach(function(box){
+                    var nodeId = box.getAttribute('data-node-id');
+                    var baseX = parseFloat(box.getAttribute('data-x') || '0');
+                    var baseY = parseFloat(box.getAttribute('data-y') || '0');
+                    var dragState = null;
+
+                    box.addEventListener('pointerdown', function(e){
+                      if (!editing) return;
+                      e.stopPropagation();
+                      var ctm = svg.getScreenCTM();
+                      if (!ctm) return;
+                      var inv = ctm.inverse();
+                      var pt = svg.createSVGPoint();
+                      pt.x = e.clientX; pt.y = e.clientY;
+                      var svgPt = pt.matrixTransform(inv);
+                      var cur = offsets[nodeId] || { dx: 0, dy: 0 };
+                      dragState = { startSvgX: svgPt.x, startSvgY: svgPt.y, origDx: cur.dx, origDy: cur.dy, inv: inv };
+                      box.classList.add('is-dragging-box');
+                      box.setPointerCapture(e.pointerId);
+                    });
+
+                    box.addEventListener('pointermove', function(e){
+                      if (!dragState) return;
+                      e.stopPropagation();
+                      var pt = svg.createSVGPoint();
+                      pt.x = e.clientX; pt.y = e.clientY;
+                      var svgPt = pt.matrixTransform(dragState.inv);
+                      var rawDx = dragState.origDx + (svgPt.x - dragState.startSvgX);
+                      var rawDy = dragState.origDy + (svgPt.y - dragState.startSvgY);
+                      var snapX = Math.max(20, Math.round((baseX + rawDx) / 10) * 10);
+                      var snapY = Math.max(50, Math.round((baseY + rawDy) / 10) * 10);
+                      var dx = snapX - baseX;
+                      var dy = snapY - baseY;
+                      offsets[nodeId] = { dx: dx, dy: dy };
+                      box.setAttribute('transform', 'translate(' + dx + ',' + dy + ')');
+                    });
+
+                    function endDrag(){
+                      if (!dragState) return;
+                      dragState = null;
+                      box.classList.remove('is-dragging-box');
+                    }
+                    box.addEventListener('pointerup', endDrag);
+                    box.addEventListener('pointercancel', endDrag);
+                  });
+
+                  if (saveBtn){
+                    saveBtn.addEventListener('click', function(){
+                      var nodes = {};
+                      svg.querySelectorAll('.cd-box[data-node-id]').forEach(function(box){
+                        var id = box.getAttribute('data-node-id');
+                        var bx = parseFloat(box.getAttribute('data-x') || '0');
+                        var by = parseFloat(box.getAttribute('data-y') || '0');
+                        var off = offsets[id] || { dx: 0, dy: 0 };
+                        nodes[id] = { x: Math.round(bx + off.dx), y: Math.round(by + off.dy) };
+                      });
+                      saveBtn.disabled = true;
+                      fetch('/api/layout/class-diagram', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ view: viewKey, nodes: nodes, reset: false })
+                      }).then(function(r){ return r.json(); }).then(function(res){
+                        saveBtn.disabled = false;
+                        if (!res.ok){
+                          alert('レイアウト保存エラー: ' + (res.error || '不明なエラー'));
+                        } else {
+                          showToast('layouts/class-diagram.yaml へ配置を保存しました');
+                          refreshSnapshot();
+                        }
+                      }).catch(function(err){
+                        saveBtn.disabled = false;
+                        alert('通信エラー: ' + err);
+                      });
+                    });
+                  }
+
+                  if (resetBtn){
+                    resetBtn.addEventListener('click', function(){
+                      if (!confirm('「' + viewKey + '」の手動配置を削除して自動レイアウトへ戻しますか？')) return;
+                      fetch('/api/layout/class-diagram', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ view: viewKey, nodes: {}, reset: true })
+                      }).then(function(r){ return r.json(); }).then(function(res){
+                        if (!res.ok){
+                          alert('リセットエラー: ' + (res.error || '不明なエラー'));
+                        } else {
+                          showToast('自動レイアウトへ戻しました');
+                          refreshSnapshot();
+                        }
+                      }).catch(function(err){ alert('通信エラー: ' + err); });
+                    });
+                  }
+                });
+              }
+              function bindDevEditing(root){
+                bindLayoutEditing(root);
+                root.querySelectorAll('[data-edit-toggle]').forEach(function(btn){
+                  btn.addEventListener('click', function(){
+                    isEditMode = !isEditMode;
+                    syncEditModeUI();
+                    showToast(isEditMode ? '文言編集モード ON：点線下線の文言をクリックして編集できます' : '文言編集モード OFF（閲覧モード）');
+                  });
+                });
+                syncEditModeUI();
+
+                root.querySelectorAll('.editable').forEach(function(span){
+                  span.addEventListener('click', function(e){
+                    if (!isEditMode) return;
+                    e.stopPropagation();
+                    if (span.querySelector('.inline-editor')) return;
+                    var original = span.textContent;
+                    var file = span.getAttribute('data-edit-file');
+                    var editPath = JSON.parse(span.getAttribute('data-edit-path'));
+                    var isLong = original.length > 48;
+                    var wrap = document.createElement('span');
+                    wrap.className = 'inline-editor';
+                    var input = document.createElement(isLong ? 'textarea' : 'input');
+                    if (!isLong) input.type = 'text';
+                    else input.rows = 3;
+                    input.value = original;
+                    var save = document.createElement('button');
+                    save.type = 'button'; save.className = 'save-btn'; save.textContent = '保存';
+                    var cancel = document.createElement('button');
+                    cancel.type = 'button'; cancel.textContent = '取消';
+                    wrap.append(input, save, cancel);
+                    span.textContent = '';
+                    span.appendChild(wrap);
+                    input.focus();
+                    function restore(val){ span.textContent = val; }
+                    function commit(){
+                      var next = input.value;
+                      if (next === original){ restore(original); return; }
+                      save.disabled = true;
+                      fetch('/api/edit', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ file: file, path: editPath, value: next })
+                      }).then(function(r){ return r.json(); }).then(function(res){
+                        if (!res.ok){
+                          alert('YAML 書き戻しエラー: ' + (res.error || '不明なエラー'));
+                          restore(original);
+                        } else {
+                          showToast('YAML へ書き戻しました: ' + file);
+                          refreshSnapshot();
+                        }
+                      }).catch(function(err){
+                        alert('通信エラー: ' + err);
+                        restore(original);
+                      });
+                    }
+                    save.addEventListener('click', commit);
+                    cancel.addEventListener('click', function(){ restore(original); });
+                    input.addEventListener('keydown', function(ev){
+                      if (ev.key === 'Escape'){ restore(original); }
+                      else if (ev.key === 'Enter' && (!isLong || ev.ctrlKey)){ ev.preventDefault(); commit(); }
+                    });
+                  });
+                });
+              }
+              var es = new EventSource('/events');
+              es.addEventListener('reload', function(){
+                refreshSnapshot();
+                showToast('YAML の変更を反映しました');
+              });
+              """
+            : "function bindDevEditing(){}";
+
+        return $$$"""
+        <!doctype html>
+        <html lang="ja">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{{{SvgHelper.Esc(title)}}} — bizspec</title>
+        <style>
+        :root{
+          --bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--line:#cbd5e1;
+          --accent:#0f766e;--accent-soft:#f0fdfa;--warn:#d97706;--warn-soft:#fffbeb;
+          --err:#dc2626;--err-soft:#fef2f2;--hi:#2563eb;--hi-soft:#eff6ff;
+        }
+        *{box-sizing:border-box}
+        body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 "Segoe UI","Yu Gothic UI","Hiragino Sans",sans-serif}
+        a{color:var(--accent);text-decoration:none}
+        a:hover{text-decoration:underline}
+        .app-shell{display:grid;grid-template-columns:256px 1fr;min-height:100vh}
+        .sidebar{background:#fff;border-right:1px solid var(--line);padding:18px 14px;position:sticky;top:0;height:100vh;overflow-y:auto}
+        .brand{padding:0 6px 12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+        .brand-name{display:block;font-size:19px;font-weight:800;color:var(--ink);margin-top:2px}
+        .brand-summary{margin:6px 0 0;font-size:11.5px;line-height:1.5;color:var(--muted)}
+        .dev-tools{display:flex;flex-direction:column;gap:6px;padding:10px;margin-bottom:12px;background:#f8fafc;border:1px solid var(--line);border-radius:8px}
+        .dev-badge{font-size:11.5px;font-weight:700;color:var(--accent)}
+        .edit-toggle{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;text-align:left}
+        .edit-toggle:hover{border-color:#ca8a04}
+        .edit-toggle.is-on{background:#fef9c3;border-color:#ca8a04;color:#854d0e}
+        .export-btn{display:block;text-align:center;font-size:12px;font-weight:600;color:#fff;background:var(--accent);padding:6px 10px;border-radius:6px}
+        .export-btn:hover{text-decoration:none;opacity:.92}
+        .nav-search-wrap{margin-bottom:12px}
+        .nav-search{width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font:12.5px inherit;background:#f8fafc;color:var(--ink)}
+        .nav-search:focus{outline:none;border-color:var(--accent);background:#fff}
+        .nav-group{margin-bottom:14px}
+        .nav-heading{font-size:11px;font-weight:700;color:var(--muted);padding:4px 8px;letter-spacing:.03em}
+        .nav-link{display:block;padding:6px 10px;border-radius:6px;color:var(--ink);font-size:13px;margin:2px 0;line-height:1.4}
+        .nav-link:hover{background:#f1f5f9;text-decoration:none}
+        .nav-link.is-active{background:var(--accent-soft);color:var(--accent);font-weight:700}
+        .nav-chapter{font-weight:700;font-size:13.5px;border-radius:6px}
+        .nav-group + .nav-group .nav-chapter{margin-top:6px;border-top:1px solid #e2e8f0;padding-top:10px}
+        .nav-children{padding-left:10px;border-left:1px solid #e2e8f0;margin:2px 0 4px 10px}
+        .nav-subchapter{font-weight:700;font-size:12.5px;color:#1e293b}
+        .nav-subchildren{padding-left:10px;border-left:1px solid #e2e8f0;margin:2px 0 6px 10px}
+        .nav-subheading{font-size:10.5px;font-weight:700;color:var(--muted);padding:6px 8px 2px;letter-spacing:.03em}
+        .nav-item-l1{font-size:12.5px;padding:5px 8px}
+        .nav-item-l2{font-size:12px;padding:4px 8px;color:#334155}
+        .eyebrow a{color:var(--accent)}
+        .content-area{padding:24px 28px 64px;max-width:1220px;width:100%}
+        .view{display:none}
+        .view.is-active{display:block}
+        .hero{margin-bottom:20px}
+        .eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--accent);text-transform:uppercase}
+        h1{margin:4px 0 8px;font-size:25px;line-height:1.3}
+        h2{margin:26px 0 10px;font-size:17px;border-bottom:1px solid var(--line);padding-bottom:4px}
+        h3{margin:16px 0 8px;font-size:15px}
+        .lead{margin:0;color:var(--muted)}
+        .note{margin:8px 0 14px;font-size:12.5px;color:var(--muted)}
+        .nowrap{white-space:nowrap}
+        .badge-warn{display:inline-block;background:var(--warn-soft);color:var(--warn);border:1px solid #fcd34d;border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600}
+        .doc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 24px;margin-bottom:20px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+        /* Dedicated scenario page header & pager */
+        .sc-top-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+        .back-link{font-size:13.5px;font-weight:700;color:var(--accent)}
+        .sc-pager{display:flex;align-items:center;gap:8px}
+        .pager-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:4px 10px;font-size:12.5px;font-weight:600}
+        .pager-btn:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+        .pager-btn.is-disabled{color:#94a3b8;background:#f8fafc;pointer-events:none}
+        .pager-pos{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:42px;text-align:center}
+        .sc-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px;flex-wrap:wrap}
+        .end-badge{display:inline-block;background:var(--hi-soft);color:#1e40af;border:1px solid #bfdbfe;border-radius:99px;padding:4px 12px;font-size:12.5px;font-weight:700;white-space:nowrap;margin-top:4px}
+        .sc-link{font-weight:600}
+        .facts{display:grid;grid-template-columns:130px 1fr;gap:8px 16px;margin:14px 0}
+        .facts dt{font-weight:700;color:var(--muted)}
+        .facts dd{margin:0}
+        .plain,.post-groups{margin:0;padding-left:18px}
+        .post-groups>li{margin-bottom:4px}
+        .post-sub{margin:3px 0 4px;padding-left:18px}
+        .outcome-item{margin-bottom:4px}
+        .outcome-item:last-child{margin-bottom:0}
+        .steps{margin:0;padding-left:20px}
+        .tbl{overflow-x:auto;margin:8px 0 14px}
+        table{width:100%;border-collapse:collapse;font-size:13.5px}
+        th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+        th{background:#f1f5f9;font-weight:700;white-space:nowrap}
+        .col-name{min-width:185px}
+        details.ref-fold{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#f8fafc}
+        details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--muted)}
+        /* Error overlay in dev mode */
+        .error-banner{position:sticky;top:0;z-index:5000;background:var(--err-soft);border-bottom:2px solid var(--err);color:#7f1d1d;padding:12px 20px;font-size:13px}
+        .error-banner h4{margin:0 0 6px;font-size:14px;color:var(--err)}
+        .error-banner ul{margin:0;padding-left:18px}
+        /* Subtle inline editing cue */
+        body.is-edit-mode .editable{border-bottom:1.5px dotted #94a3b8;cursor:text;padding-bottom:1px;transition:background .12s,border-color .12s}
+        body.is-edit-mode .editable:hover{background:#fef9c3;border-bottom-color:#ca8a04;border-radius:3px}
+        .inline-editor{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;max-width:680px}
+        .inline-editor input,.inline-editor textarea{font:inherit;padding:4px 8px;border:1.5px solid var(--accent);border-radius:6px;flex:1;min-width:220px;background:#fff;color:var(--ink)}
+        .inline-editor button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}
+        .inline-editor button.save-btn{background:var(--accent);color:#fff;border-color:var(--accent)}
+        .toast{position:fixed;bottom:18px;right:18px;z-index:9999;background:#0f172a;color:#fff;padding:8px 14px;border-radius:8px;font-size:12.5px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+        /* Interactive diagram card */
+        .diagram-card{border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden;margin:10px 0}
+        .diagram-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid var(--line);flex-wrap:wrap}
+        .diagram-title{font-size:13px;font-weight:700;color:var(--ink)}
+        .diagram-controls{display:flex;align-items:center;gap:6px}
+        .diagram-controls button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+        .diagram-controls button:hover{background:var(--accent-soft);border-color:var(--accent)}
+        .diagram-zoom{min-width:46px;text-align:center;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
+        .diagram-status{display:flex;align-items:center;gap:10px;padding:6px 12px;background:#f8fafc;border-bottom:1px solid var(--line);font-size:12px;flex-wrap:wrap}
+        .status-hint{color:var(--muted)}
+        .cov-badge{font-weight:700;padding:2px 8px;border-radius:99px;font-size:11.5px;white-space:nowrap}
+        .cov-ok{background:#dcfce7;color:#166534}
+        .cov-warn{background:var(--warn-soft);color:var(--warn);border:1px solid #fcd34d}
+        .diagram-viewport{position:relative;overflow:hidden;background:#fff;min-height:220px;cursor:grab;user-select:none;touch-action:none}
+        .diagram-viewport.is-dragging{cursor:grabbing}
+        .diagram-stage{transform-origin:0 0;padding:12px;display:inline-block;min-width:100%}
+        .diagram-svg{display:block;width:100%;height:auto}
+        .diagram-card.is-fullscreen{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;display:flex;flex-direction:column}
+        .diagram-card.is-fullscreen .diagram-viewport{flex:1;height:100%}
+        /* SVG diagram styles */
+        .pl{fill:#fff;stroke:#64748b;stroke-width:1.3}
+        .ll{font-size:13px;font-weight:700;fill:#1e293b}
+        .fb{fill:#fff;stroke:#1e293b;stroke-width:1.6}
+        .fb-linked{stroke:#0f766e;stroke-width:1.8}
+        .fbo{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.3}
+        .task-link{cursor:pointer}
+        .task-link:hover .fb{stroke:var(--accent);stroke-width:2.4;fill:var(--accent-soft)}
+        .link-ind{font-size:10px;font-weight:700;fill:#0f766e}
+        .fe{fill:#fff;stroke:#1e293b;stroke-width:3}
+        .fk{fill:#1e293b}
+        .fg{stroke:#1e293b;stroke-width:2;fill:none}
+        .fy{font-size:10.5px;fill:#64748b;font-weight:600}
+        .fn,.fna{font-size:12.5px;fill:#0f172a;font-weight:600}
+        .fno{font-size:12.5px;fill:#94a3b8;font-weight:600}
+        .fl{fill:none;stroke:#1e293b;stroke-width:1.7}
+        .fl-loop{stroke:#64748b;stroke-width:1.3;stroke-opacity:.65;stroke-dasharray:5 3}
+        .fl-sub{stroke-opacity:.68}
+        .fl2{fill:none;stroke:#0f766e;stroke-width:2.2}
+        .fo{fill:none;stroke:#cbd5e1;stroke-width:1.3}
+        .fl-uncovered{stroke:#d97706 !important;stroke-width:2.4 !important;stroke-opacity:1 !important}
+        .is-dimmed{opacity:.18 !important}
+        .is-highlighted{stroke:#2563eb !important;stroke-width:3.4 !important;stroke-opacity:1 !important;opacity:1 !important;stroke-dasharray:none !important}
+        .fa{fill:#1e293b}
+        .fmo{fill:none;stroke:#1e293b;stroke-width:1.6}
+        .fmi{fill:none;stroke:#0f766e;stroke-width:2}
+        .fmm{fill:none;stroke:#cbd5e1;stroke-width:1.4}
+        .fa2c{fill:#0f766e;stroke:#fff;stroke-width:2}
+        .pill rect{fill:#ffffff;fill-opacity:.92;stroke:none}
+        .ft{font-size:11.5px;fill:#0f172a;font-weight:600}
+        .ft-loop{fill:#64748b;font-weight:500}
+        .fs{font-size:11.5px;fill:#475569}
+        .ffr{fill:#fff;stroke:#64748b;stroke-width:1.3}
+        .fft{fill:#f1f5f9;stroke:#64748b;stroke-width:1.3}
+        .ffn{font-size:12px;font-weight:700;fill:#1e293b}
+        .flg{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1}
+        .flt{font-size:11.5px;fill:#334155}
+        .uc-boundary{fill:#f8fafc;stroke:#64748b;stroke-width:1.4}
+        .uc-boundary-title{font-size:13px;font-weight:700;fill:#1e293b}
+        .uc-assoc{stroke:#475569;stroke-width:1.6}
+        .uc-actor-line{fill:#fff;stroke:#1e293b;stroke-width:1.8;stroke-linecap:round}
+        .uc-oval{fill:#fff;stroke:#0f766e;stroke-width:1.8}
+        .uc-link{cursor:pointer}
+        .uc-link:hover .uc-oval{fill:var(--accent-soft);stroke-width:2.4}
+        /* Class diagram styles */
+        .cd-band{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.2}
+        .cd-band-ext{fill:#fcfcfd;stroke:#cbd5e1;stroke-dasharray:5 3}
+        .cd-band-title{font-size:12.5px;font-weight:700;fill:#334155}
+        .cd-rect{fill:#fff;stroke:#1e293b;stroke-width:1.5}
+        .cd-box-ext .cd-rect{fill:#f8fafc;stroke:#94a3b8;stroke-dasharray:4 3}
+        .cd-stereo{font-size:10.5px;fill:#64748b;font-weight:600}
+        .cd-name{font-size:12.5px;font-weight:700;fill:#0f172a}
+        .cd-name-abs{font-style:italic}
+        .cd-box-ext .cd-name{fill:#475569;font-weight:600}
+        .cd-sep{stroke:#cbd5e1;stroke-width:1}
+        .cd-attr{font-size:11px;fill:#334155}
+        .cd-state{font-size:10.5px;fill:#0f766e;font-weight:600}
+        .cd-inh{fill:none;stroke:#334155;stroke-width:1.6}
+        .cd-tri{fill:#fff;stroke:#334155;stroke-width:1.6}
+        .cd-rel{fill:none;stroke:#1e293b;stroke-width:1.5}
+        .cd-rel-dep{stroke:#475569}
+        .cd-rel-cross{stroke:#64748b;stroke-opacity:.78}
+        .cd-mk{fill:none;stroke:#1e293b;stroke-width:1.6}
+        .cd-mk-cross{fill:none;stroke:#64748b;stroke-width:1.6}
+        .cd-dia-comp{fill:#1e293b;stroke:#1e293b;stroke-width:1.2}
+        .cd-dia-agg{fill:#fff;stroke:#1e293b;stroke-width:1.4}
+        .toolbar-sep{display:inline-block;width:1px;height:18px;background:var(--line);margin:0 4px}
+        .diagram-controls button.layout-btn.is-on{background:#fef9c3;border-color:#ca8a04;color:#854d0e;font-weight:700}
+        .diagram-controls button.layout-save{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+        .diagram-controls button.layout-save:hover{background:#115e59;color:#fff}
+        .is-layout-edit .cd-box[data-node-id]{cursor:move}
+        .is-layout-edit .cd-box[data-node-id]:hover .cd-rect{stroke:var(--hi);stroke-width:2.2;fill:var(--hi-soft)}
+        .is-layout-edit .cd-box.is-dragging-box .cd-rect{stroke:var(--hi);stroke-width:2.5;fill:var(--hi-soft)}
+        /* Tabs & object list helpers */
+        .tab-bar{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 8px}
+        .tab-btn{border:1px solid var(--line);background:#f8fafc;color:var(--ink);border-radius:6px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
+        .tab-btn:hover{border-color:var(--accent);color:var(--accent)}
+        .tab-btn.is-active{background:var(--accent);border-color:var(--accent);color:#fff}
+        .obj-stereo{font-size:11px;color:var(--muted);font-weight:600}
+        .obj-rels{padding-left:8px;margin-top:2px;font-size:12.5px;color:#334155}
+        @media (max-width:860px){.app-shell{grid-template-columns:1fr}.sidebar{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}.facts{grid-template-columns:1fr}.col-name{min-width:120px}}
+        </style>
+        </head>
+        <body>
+        <div id="error-banner" class="error-banner" hidden></div>
+        <div id="app" class="app-shell">{{{appHtml}}}</div>
+        <div id="toast" class="toast" hidden></div>
+        <script>
+        (function(){
+          function showToast(msg){
+            var el = document.getElementById('toast');
+            el.textContent = msg;
+            el.hidden = false;
+            clearTimeout(el._timer);
+            el._timer = setTimeout(function(){ el.hidden = true; }, 2400);
+          }
+
+          function currentRoute(){
+            var h = location.hash || '#/';
+            return h.startsWith('#') ? h.slice(1) : '/';
+          }
+
+          function exitAllFullscreen(){
+            document.querySelectorAll('.diagram-card.is-fullscreen').forEach(function(c){
+              if (typeof c._exitFullscreen === 'function'){
+                c._exitFullscreen();
+              } else {
+                c.classList.remove('is-fullscreen');
+                var btn = c.querySelector('[data-action="fullscreen"]');
+                if (btn) btn.textContent = '全画面';
+                document.body.style.overflow = '';
+              }
+            });
+          }
+
+          function applyRoute(preserveScroll){
+            exitAllFullscreen();
+            var route = currentRoute();
+            var views = document.querySelectorAll('.view');
+            var activeView = null;
+            views.forEach(function(v){
+              var active = v.getAttribute('data-route') === route;
+              v.classList.toggle('is-active', active);
+              if (active) activeView = v;
+            });
+            if (!activeView && views.length > 0){
+              views[0].classList.add('is-active');
+              activeView = views[0];
+            }
+            var navHighlightRoute = activeView
+              ? (activeView.getAttribute('data-parent-route') || activeView.getAttribute('data-route'))
+              : '/';
+            document.querySelectorAll('[data-nav-route]').forEach(function(a){
+              a.classList.toggle('is-active', a.getAttribute('data-nav-route') === navHighlightRoute);
+            });
+            if (!preserveScroll) window.scrollTo(0, 0);
+          }
+
+          function bindInteractions(root){
+            var searchInput = root.querySelector('[data-nav-search]');
+            if (searchInput){
+              searchInput.addEventListener('input', function(){
+                var q = searchInput.value.trim().toLowerCase();
+                root.querySelectorAll('[data-nav-group]').forEach(function(grp){
+                  var subgroups = grp.querySelectorAll('[data-nav-subgroup]');
+                  subgroups.forEach(function(sg){
+                    var sgLinks = sg.querySelectorAll('.nav-link');
+                    var sgVisible = 0;
+                    sgLinks.forEach(function(a){
+                      var show = !q || a.textContent.toLowerCase().indexOf(q) !== -1;
+                      a.hidden = !show;
+                      if (show) sgVisible++;
+                    });
+                    sg.querySelectorAll('.nav-subheading').forEach(function(sh){ sh.hidden = !!q; });
+                    sg.hidden = sgVisible === 0;
+                  });
+                  var links = grp.querySelectorAll('.nav-link');
+                  var visibleCount = 0;
+                  links.forEach(function(a){
+                    if (!a.closest('[data-nav-subgroup]')){
+                      var show = !q || a.textContent.toLowerCase().indexOf(q) !== -1;
+                      a.hidden = !show;
+                      if (show) visibleCount++;
+                    } else if (!a.hidden){
+                      visibleCount++;
+                    }
+                  });
+                  grp.hidden = visibleCount === 0;
+                });
+              });
+            }
+
+            root.querySelectorAll('[data-tab-group]').forEach(function(tg){
+              var btns = tg.querySelectorAll('[data-tab-target]');
+              var panels = tg.querySelectorAll('[data-tab-panel]');
+              btns.forEach(function(btn){
+                btn.addEventListener('click', function(){
+                  var target = btn.getAttribute('data-tab-target');
+                  btns.forEach(function(b){
+                    var on = b === btn;
+                    b.classList.toggle('is-active', on);
+                    b.setAttribute('aria-selected', on ? 'true' : 'false');
+                  });
+                  panels.forEach(function(p){
+                    var on = p.getAttribute('data-tab-panel') === target;
+                    p.classList.toggle('is-active', on);
+                    p.hidden = !on;
+                  });
+                });
+              });
+            });
+
+            root.querySelectorAll('[data-nav]').forEach(function(el){
+              function go(e){
+                e.stopPropagation();
+                exitAllFullscreen();
+                location.hash = el.getAttribute('data-nav');
+              }
+              el.addEventListener('click', go);
+              el.addEventListener('keydown', function(e){
+                if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(e); }
+              });
+            });
+
+            root.querySelectorAll('[data-diagram]').forEach(function(card){
+              var vp = card.querySelector('[data-viewport]');
+              var stage = card.querySelector('[data-stage]');
+              var label = card.querySelector('[data-zoom-label]');
+              var fsBtn = card.querySelector('[data-action="fullscreen"]');
+              var scale = 1, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
+
+              function apply(){
+                stage.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+                label.textContent = Math.round(scale * 100) + '%';
+              }
+              function zoomBy(factor, cx, cy){
+                var next = Math.min(4, Math.max(0.3, scale * factor));
+                var ratio = next / scale;
+                tx = cx - (cx - tx) * ratio;
+                ty = cy - (cy - ty) * ratio;
+                scale = next;
+                apply();
+              }
+              function reset(){ scale = 1; tx = 0; ty = 0; apply(); }
+              function toggleFs(force){
+                var active = typeof force === 'boolean' ? force : !card.classList.contains('is-fullscreen');
+                card.classList.toggle('is-fullscreen', active);
+                fsBtn.textContent = active ? '通常表示' : '全画面';
+                document.body.style.overflow = active ? 'hidden' : '';
+                if (!active) reset();
+              }
+              card._exitFullscreen = function(){ toggleFs(false); };
+
+              card.querySelector('[data-action="zoom-in"]').addEventListener('click', function(){
+                var r = vp.getBoundingClientRect(); zoomBy(1.25, r.width / 2, r.height / 2);
+              });
+              card.querySelector('[data-action="zoom-out"]').addEventListener('click', function(){
+                var r = vp.getBoundingClientRect(); zoomBy(0.8, r.width / 2, r.height / 2);
+              });
+              card.querySelector('[data-action="reset"]').addEventListener('click', reset);
+              fsBtn.addEventListener('click', function(){ toggleFs(); });
+
+              vp.addEventListener('wheel', function(e){
+                if (!card.classList.contains('is-fullscreen') && !e.ctrlKey) return;
+                e.preventDefault();
+                var r = vp.getBoundingClientRect();
+                zoomBy(e.deltaY < 0 ? 1.15 : 0.87, e.clientX - r.left, e.clientY - r.top);
+              }, { passive: false });
+
+              vp.addEventListener('pointerdown', function(e){
+                if (e.target.closest('[data-nav]')) return;
+                if (card.classList.contains('is-layout-edit') && e.target.closest('.cd-box[data-node-id]')) return;
+                dragging = true; sx = e.clientX - tx; sy = e.clientY - ty;
+                vp.classList.add('is-dragging');
+                vp.setPointerCapture(e.pointerId);
+              });
+              vp.addEventListener('pointermove', function(e){
+                if (!dragging) return;
+                tx = e.clientX - sx; ty = e.clientY - sy; apply();
+              });
+              vp.addEventListener('pointerup', function(){ dragging = false; vp.classList.remove('is-dragging'); });
+              vp.addEventListener('pointercancel', function(){ dragging = false; vp.classList.remove('is-dragging'); });
+            });
+
+            bindDevEditing(root);
+          }
+
+          {{{devScript}}}
+
+          document.addEventListener('keydown', function(e){
+            if (e.key === 'Escape'){
+              exitAllFullscreen();
+            }
+          });
+
+          window.addEventListener('hashchange', function(){ applyRoute(false); });
+          bindInteractions(document.getElementById('app'));
+          applyRoute(false);
+        })();
+        </script>
+        </body>
+        </html>
+        """;
+    }
+}
