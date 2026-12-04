@@ -1,22 +1,29 @@
 using System.Text.Json;
 using YamlDotNet.Core.Events;
-using YamlDotNet.RepresentationModel;
 
 namespace BizSpec.Core.Editing;
 
 internal static class YamlMappingPatcher
 {
-    // Replace only one mapping entry, keeping the surrounding source and comments.
+    // Replace only one mapping entry, keeping the surrounding source, comments, and anchors intact.
     public static string Set(string text, IReadOnlyList<string> path, string? flowValue)
     {
         var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var stream = new YamlStream();
-        stream.Load(new StringReader(text));
-        var mapping = (YamlMappingNode)stream.Documents.Single().RootNode;
+        var doc = YamlSourceTree.Parse(text);
+        if (doc.Root is YamlSourceAlias rootAlias)
+        {
+            if (flowValue is null && YamlSourceTree.Resolve(doc.Root, path).Target is null) return text;
+            var replaced = YamlSourceTree.CloneAndPatchFlowValue(rootAlias.Target, path, flowValue);
+            return text[..rootAlias.StartIndex] + replaced + text[rootAlias.EndIndex..];
+        }
+
+        var mapping = (YamlSourceMapping)doc.Root;
+        var ancestors = new List<YamlSourceNode> { mapping };
+
         for (var i = 0; i < path.Count - 1; i++)
         {
-            var key = new YamlScalarNode(path[i]);
-            if (!mapping.Children.TryGetValue(key, out var child))
+            var seg = path[i];
+            if (!YamlSourceTree.TryGetEntry(mapping, seg, out _, out var child))
             {
                 if (flowValue is null) return text;
                 var nested = flowValue;
@@ -24,22 +31,80 @@ internal static class YamlMappingPatcher
                     nested = "{" + JsonSerializer.Serialize(path[j]) + ": " + nested + "}";
                 return Set(text, path.Take(i + 1).ToArray(), nested);
             }
-            mapping = (YamlMappingNode)child;
+
+            if (child is YamlSourceAlias childAlias)
+            {
+                var remaining = path.Skip(i + 1).ToArray();
+                if (flowValue is null && YamlSourceTree.Resolve(childAlias.Target, remaining).Target is null)
+                    return text;
+                var replaced = YamlSourceTree.CloneAndPatchFlowValue(childAlias.Target, remaining, flowValue);
+                return text[..childAlias.StartIndex] + replaced + text[childAlias.EndIndex..];
+            }
+
+            if (child is YamlSourceSequence seq)
+            {
+                if (i + 1 >= path.Count - 1 || !int.TryParse(path[i + 1], out var idx) || idx < 0 || idx >= seq.Items.Count)
+                    throw new InvalidOperationException($"配列パス '{seg}[{(i + 1 < path.Count ? path[i + 1] : "")}]' を解決できませんでした。");
+                ancestors.Add(seq);
+                var elem = seq.Items[idx];
+                if (elem is YamlSourceAlias elemAlias)
+                {
+                    var remaining = path.Skip(i + 2).ToArray();
+                    if (flowValue is null && YamlSourceTree.Resolve(elemAlias.Target, remaining).Target is null)
+                        return text;
+                    var replaced = YamlSourceTree.CloneAndPatchFlowValue(elemAlias.Target, remaining, flowValue);
+                    return text[..elemAlias.StartIndex] + replaced + text[elemAlias.EndIndex..];
+                }
+                mapping = (YamlSourceMapping)elem;
+                ancestors.Add(mapping);
+                i++;
+                continue;
+            }
+
+            mapping = (YamlSourceMapping)child;
+            ancestors.Add(mapping);
         }
-        var entry = mapping.Children.FirstOrDefault(p => p.Key is YamlScalarNode s && s.Value == path[^1]);
-        if (entry.Key is not null)
+
+        if (YamlSourceTree.TryGetEntry(mapping, path[^1], out var entryKey, out var entryValue))
         {
-            var start = (int)entry.Value.Start.Index;
-            var end = End(text, entry.Value);
+            if (flowValue is not null && entryValue is YamlSourceAlias valAlias)
+            {
+                // 参照先アンカーは触らず、エイリアス自身の位置だけを置換する
+                return text[..valAlias.StartIndex] + flowValue + text[valAlias.EndIndex..];
+            }
+
+            // 変更・削除で影響するアンカーが外部から参照されている場合は、先に外部エイリアスを展開する
+            var affectedAnchors = new HashSet<YamlSourceNode>(ReferenceEqualityComparer.Instance);
+            foreach (var anc in ancestors)
+            {
+                if (!string.IsNullOrEmpty(anc.Anchor)) affectedAnchors.Add(anc);
+            }
+            YamlSourceTree.CollectAnchoredNodes(entryKey, affectedAnchors);
+            YamlSourceTree.CollectAnchoredNodes(entryValue, affectedAnchors);
+            if (affectedAnchors.Count > 0)
+            {
+                var rangeStart = Math.Min(entryKey.StartIndex, entryValue.StartIndex);
+                if (entryValue.AnchorTokenStart >= 0) rangeStart = Math.Min(rangeStart, entryValue.AnchorTokenStart);
+                var rangeEnd = YamlSourceTree.ComputeEnd(text, entryValue);
+                var detached = YamlSourceTree.DetachExternalAliases(text, doc, affectedAnchors, rangeStart, rangeEnd);
+                if (!string.Equals(detached, text, StringComparison.Ordinal))
+                    return Set(detached, path, flowValue);
+            }
+
+            var start = entryValue.AnchorTokenStart >= 0 && entryValue.AnchorTokenStart < entryValue.StartIndex
+                ? entryValue.AnchorTokenStart
+                : entryValue.StartIndex;
+            var end = YamlSourceTree.ComputeEnd(text, entryValue);
             if (flowValue is not null)
             {
-                if (entry.Value is YamlMappingNode { Style: MappingStyle.Block })
+                if (entryValue is YamlSourceMapping { Style: MappingStyle.Block }
+                    || entryValue is YamlSourceSequence { Style: SequenceStyle.Block })
                 {
                     // A block value starts on the following line; locate the actual ':' after the key
                     // and preserve any inline comment on the key line.
-                    var colon = FindColonAfter(text, (int)entry.Key.End.Index);
+                    var colon = FindColonAfter(text, entryKey.EndIndex);
                     if (colon < 0)
-                        throw new InvalidOperationException("ブロックマッピングのコロン位置を特定できませんでした。");
+                        throw new InvalidOperationException("ブロック値のコロン位置を特定できませんでした。");
                     var headerComment = ExtractHeaderInlineComment(text, colon + 1);
                     if (end < text.Length && text[end] == '\r') end++;
                     if (end < text.Length && text[end] == '\n') end++;
@@ -47,8 +112,9 @@ internal static class YamlMappingPatcher
                 }
                 return text[..start] + flowValue + text[end..];
             }
-            start = (int)entry.Key.Start.Index;
-            if (mapping.Children.Count == 1 && path.Count > 1)
+
+            start = entryKey.StartIndex;
+            if (mapping.Entries.Count == 1 && path.Count > 1)
                 return Set(text, path.Take(path.Count - 1).ToArray(), "{}");
             var lineStart = text.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
             if (mapping.Style == MappingStyle.Flow)
@@ -69,35 +135,51 @@ internal static class YamlMappingPatcher
             if (end < text.Length && text[end] == '\r') end++;
             if (end < text.Length && text[end] == '\n') end++;
             var result = text[..start] + text[end..];
-            var check = new YamlStream();
-            check.Load(new StringReader(result));
-            var parent = (YamlMappingNode)check.Documents[0].RootNode;
-            foreach (var segment in path.Take(path.Count - 1))
-                parent = (YamlMappingNode)parent.Children[new YamlScalarNode(segment)];
-            return parent.Children.Count == 0 ? Set(text, path.Take(path.Count - 1).ToArray(), "{}") : result;
+            var checkDoc = YamlSourceTree.Parse(result);
+            var parentRes = YamlSourceTree.Resolve(checkDoc.Root, path.Take(path.Count - 1).ToArray());
+            if (parentRes.Target is YamlSourceMapping parentMap && parentMap.Entries.Count == 0)
+                return Set(text, path.Take(path.Count - 1).ToArray(), "{}");
+            return result;
         }
+
         if (flowValue is null) return text;
+
+        // 新規キー挿入で祖先アンカーが外部参照されている場合も外部エイリアスを先に展開する
+        var insertAnchors = new HashSet<YamlSourceNode>(ReferenceEqualityComparer.Instance);
+        foreach (var anc in ancestors)
+        {
+            if (!string.IsNullOrEmpty(anc.Anchor)) insertAnchors.Add(anc);
+        }
+        if (insertAnchors.Count > 0)
+        {
+            var mapEnd = YamlSourceTree.ComputeEnd(text, mapping);
+            var detached = YamlSourceTree.DetachExternalAliases(text, doc, insertAnchors, mapping.StartIndex, mapEnd);
+            if (!string.Equals(detached, text, StringComparison.Ordinal))
+                return Set(detached, path, flowValue);
+        }
+
         var name = JsonSerializer.Serialize(path[^1]);
         if (mapping.Style == MappingStyle.Flow)
         {
-            var closeBrace = End(text, mapping) - 1;
+            var closeBrace = YamlSourceTree.ComputeEnd(text, mapping) - 1;
             var insert = closeBrace;
             while (insert > 0 && (text[insert - 1] == ' ' || text[insert - 1] == '\t')) insert--;
             var prevNonWs = insert - 1;
             while (prevNonWs >= 0 && char.IsWhiteSpace(text[prevNonWs])) prevNonWs--;
-            var needsComma = mapping.Children.Count > 0 && prevNonWs >= 0 && text[prevNonWs] != ',' && text[prevNonWs] != '{';
-            var prefix = mapping.Children.Count == 0 ? "" : (needsComma ? ", " : " ");
+            var needsComma = mapping.Entries.Count > 0 && prevNonWs >= 0 && text[prevNonWs] != ',' && text[prevNonWs] != '{';
+            var prefix = mapping.Entries.Count == 0 ? "" : (needsComma ? ", " : " ");
             return text[..insert] + prefix + name + ": " + flowValue + text[insert..];
         }
-        var position = End(text, mapping);
-        // If End already points at the start of the next line, insert directly there;
+        var position = YamlSourceTree.ComputeEnd(text, mapping);
+        // If ComputeEnd already points at the start of the next line, insert directly there;
         // otherwise advance past the current line (including any inline comment).
         if (!(position > 0 && text[position - 1] == '\n'))
         {
             var lineEnd = text.IndexOf('\n', position);
             position = lineEnd >= 0 ? lineEnd + 1 : text.Length;
         }
-        var indentation = new string(' ', Math.Max(0, (int)mapping.Start.Column - 1));
+        var indentCol = mapping.Entries.Count > 0 ? mapping.Entries[0].Key.StartColumn : mapping.StartColumn;
+        var indentation = new string(' ', Math.Max(0, indentCol - 1));
         var leadingNewline = position > 0 && text[position - 1] != '\n' ? newline : "";
         return text[..position] + leadingNewline + indentation + name + ": " + flowValue + newline + text[position..];
     }
@@ -134,27 +216,6 @@ internal static class YamlMappingPatcher
                 return i;
         }
         return -1;
-    }
-
-    internal static int End(string text, YamlNode node)
-    {
-        if (node is YamlMappingNode { Style: MappingStyle.Flow })
-            return FindMatchingFlowEnd(text, (int)node.Start.Index, '{', '}');
-        if (node is YamlSequenceNode { Style: SequenceStyle.Flow })
-            return FindMatchingFlowEnd(text, (int)node.Start.Index, '[', ']');
-
-        var end = (int)node.End.Index;
-        if (node is YamlMappingNode map)
-        {
-            foreach (var pair in map.Children)
-                end = Math.Max(end, Math.Max(End(text, pair.Key), End(text, pair.Value)));
-        }
-        else if (node is YamlSequenceNode sequence)
-        {
-            foreach (var child in sequence.Children)
-                end = Math.Max(end, End(text, child));
-        }
-        return end;
     }
 
     internal static int FindMatchingFlowEnd(string text, int startIndex, char openChar, char closeChar)

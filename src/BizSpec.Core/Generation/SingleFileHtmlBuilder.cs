@@ -525,13 +525,13 @@ public sealed class SingleFileHtmlBuilder
                 {
                     nameHtml,
                     Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
-                    FormatObjectStructure(o, objectsById),
-                    FormatObjectStates(o),
+                    FormatObjectStructure(o, objectsById, isDevMode),
+                    FormatObjectStates(o, isDevMode),
                 };
             }),
             firstColName: true);
 
-    private static string FormatObjectStructure(BusinessObject obj, Dictionary<string, BusinessObject> objectsById)
+    private static string FormatObjectStructure(BusinessObject obj, Dictionary<string, BusinessObject> objectsById, bool isDevMode)
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(obj.Extends))
@@ -541,14 +541,29 @@ public sealed class SingleFileHtmlBuilder
         }
         if (obj.Attributes.Count > 0)
         {
-            var attrs = string.Join("、", obj.Attributes.Select(a =>
-                string.IsNullOrWhiteSpace(a.Type) ? a.Name : $"{a.Name}（{a.Type}）"));
-            parts.Add($"<div class=\"outcome-item\"><b>属性</b>：{SvgHelper.Esc(attrs)}</div>");
+            var attrs = string.Join("、", obj.Attributes.Select((a, idx) =>
+            {
+                var idxStr = idx.ToString();
+                var nameHtml = Editable(a.Name, obj.SourceFile, ["objects", $"id={obj.Id}", "attributes", idxStr, "name"], isDevMode);
+                if (!string.IsNullOrWhiteSpace(a.Type))
+                {
+                    var typeHtml = Editable(a.Type!, obj.SourceFile, ["objects", $"id={obj.Id}", "attributes", idxStr, "type"], isDevMode);
+                    return $"{nameHtml}（{typeHtml}）";
+                }
+                if (isDevMode)
+                {
+                    var emptyTypeHtml = Editable("", obj.SourceFile, ["objects", $"id={obj.Id}", "attributes", idxStr, "type"], true);
+                    return $"{nameHtml}<span class=\"edit-only\">（{emptyTypeHtml}）</span>";
+                }
+                return nameHtml;
+            }));
+            parts.Add($"<div class=\"outcome-item\"><b>属性</b>：{attrs}</div>");
         }
         if (obj.Relations.Count > 0)
         {
-            var rels = string.Join("<br>", obj.Relations.Select(r =>
+            var rels = string.Join("<br>", obj.Relations.Select((r, idx) =>
             {
+                var idxStr = idx.ToString();
                 var targetName = objectsById.TryGetValue(r.To, out var t) ? t.Name : r.To;
                 var kindLabel = r.Kind switch
                 {
@@ -557,9 +572,22 @@ public sealed class SingleFileHtmlBuilder
                     "dependency" => "依存",
                     _ => "関連",
                 };
-                var label = string.IsNullOrWhiteSpace(r.Label) ? kindLabel : r.Label;
+                string labelHtml;
+                if (!string.IsNullOrWhiteSpace(r.Label))
+                {
+                    labelHtml = Editable(r.Label!, obj.SourceFile, ["objects", $"id={obj.Id}", "relations", idxStr, "label"], isDevMode);
+                }
+                else if (isDevMode)
+                {
+                    var emptyLabelHtml = Editable("", obj.SourceFile, ["objects", $"id={obj.Id}", "relations", idxStr, "label"], true);
+                    labelHtml = $"<span class=\"view-only\">{SvgHelper.Esc(kindLabel)}</span><span class=\"edit-only\">{emptyLabelHtml}</span>";
+                }
+                else
+                {
+                    labelHtml = SvgHelper.Esc(kindLabel);
+                }
                 var mul = string.IsNullOrWhiteSpace(r.Multiplicity) ? "" : $" [{r.Multiplicity}]";
-                return $"{SvgHelper.Esc(label)} → {SvgHelper.Esc(targetName)}{SvgHelper.Esc(mul)}";
+                return $"{labelHtml} → {SvgHelper.Esc(targetName)}{SvgHelper.Esc(mul)}";
             }));
             parts.Add($"<div class=\"outcome-item\"><b>関係</b>：<div class=\"obj-rels\">{rels}</div></div>");
         }
@@ -729,7 +757,7 @@ public sealed class SingleFileHtmlBuilder
                 {
                     Editable(o.Name, o.SourceFile, ["objects", $"id={o.Id}", "name"], isDevMode),
                     Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
-                    FormatObjectStates(o),
+                    FormatObjectStates(o, isDevMode),
                 }),
                 firstColName: true));
         }
@@ -834,11 +862,11 @@ public sealed class SingleFileHtmlBuilder
         var screenInternals = ui.Transitions
             .Where(t => t.From != "*" && string.Equals(t.From, t.To, StringComparison.Ordinal))
             .GroupBy(t => t.From, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.FormatLabel()).ToList(), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var outgoing = ui.Transitions
             .Where(t => t.From != "*" && !string.Equals(t.From, t.To, StringComparison.Ordinal))
             .GroupBy(t => t.From, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.FormatLabel()).ToList(), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         sb.Append("<h2>画面</h2>");
         if (screenInternals.Count > 0)
         {
@@ -848,8 +876,12 @@ public sealed class SingleFileHtmlBuilder
                 {
                     Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
                     Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
-                    screenInternals.TryGetValue(s.Id, out var ints) ? SvgHelper.Esc(string.Join("、", ints)) : "—",
-                    outgoing.TryGetValue(s.Id, out var evs) ? SvgHelper.Esc(string.Join("、", evs)) : "—",
+                    screenInternals.TryGetValue(s.Id, out var ints)
+                        ? string.Join("、", ints.Select(t => FormatEditableTransitionLabel(t, ui.SourceFile, isDevMode)))
+                        : "—",
+                    outgoing.TryGetValue(s.Id, out var evs)
+                        ? string.Join("、", evs.Select(t => FormatEditableTransitionLabel(t, ui.SourceFile, isDevMode)))
+                        : "—",
                 }),
                 firstColName: true));
         }
@@ -861,7 +893,9 @@ public sealed class SingleFileHtmlBuilder
                 {
                     Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
                     Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
-                    outgoing.TryGetValue(s.Id, out var evs) ? SvgHelper.Esc(string.Join("、", evs)) : "—",
+                    outgoing.TryGetValue(s.Id, out var evs)
+                        ? string.Join("、", evs.Select(t => FormatEditableTransitionLabel(t, ui.SourceFile, isDevMode)))
+                        : "—",
                 }),
                 firstColName: true));
         }
@@ -962,6 +996,37 @@ public sealed class SingleFileHtmlBuilder
                     Editable(n.Description ?? "", suc.SourceFile, ["nodes", $"id={n.Id}", "description"], isDevMode),
                 }),
                 firstColName: true));
+
+            var serviceNodesById = suc.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
+            var guardedTransitions = suc.Transitions
+                .Where(t => !string.IsNullOrWhiteSpace(t.Guard)
+                    || (serviceNodesById.TryGetValue(t.From, out var fn) && fn.Kind == "decision"))
+                .ToList();
+            if (guardedTransitions.Count > 0)
+            {
+                string ServiceNodeLabel(string nodeId)
+                {
+                    if (!serviceNodesById.TryGetValue(nodeId, out var n)) return nodeId;
+                    return n.Kind switch
+                    {
+                        "start" => "開始",
+                        "end" => !string.IsNullOrWhiteSpace(n.Outcome) && outcomesById.TryGetValue(n.Outcome, out var on) ? $"終了（{on}）" : "終了",
+                        "decision" => string.IsNullOrWhiteSpace(n.Name) ? "分岐" : n.Name!,
+                        "merge" => "合流",
+                        _ => string.IsNullOrWhiteSpace(n.Name) ? n.Id : n.Name!,
+                    };
+                }
+                sb.Append("<h2>分岐条件</h2>");
+                sb.Append(RenderTable(
+                    ["分岐", "条件", "次の処理"],
+                    guardedTransitions.Select(t => new[]
+                    {
+                        SvgHelper.Esc(ServiceNodeLabel(t.From)),
+                        Editable(t.Guard ?? "", suc.SourceFile, ["transitions", $"id={t.Id}", "guard"], isDevMode),
+                        SvgHelper.Esc(ServiceNodeLabel(t.To)),
+                    }),
+                    firstColName: true));
+            }
         }
 
         if (suc.Objects.Count > 0)
@@ -1361,11 +1426,32 @@ public sealed class SingleFileHtmlBuilder
         _ => kind,
     };
 
-    private static string FormatObjectStates(BusinessObject obj)
+    private static string FormatEditableTransitionLabel(ScreenTransition t, string sourceFile, bool isDevMode)
+    {
+        if (!isDevMode)
+        {
+            return SvgHelper.Esc(t.FormatLabel());
+        }
+        var eventHtml = Editable(t.Event, sourceFile, ["transitions", $"id={t.Id}", "event"], true);
+        if (!string.IsNullOrWhiteSpace(t.Effect))
+        {
+            var effectHtml = Editable(t.Effect!, sourceFile, ["transitions", $"id={t.Id}", "effect"], true);
+            return $"{eventHtml} / {effectHtml}";
+        }
+        var emptyEffectHtml = Editable("", sourceFile, ["transitions", $"id={t.Id}", "effect"], true);
+        return $"{eventHtml}<span class=\"edit-only\"> / {emptyEffectHtml}</span>";
+    }
+
+    private static string FormatObjectStates(BusinessObject obj, bool isDevMode)
     {
         if (obj.StateAxes.Count == 0) return "—";
         return string.Join("<br>", obj.StateAxes.Select(ax =>
-            $"<b>{SvgHelper.Esc(ax.Name)}</b>：{SvgHelper.Esc(string.Join("、", ax.States.Select(s => s.Name)))}"));
+        {
+            var axisName = Editable(ax.Name, obj.SourceFile, ["objects", $"id={obj.Id}", "state_axes", $"id={ax.Id}", "name"], isDevMode);
+            var states = string.Join("、", ax.States.Select(s =>
+                Editable(s.Name, obj.SourceFile, ["objects", $"id={obj.Id}", "state_axes", $"id={ax.Id}", "states", $"id={s.Id}", "name"], isDevMode)));
+            return $"<b>{axisName}</b>：{states}";
+        }));
     }
 
     private static string FormatPreconditionStates(
@@ -1496,6 +1582,15 @@ public sealed class SingleFileHtmlBuilder
                 document.querySelectorAll('.view.is-active details.ref-fold').forEach(function(d, idx){
                   if (d.open) openDetails.push(idx);
                 });
+                var diagramStates = [];
+                document.querySelectorAll('.view.is-active [data-diagram]').forEach(function(card, idx){
+                  if (typeof card._getViewState === 'function'){
+                    var st = card._getViewState();
+                    if (st && (st.scale !== 1 || st.tx !== 0 || st.ty !== 0)){
+                      diagramStates.push({ idx: idx, viewKey: card.getAttribute('data-layout-view') || '', state: st });
+                    }
+                  }
+                });
                 fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
                   if (reqSeq !== snapshotSeq) return;
                   if (!force && isEditingActive()){ pendingReload = true; return; }
@@ -1539,6 +1634,21 @@ public sealed class SingleFileHtmlBuilder
                     if (openDetails.length > 0){
                       app.querySelectorAll('.view.is-active details.ref-fold').forEach(function(d, idx){
                         if (openDetails.indexOf(idx) !== -1) d.open = true;
+                      });
+                    }
+                    if (diagramStates.length > 0){
+                      var newCards = app.querySelectorAll('.view.is-active [data-diagram]');
+                      diagramStates.forEach(function(entry){
+                        var targetCard = null;
+                        if (entry.viewKey){
+                          newCards.forEach(function(c){
+                            if (!targetCard && c.getAttribute('data-layout-view') === entry.viewKey) targetCard = c;
+                          });
+                        }
+                        if (!targetCard && entry.idx < newCards.length) targetCard = newCards[entry.idx];
+                        if (targetCard && typeof targetCard._setViewState === 'function'){
+                          targetCard._setViewState(entry.state);
+                        }
                       });
                     }
                     syncEditModeUI();
@@ -1953,6 +2063,9 @@ public sealed class SingleFileHtmlBuilder
         .warning-banner h4{margin:0 0 6px;font-size:13.5px;color:#b45309}
         .warning-banner ul{margin:0;padding-left:18px}
         /* Subtle inline editing cue */
+        .edit-only{display:none}
+        body.is-edit-mode .edit-only{display:inline}
+        body.is-edit-mode .view-only{display:none}
         body.is-edit-mode .editable{border-bottom:1.5px dotted #94a3b8;cursor:text;padding-bottom:1px;transition:background .12s,border-color .12s}
         body.is-edit-mode .editable:hover{background:#fef9c3;border-bottom-color:#ca8a04;border-radius:3px}
         body.is-edit-mode .editable.is-empty::before{content:"（未入力）";color:#94a3b8;font-style:italic}
@@ -2280,6 +2393,14 @@ public sealed class SingleFileHtmlBuilder
                 apply();
               }
               function reset(){ scale = 1; tx = 0; ty = 0; apply(); }
+              card._getViewState = function(){ return { scale: scale, tx: tx, ty: ty }; };
+              card._setViewState = function(st){
+                if (!st) return;
+                scale = Math.min(4, Math.max(0.3, Number(st.scale) || 1));
+                tx = Number(st.tx) || 0;
+                ty = Number(st.ty) || 0;
+                apply();
+              };
               function toggleFs(force){
                 var active = typeof force === 'boolean' ? force : !card.classList.contains('is-fullscreen');
                 card.classList.toggle('is-fullscreen', active);

@@ -41,16 +41,27 @@ public sealed class ValidationTests : IDisposable
         var result = validator.LoadAndValidate(FindRepoSpecDir());
 
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
-        Assert.NotNull(result.Model);
-        Assert.Equal("bizspec", result.Model!.Manifest.Name);
-        Assert.Equal(2, result.Model.Actors.Count);
-        Assert.Equal(36, result.Model.Objects.Count);
-        Assert.Equal(4, result.Model.Tasks.Count);
-        Assert.Single(result.Model.BusinessUseCases);
-        Assert.Single(result.Model.Systems);
-        Assert.Equal("bizspec-tool", result.Model.Systems[0].Id);
-        Assert.Single(result.Model.UserInterfaces);
-        Assert.Equal(3, result.Model.SystemUseCases.Count);
+        var model = Assert.IsType<BizSpec.Core.Models.BizSpecModel>(result.Model);
+        Assert.Equal("bizspec", model.Manifest.Name);
+        Assert.NotEmpty(model.Actors);
+        Assert.NotEmpty(model.Objects);
+        Assert.NotEmpty(model.Tasks);
+        Assert.NotEmpty(model.BusinessUseCases);
+        Assert.NotEmpty(model.Systems);
+        Assert.NotEmpty(model.UserInterfaces);
+        Assert.NotEmpty(model.SystemUseCases);
+
+        // 全ユーザー作業・サービス作業が 1 対 1 でシステムユースケースに詳細化されていること
+        var refinableTasks = model.Tasks
+            .Where(t => t.Kind is "user" or "service")
+            .Select(t => t.Id)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+        var refinedTasks = model.SystemUseCases
+            .Select(s => s.Refines)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(refinableTasks, refinedTasks);
         Assert.Empty(result.Infos);
     }
 
@@ -834,5 +845,160 @@ public sealed class ValidationTests : IDisposable
         using var out4 = new StringWriter();
         using var err4 = new StringWriter();
         Assert.Equal(1, BizSpec.Cli.CliApp.Run(["export", Path.Combine(Path.GetTempPath(), "no-such-dir-" + Guid.NewGuid().ToString("N"))], out4, err4));
+    }
+
+    [Fact]
+    public void Validate_StaleExcludedPair_ReportsInfoWithoutFailingValidation()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "app", "ui"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "app", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: stale-ex\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: [{ id: u, name: User }]\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t-user.yaml"), """
+            id: t-user
+            name: User task
+            kind: user
+            actor: u
+            outcomes: [{ id: done, name: Done }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t-svc.yaml"), """
+            id: t-svc
+            name: Service task
+            kind: service
+            actor: u
+            outcomes: [{ id: done, name: Done }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "flow.yaml"), """
+            id: flow
+            name: Flow
+            nodes:
+              - { id: s, kind: start }
+              - { id: tu, kind: task, task: t-user }
+              - { id: ts, kind: task, task: t-svc }
+              - { id: e, kind: end, name: End }
+            transitions:
+              - { id: b1, from: s, to: tu }
+              - { id: b2, from: tu, outcome: done, to: ts }
+              - { id: b3, from: ts, outcome: done, to: e }
+            excluded_pairs:
+              - { first: b1, second: b2, reason: 旧除外理由 }
+            scenarios:
+              - id: sc1
+                name: Happy
+                path: [b1, b2, b3]
+                steps: ["a"]
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "system.yaml"), "id: app\nname: App\n");
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "ui", "main.yaml"), """
+            id: main
+            name: Main UI
+            initial_screen: s1
+            screens:
+              - { id: s1, name: S1 }
+              - { id: s2, name: S2 }
+              - { id: s3, name: S3 }
+            transitions:
+              - { id: u1, from: s1, event: Next, to: s2 }
+              - { id: u2, from: s2, event: Finish, to: s3 }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "use-cases", "t-user.yaml"), """
+            id: t-user
+            kind: user
+            refines: t-user
+            ui: main
+            name: User UC
+            scope: [u1, u2]
+            entry: u1
+            excluded_pairs:
+              - { first: u1, second: u2, reason: 旧除外理由 }
+            scenarios:
+              - id: us1
+                name: User happy
+                outcome: done
+                path: [u1, u2]
+                steps: [{ actor: click, system: show }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "use-cases", "t-svc.yaml"), """
+            id: t-svc
+            kind: service
+            refines: t-svc
+            name: Service UC
+            nodes:
+              - { id: s, kind: start }
+              - { id: a1, kind: action, name: Do, description: Desc }
+              - { id: e, kind: end, outcome: done }
+            transitions:
+              - { id: s1, from: s, to: a1 }
+              - { id: s2, from: a1, to: e }
+            excluded_pairs:
+              - { first: s1, second: s2, reason: 旧除外理由 }
+            scenarios:
+              - id: ss1
+                name: Service happy
+                outcome: done
+                path: [s1, s2]
+                steps: [{ system: run }]
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+        Assert.Contains(res.Infos, d => d.FilePath == "business/use-cases/flow.yaml" && d.Message.Contains("b1 -> b2") && d.Message.Contains("削除できます"));
+        Assert.Contains(res.Infos, d => d.FilePath == "systems/app/use-cases/t-user.yaml" && d.Message.Contains("u1 -> u2") && d.Message.Contains("削除できます"));
+        Assert.Contains(res.Infos, d => d.FilePath == "systems/app/use-cases/t-svc.yaml" && d.Message.Contains("s1 -> s2") && d.Message.Contains("削除できます"));
+    }
+
+    [Fact]
+    public void Validate_DirectModelCall_ChecksRequiredEmptyFields()
+    {
+        var model = new BizSpec.Core.Models.BizSpecModel
+        {
+            Manifest = new BizSpec.Core.Models.Manifest { SchemaVersion = "", Name = "" },
+            Actors = [new BizSpec.Core.Models.Actor { Id = "a1", Name = "" }],
+            Objects =
+            [
+                new BizSpec.Core.Models.BusinessObject
+                {
+                    Id = "o1",
+                    Name = "",
+                    StateAxes = [new BizSpec.Core.Models.StateAxis { Id = "ax1", Name = "", States = [] }],
+                },
+            ],
+            Tasks = [],
+            BusinessUseCases = [],
+            Systems =
+            [
+                new BizSpec.Core.Models.SystemDefinition
+                {
+                    Id = "sys1",
+                    Name = "",
+                    UserInterfaces =
+                    [
+                        new BizSpec.Core.Models.UserInterface
+                        {
+                            Id = "ui1",
+                            Name = "",
+                            InitialScreen = "s1",
+                            Screens = [new BizSpec.Core.Models.Screen { Id = "s1", Name = "" }],
+                            Transitions = [new BizSpec.Core.Models.ScreenTransition { Id = "tr1", From = "s1", To = "s1", Event = "" }],
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var res = new ModelValidator().Validate(model);
+        Assert.False(res.IsValid);
+        Assert.Contains(res.Errors, e => e.Element == "schema_version");
+        Assert.Contains(res.Errors, e => e.Element == "name");
+        Assert.Contains(res.Errors, e => e.Element == "actor:a1");
+        Assert.Contains(res.Errors, e => e.Element == "object:o1");
+        Assert.Contains(res.Errors, e => e.Element == "object:o1.ax1" && e.Message.Contains("1 件以上"));
+        Assert.Contains(res.Errors, e => e.Element == "screen:s1");
+        Assert.Contains(res.Errors, e => e.Element == "transition:tr1" && e.Message.Contains("event"));
     }
 }

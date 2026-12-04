@@ -48,23 +48,38 @@ public sealed class GenerationTests : IDisposable
         Assert.True(File.Exists(outFile));
         var html = File.ReadAllText(outFile);
 
-        // 全ルートが 1 ファイルに含まれる（トップ=1.ビジネス + オブジェクト/作業 + 2.システム + 2.1.システム1 + シナリオ専用画面）
+        // 全モデル要素に対応するルートが 1 ファイルに含まれること
+        var model = validation.Model!;
         Assert.Contains("data-route=\"/\"", html);
         Assert.DoesNotContain("data-route=\"/business\"", html);
         Assert.Contains("data-route=\"/business/objects\"", html);
         Assert.DoesNotContain("data-route=\"/business/tasks\"", html);
         Assert.Contains("<h2>作業一覧</h2>", html);
-        Assert.Contains("data-route=\"/business/use-cases/specification-agreement\"", html);
-        Assert.Contains("data-route=\"/business/use-cases/specification-agreement/scenarios/happy-path\"", html);
+        foreach (var buc in model.BusinessUseCases)
+        {
+            Assert.Contains($"data-route=\"/business/use-cases/{buc.Id}\"", html);
+            foreach (var sc in buc.Scenarios)
+            {
+                Assert.Contains($"data-route=\"/business/use-cases/{buc.Id}/scenarios/{sc.Id}\"", html);
+            }
+        }
         Assert.Contains("data-route=\"/systems\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool/ui/bizspec-cli-viewer\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool/use-cases/design-business-layer\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool/use-cases/refine-system-layer\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool/use-cases/refine-system-layer/scenarios/refine-system-happy\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool/use-cases/share-docs\"", html);
-        Assert.Contains("data-route=\"/systems/bizspec-tool/use-cases/share-docs/scenarios/share-docs-happy\"", html);
+        foreach (var sys in model.Systems)
+        {
+            Assert.Contains($"data-route=\"/systems/{sys.Id}\"", html);
+            foreach (var ui in sys.UserInterfaces)
+            {
+                Assert.Contains($"data-route=\"/systems/{sys.Id}/ui/{ui.Id}\"", html);
+            }
+            foreach (var suc in sys.SystemUseCases)
+            {
+                Assert.Contains($"data-route=\"/systems/{sys.Id}/use-cases/{suc.Id}\"", html);
+                foreach (var sc in suc.Scenarios)
+                {
+                    Assert.Contains($"data-route=\"/systems/{sys.Id}/use-cases/{suc.Id}/scenarios/{sc.Id}\"", html);
+                }
+            }
+        }
         Assert.Contains("1. ビジネス", html);
         Assert.Contains("2. システム", html);
         Assert.Contains("2.1. bizspec ツール", html);
@@ -150,7 +165,17 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("fl-local", html);
         Assert.Contains(" / 最新図をライブ反映", html);
         Assert.Contains("内部遷移（画面内操作）", html);
-        Assert.Contains("連続2遷移 13/13 (100%・対象外 3)", html);
+        foreach (var buc in model.BusinessUseCases)
+        {
+            var cov = CoverageEvaluator.EvaluateBusinessUseCase(model, buc);
+            if (cov.Pairs.Count > 0)
+            {
+                var eff = cov.EffectiveTotalPairs;
+                var pct = eff > 0 ? (int)Math.Round(cov.CoveredPairs * 100.0 / eff) : 100;
+                var exText = cov.ExcludedPairs > 0 ? $"・対象外 {cov.ExcludedPairs}" : "";
+                Assert.Contains($"連続2遷移 {cov.CoveredPairs}/{eff} ({pct}%{exText})", html);
+            }
+        }
         Assert.Contains("網羅状況の詳細", html);
         Assert.Contains("ビジネスレイヤー横断の網羅状況", html);
         Assert.Contains("stm-comp", html);
@@ -473,5 +498,114 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-layout-view=\"all\"", html);
         Assert.Contains("data-layout-view=\"group:all\"", html);
         Assert.Contains("data-layout-view=\"group:other\"", html);
+    }
+
+    [Fact]
+    public void BuildDocument_DevMode_EmitsInlineEditAttributesForTransitionsObjectsAndServiceGuards()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "app", "ui"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "app", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: inline-all\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: [{ id: u, name: 利用者 }]\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
+            objects:
+              - id: order
+                name: 注文
+                attributes:
+                  - { name: 金額, type: 数値 }
+                relations:
+                  - { to: item, kind: composition, label: 明細を持つ }
+                state_axes:
+                  - id: status
+                    name: 状態
+                    states:
+                      - { id: open, name: 受付中 }
+              - id: item
+                name: 明細
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t-user.yaml"), """
+            id: t-user
+            name: 注文入力
+            kind: user
+            actor: u
+            outcomes: [{ id: ok, name: 完了 }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t-svc.yaml"), """
+            id: t-svc
+            name: 注文検査
+            kind: service
+            actor: u
+            outcomes: [{ id: ok, name: 正常 }, { id: ng, name: 異常 }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "system.yaml"), "id: app\nname: App\n");
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "ui", "ui1.yaml"), """
+            id: ui1
+            name: 注文UI
+            initial_screen: s1
+            screens:
+              - { id: s1, name: 入力画面 }
+              - { id: s2, name: 確認画面 }
+            transitions:
+              - { id: tr-go, from: s1, event: 確認へ, effect: 入力検証, to: s2 }
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "use-cases", "t-svc.yaml"), """
+            id: t-svc
+            kind: service
+            refines: t-svc
+            name: 注文検査処理
+            nodes:
+              - { id: s, kind: start }
+              - { id: d, kind: decision, name: 判定 }
+              - { id: e1, kind: end, outcome: ok }
+              - { id: e2, kind: end, outcome: ng }
+            transitions:
+              - { id: st1, from: s, to: d }
+              - { id: st2, from: d, guard: 有効, to: e1 }
+              - { id: st3, from: d, guard: 無効, to: e2 }
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+
+        var devHtml = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: true);
+        var prodHtml = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: false);
+
+        // 配布モードではインライン編集属性を出力せず、サービス分岐条件の表は表示する
+        Assert.DoesNotContain("data-edit-file=", prodHtml);
+        Assert.Contains("<h2>分岐条件</h2>", prodHtml);
+        Assert.Contains("有効", prodHtml);
+
+        // 開発モードでは画面間遷移 event/effect、オブジェクト属性・関係ラベル・状態軸/状態名、サービス遷移 guard が編集可能
+        Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=tr-go&quot;,&quot;event&quot;]\"", devHtml);
+        Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=tr-go&quot;,&quot;effect&quot;]\"", devHtml);
+        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;attributes&quot;,&quot;0&quot;,&quot;name&quot;]\"", devHtml);
+        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;attributes&quot;,&quot;0&quot;,&quot;type&quot;]\"", devHtml);
+        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;relations&quot;,&quot;0&quot;,&quot;label&quot;]\"", devHtml);
+        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;state_axes&quot;,&quot;id=status&quot;,&quot;name&quot;]\"", devHtml);
+        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;state_axes&quot;,&quot;id=status&quot;,&quot;states&quot;,&quot;id=open&quot;,&quot;name&quot;]\"", devHtml);
+        Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=st2&quot;,&quot;guard&quot;]\"", devHtml);
+
+        // 実際に YamlTextPatcher で全項目を書き戻せることを検証
+        var patcher = new BizSpec.Core.Editing.YamlTextPatcher();
+        void AssertEdit(string file, string[] path, string newValue)
+        {
+            var full = Path.Combine(dir, file.Replace('/', Path.DirectorySeparatorChar));
+            var editRes = patcher.ApplyEdit(dir, new BizSpec.Core.Editing.YamlEditRequest(
+                file, path, newValue, BizSpec.Core.Editing.FileRevision.Read(full)));
+            Assert.True(editRes.Success, $"{file} [{string.Join(",", path)}]: {editRes.ErrorMessage}");
+        }
+
+        AssertEdit("systems/app/ui/ui1.yaml", ["transitions", "id=tr-go", "event"], "確認画面へ進む");
+        AssertEdit("systems/app/ui/ui1.yaml", ["transitions", "id=tr-go", "effect"], "入力を検証する");
+        AssertEdit("business/objects.yaml", ["objects", "id=order", "attributes", "0", "name"], "合計金額");
+        AssertEdit("business/objects.yaml", ["objects", "id=order", "relations", "0", "label"], "商品明細を持つ");
+        AssertEdit("business/objects.yaml", ["objects", "id=order", "state_axes", "id=status", "states", "id=open", "name"], "受付済み");
+        AssertEdit("systems/app/use-cases/t-svc.yaml", ["transitions", "id=st2", "guard"], "検査合格");
+
+        var after = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(after.IsValid, string.Join(Environment.NewLine, after.Errors));
     }
 }

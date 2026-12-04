@@ -130,24 +130,31 @@ public sealed class ClassDiagramLayoutPatcher
             else
             {
                 var existingKeys = ReadExistingNodeKeys(serialized, req.View);
+                var movedDeltas = new Dictionary<string, (double Dx, double Dy)>(StringComparer.Ordinal);
                 foreach (var (id, _) in nodesInput)
                 {
                     var node = layout.Views[req.View].Nodes[id];
                     if (existingKeys.Contains(id) && existingViewNodes.TryGetValue(id, out var prev))
                     {
+                        var dx = node.X - NormalizeCoord(prev.X);
+                        var dy = node.Y - NormalizeCoord(prev.Y);
+                        if (dx != 0 || dy != 0)
+                        {
+                            movedDeltas[id] = (dx, dy);
+                        }
                         // Patch only changed scalar fields individually so comments and untouched decimal coords survive.
                         if (NormalizeCoord(prev.X) != node.X)
                             serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "x"],
-                                node.X.ToString(CultureInfo.InvariantCulture));
+                                FormatNum(node.X));
                         if (NormalizeCoord(prev.Y) != node.Y)
                             serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "y"],
-                                node.Y.ToString(CultureInfo.InvariantCulture));
+                                FormatNum(node.Y));
                         if (node.W.HasValue && (!prev.W.HasValue || NormalizeSize(prev.W.Value) != node.W.Value))
                             serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "w"],
-                                node.W.Value.ToString(CultureInfo.InvariantCulture));
+                                FormatNum(node.W.Value));
                         if (node.H.HasValue && (!prev.H.HasValue || NormalizeSize(prev.H.Value) != node.H.Value))
                             serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "h"],
-                                node.H.Value.ToString(CultureInfo.InvariantCulture));
+                                FormatNum(node.H.Value));
                     }
                     else
                     {
@@ -157,6 +164,13 @@ public sealed class ClassDiagramLayoutPatcher
                         serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id], JsonSerializer.Serialize(values));
                         existingKeys.Add(id);
                     }
+                }
+
+                if (existingView is not null && movedDeltas.Count > 0)
+                {
+                    serialized = FollowBands(serialized, req.View, existingView, existingViewNodes, layout.Views[req.View].Nodes, movedDeltas);
+                    serialized = FollowEdges(serialized, req.View, existingView, movedDeltas);
+                    serialized = FollowInheritances(serialized, req.View, existingView, movedDeltas);
                 }
             }
             var errors = YamlSchemaValidator.Validate("layouts/class-diagram.yaml", serialized)
@@ -182,6 +196,299 @@ public sealed class ClassDiagramLayoutPatcher
         var (saveError, isConflict, newVersion) = FileRevision.Commit(layoutPath, req.ExpectedVersion, serialized);
         return new LayoutWriteResult(saveError is null, saveError, isConflict, newVersion);
     }
+
+    private static string FollowBands(
+        string serialized,
+        string viewKey,
+        ClassDiagramViewLayout existingView,
+        Dictionary<string, NodeLayout> oldNodes,
+        Dictionary<string, NodeLayout> newNodes,
+        Dictionary<string, (double Dx, double Dy)> movedDeltas)
+    {
+        foreach (var (bandName, band) in existingView.Bands)
+        {
+            var members = new List<string>();
+            var anyMoved = false;
+            foreach (var (nodeId, oldNode) in oldNodes)
+            {
+                var ow = oldNode.W ?? 180.0;
+                var oh = oldNode.H ?? 64.0;
+                var cx = oldNode.X + ow / 2.0;
+                var cy = oldNode.Y + oh / 2.0;
+                if (cx >= band.X && cx <= band.X + band.W && cy >= band.Y && cy <= band.Y + band.H)
+                {
+                    members.Add(nodeId);
+                    if (movedDeltas.ContainsKey(nodeId)) anyMoved = true;
+                }
+            }
+            if (!anyMoved || members.Count == 0) continue;
+
+            double oldMinX = double.PositiveInfinity, oldMinY = double.PositiveInfinity;
+            double oldMaxX = double.NegativeInfinity, oldMaxY = double.NegativeInfinity;
+            double newMinX = double.PositiveInfinity, newMinY = double.PositiveInfinity;
+            double newMaxX = double.NegativeInfinity, newMaxY = double.NegativeInfinity;
+
+            foreach (var id in members)
+            {
+                var o = oldNodes[id];
+                var n = newNodes.TryGetValue(id, out var updated) ? updated : o;
+                var ow = o.W ?? 180.0;
+                var oh = o.H ?? 64.0;
+                var nw = n.W ?? ow;
+                var nh = n.H ?? oh;
+
+                oldMinX = Math.Min(oldMinX, o.X);
+                oldMinY = Math.Min(oldMinY, o.Y);
+                oldMaxX = Math.Max(oldMaxX, o.X + ow);
+                oldMaxY = Math.Max(oldMaxY, o.Y + oh);
+
+                newMinX = Math.Min(newMinX, n.X);
+                newMinY = Math.Min(newMinY, n.Y);
+                newMaxX = Math.Max(newMaxX, n.X + nw);
+                newMaxY = Math.Max(newMaxY, n.Y + nh);
+            }
+
+            var padL = Math.Max(16.0, oldMinX - band.X);
+            var padT = Math.Max(34.0, oldMinY - band.Y);
+            var padR = Math.Max(16.0, (band.X + band.W) - oldMaxX);
+            var padB = Math.Max(16.0, (band.Y + band.H) - oldMaxY);
+
+            var nextX = NormalizeCoord(newMinX - padL);
+            var nextY = NormalizeCoord(newMinY - padT);
+            var nextW = NormalizeSize((newMaxX + padR) - nextX);
+            var nextH = NormalizeSize((newMaxY + padB) - nextY);
+
+            if (NormalizeCoord(band.X) != nextX)
+                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "x"], FormatNum(nextX));
+            if (NormalizeCoord(band.Y) != nextY)
+                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "y"], FormatNum(nextY));
+            if (NormalizeSize(band.W) != nextW)
+                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "w"], FormatNum(nextW));
+            if (NormalizeSize(band.H) != nextH)
+                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "h"], FormatNum(nextH));
+        }
+
+        return serialized;
+    }
+
+    private static string FollowEdges(
+        string serialized,
+        string viewKey,
+        ClassDiagramViewLayout existingView,
+        Dictionary<string, (double Dx, double Dy)> movedDeltas)
+    {
+        for (var i = 0; i < existingView.Edges.Count; i++)
+        {
+            var edge = existingView.Edges[i];
+            var hasFrom = movedDeltas.TryGetValue(edge.From, out var fd);
+            var hasTo = movedDeltas.TryGetValue(edge.To, out var td);
+            if (!hasFrom && !hasTo) continue;
+
+            var idxStr = i.ToString(CultureInfo.InvariantCulture);
+            var fromSide = edge.FromSide?.ToLowerInvariant();
+            var toSide = edge.ToSide?.ToLowerInvariant();
+
+            if (hasFrom && edge.FromPos is double fp && fp > 1.0 && !string.IsNullOrEmpty(fromSide))
+            {
+                var delta = fromSide is "top" or "bottom" ? fd.Dx : fd.Dy;
+                if (delta != 0)
+                {
+                    serialized = YamlMappingPatcher.Set(
+                        serialized,
+                        ["views", viewKey, "edges", idxStr, "from_pos"],
+                        FormatNum(NormalizeCoord(fp + delta)));
+                }
+            }
+
+            if (hasTo && edge.ToPos is double tp && tp > 1.0 && !string.IsNullOrEmpty(toSide))
+            {
+                var delta = toSide is "top" or "bottom" ? td.Dx : td.Dy;
+                if (delta != 0)
+                {
+                    serialized = YamlMappingPatcher.Set(
+                        serialized,
+                        ["views", viewKey, "edges", idxStr, "to_pos"],
+                        FormatNum(NormalizeCoord(tp + delta)));
+                }
+            }
+
+            if (edge.Points.Count > 0 && edge.Points.All(p => p.Count >= 2))
+            {
+                var newPts = ShiftEdgePoints(edge.Points, fromSide, toSide, fd, td);
+                serialized = YamlMappingPatcher.Set(
+                    serialized,
+                    ["views", viewKey, "edges", idxStr, "points"],
+                    FormatPoints(newPts));
+            }
+
+            if (edge.LabelPos is { Count: 2 })
+            {
+                var ldx = (fd.Dx + td.Dx) / 2.0;
+                var ldy = (fd.Dy + td.Dy) / 2.0;
+                if (ldx != 0 || ldy != 0)
+                {
+                    var nx = NormalizeCoord(edge.LabelPos[0] + ldx);
+                    var ny = NormalizeCoord(edge.LabelPos[1] + ldy);
+                    serialized = YamlMappingPatcher.Set(
+                        serialized,
+                        ["views", viewKey, "edges", idxStr, "label_pos"],
+                        FormatPoint(nx, ny));
+                }
+            }
+        }
+
+        return serialized;
+    }
+
+    private static List<(double X, double Y)> ShiftEdgePoints(
+        List<List<double>> points,
+        string? fromSide,
+        string? toSide,
+        (double Dx, double Dy) fd,
+        (double Dx, double Dy) td)
+    {
+        var result = points.Select(p => (X: p[0], Y: p[1])).ToList();
+        if (fd == td)
+        {
+            for (var i = 0; i < result.Count; i++)
+                result[i] = (NormalizeCoord(result[i].X + fd.Dx), NormalizeCoord(result[i].Y + fd.Dy));
+            return result;
+        }
+
+        var avgDx = (fd.Dx + td.Dx) / 2.0;
+        var avgDy = (fd.Dy + td.Dy) / 2.0;
+        var fromVert = fromSide is "top" or "bottom";
+        var fromHoriz = fromSide is "left" or "right";
+        var toVert = toSide is "top" or "bottom";
+        var toHoriz = toSide is "left" or "right";
+
+        if (result.Count == 2 && fromVert && toVert && Math.Abs(result[0].Y - result[1].Y) < 0.5)
+        {
+            var y = NormalizeCoord(result[0].Y + avgDy);
+            result[0] = (NormalizeCoord(result[0].X + fd.Dx), y);
+            result[1] = (NormalizeCoord(result[1].X + td.Dx), y);
+            return result;
+        }
+
+        if (result.Count == 2 && fromHoriz && toHoriz && Math.Abs(result[0].X - result[1].X) < 0.5)
+        {
+            var x = NormalizeCoord(result[0].X + avgDx);
+            result[0] = (x, NormalizeCoord(result[0].Y + fd.Dy));
+            result[1] = (x, NormalizeCoord(result[1].Y + td.Dy));
+            return result;
+        }
+
+        if (result.Count == 1)
+        {
+            var nx = fromVert && !toVert ? result[0].X + fd.Dx
+                : toVert && !fromVert ? result[0].X + td.Dx
+                : result[0].X + avgDx;
+            var ny = fromHoriz && !toHoriz ? result[0].Y + fd.Dy
+                : toHoriz && !fromHoriz ? result[0].Y + td.Dy
+                : result[0].Y + avgDy;
+            result[0] = (NormalizeCoord(nx), NormalizeCoord(ny));
+            return result;
+        }
+
+        for (var i = 0; i < result.Count; i++)
+        {
+            var dx = i == 0 && fromVert ? fd.Dx
+                : i == result.Count - 1 && toVert ? td.Dx
+                : avgDx;
+            var dy = i == 0 && fromHoriz ? fd.Dy
+                : i == result.Count - 1 && toHoriz ? td.Dy
+                : avgDy;
+            result[i] = (NormalizeCoord(result[i].X + dx), NormalizeCoord(result[i].Y + dy));
+        }
+        return result;
+    }
+
+    private static string FollowInheritances(
+        string serialized,
+        string viewKey,
+        ClassDiagramViewLayout existingView,
+        Dictionary<string, (double Dx, double Dy)> movedDeltas)
+    {
+        foreach (var (parentId, inh) in existingView.Inheritances)
+        {
+            var side = inh.Side?.ToLowerInvariant() ?? "bottom";
+            if (movedDeltas.TryGetValue(parentId, out var pd))
+            {
+                if (inh.Anchor is double anchor && anchor > 1.0)
+                {
+                    var delta = side is "top" or "bottom" ? pd.Dx : pd.Dy;
+                    if (delta != 0)
+                    {
+                        serialized = YamlMappingPatcher.Set(
+                            serialized,
+                            ["views", viewKey, "inheritances", parentId, "anchor"],
+                            FormatNum(NormalizeCoord(anchor + delta)));
+                    }
+                }
+                if (inh.Bus is double bus)
+                {
+                    var delta = side is "left" or "right" ? pd.Dx : pd.Dy;
+                    if (delta != 0)
+                    {
+                        serialized = YamlMappingPatcher.Set(
+                            serialized,
+                            ["views", viewKey, "inheritances", parentId, "bus"],
+                            FormatNum(NormalizeCoord(bus + delta)));
+                    }
+                }
+                if (inh.BusX is double busX && pd.Dx != 0)
+                {
+                    serialized = YamlMappingPatcher.Set(
+                        serialized,
+                        ["views", viewKey, "inheritances", parentId, "bus_x"],
+                        FormatNum(NormalizeCoord(busX + pd.Dx)));
+                }
+                if (inh.LabelPos is { Count: 2 })
+                {
+                    var nx = NormalizeCoord(inh.LabelPos[0] + pd.Dx);
+                    var ny = NormalizeCoord(inh.LabelPos[1] + pd.Dy);
+                    serialized = YamlMappingPatcher.Set(
+                        serialized,
+                        ["views", viewKey, "inheritances", parentId, "label_pos"],
+                        FormatPoint(nx, ny));
+                }
+            }
+
+            if (inh.ChildAnchors is not null)
+            {
+                foreach (var (childId, anchorVal) in inh.ChildAnchors)
+                {
+                    if (anchorVal <= 1.0 || !movedDeltas.TryGetValue(childId, out var cd)) continue;
+                    string? explicitSide = null;
+                    if (inh.ChildSides is not null && inh.ChildSides.TryGetValue(childId, out var cs))
+                        explicitSide = cs.ToLowerInvariant();
+                    else if (!string.IsNullOrWhiteSpace(inh.ChildSide))
+                        explicitSide = inh.ChildSide.ToLowerInvariant();
+
+                    var isVertEdge = explicitSide is not null
+                        ? explicitSide is "top" or "bottom"
+                        : !inh.BusX.HasValue && side is "top" or "bottom";
+                    var delta = isVertEdge ? cd.Dx : cd.Dy;
+                    if (delta != 0)
+                    {
+                        serialized = YamlMappingPatcher.Set(
+                            serialized,
+                            ["views", viewKey, "inheritances", parentId, "child_anchors", childId],
+                            FormatNum(NormalizeCoord(anchorVal + delta)));
+                    }
+                }
+            }
+        }
+
+        return serialized;
+    }
+
+    private static string FormatNum(double value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string FormatPoint(double x, double y) => $"[{FormatNum(x)}, {FormatNum(y)}]";
+
+    private static string FormatPoints(IEnumerable<(double X, double Y)> pts) =>
+        "[" + string.Join(", ", pts.Select(p => FormatPoint(p.X, p.Y))) + "]";
 
     private static double NormalizeCoord(double value)
     {

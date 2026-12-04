@@ -35,10 +35,30 @@ public sealed class ModelValidator
 
     private static void ValidateModel(BizSpecModel model, List<Diagnostic> diagnostics)
     {
+        // 0. Manifest
+        var manifestFile = string.IsNullOrWhiteSpace(model.Manifest.SourceFile) ? "bizspec.yaml" : model.Manifest.SourceFile;
+        if (string.IsNullOrWhiteSpace(model.Manifest.SchemaVersion))
+        {
+            Error(diagnostics, manifestFile, "schema_version", "schema_version が空です。");
+        }
+        if (string.IsNullOrWhiteSpace(model.Manifest.Name))
+        {
+            Error(diagnostics, manifestFile, "name", "プロダクト名（name）が空です。");
+        }
+
         // 1. Actors
         var actors = new Dictionary<string, Actor>(StringComparer.Ordinal);
         foreach (var actor in model.Actors)
         {
+            if (string.IsNullOrWhiteSpace(actor.Id))
+            {
+                Error(diagnostics, actor.SourceFile, "actors", "アクター ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(actor.Name))
+            {
+                Error(diagnostics, actor.SourceFile, $"actor:{actor.Id}", "アクター名（name）が空です。");
+            }
             if (!actors.TryAdd(actor.Id, actor))
             {
                 Error(diagnostics, actor.SourceFile, $"actor:{actor.Id}", $"アクター ID '{actor.Id}' が重複しています。");
@@ -49,6 +69,15 @@ public sealed class ModelValidator
         var objects = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal);
         foreach (var obj in model.Objects)
         {
+            if (string.IsNullOrWhiteSpace(obj.Id))
+            {
+                Error(diagnostics, obj.SourceFile, "objects", "ビジネスオブジェクト ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(obj.Name))
+            {
+                Error(diagnostics, obj.SourceFile, $"object:{obj.Id}", "ビジネスオブジェクト名（name）が空です。");
+            }
             if (objects.ContainsKey(obj.Id))
             {
                 Error(diagnostics, obj.SourceFile, $"object:{obj.Id}", $"ビジネスオブジェクト ID '{obj.Id}' が重複しています。");
@@ -57,13 +86,35 @@ public sealed class ModelValidator
             var axes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var axis in obj.StateAxes)
             {
+                if (string.IsNullOrWhiteSpace(axis.Id))
+                {
+                    Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.state_axes", "状態軸 ID が空です。");
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(axis.Name))
+                {
+                    Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}", "状態軸名（name）が空です。");
+                }
                 if (!axes.TryAdd(axis.Id, new HashSet<string>(StringComparer.Ordinal)))
                 {
                     Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}", $"状態軸 ID '{axis.Id}' が重複しています。");
                     continue;
                 }
+                if (axis.States.Count == 0)
+                {
+                    Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}", $"状態軸 '{axis.Id}' には 1 件以上の状態が必要です。");
+                }
                 foreach (var state in axis.States)
                 {
+                    if (string.IsNullOrWhiteSpace(state.Id))
+                    {
+                        Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}", "状態 ID が空です。");
+                        continue;
+                    }
+                    if (string.IsNullOrWhiteSpace(state.Name))
+                    {
+                        Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}.{state.Id}", "状態名（name）が空です。");
+                    }
                     if (!axes[axis.Id].Add(state.Id))
                     {
                         Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}.{state.Id}", $"状態 ID '{state.Id}' が重複しています。");
@@ -149,6 +200,15 @@ public sealed class ModelValidator
         var tasks = new Dictionary<string, BusinessTask>(StringComparer.Ordinal);
         foreach (var task in model.Tasks)
         {
+            if (string.IsNullOrWhiteSpace(task.Id))
+            {
+                Error(diagnostics, task.SourceFile, "id", "作業 ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(task.Name))
+            {
+                Error(diagnostics, task.SourceFile, "name", "作業名（name）が空です。");
+            }
             if (!tasks.TryAdd(task.Id, task))
             {
                 Error(diagnostics, task.SourceFile, $"task:{task.Id}", $"作業 ID '{task.Id}' が重複しています。");
@@ -174,6 +234,10 @@ public sealed class ModelValidator
                     Error(diagnostics, task.SourceFile, $"objects:{objRef.Object}", $"未定義のビジネスオブジェクト '{objRef.Object}' を参照しています。");
                     continue;
                 }
+                if (objRef.Access.Count == 0)
+                {
+                    Error(diagnostics, task.SourceFile, $"objects:{objRef.Object}", "access には 1 件以上のアクセス種別が必要です。");
+                }
                 foreach (var acc in objRef.Access)
                 {
                     if (!ValidAccessKinds.Contains(acc))
@@ -197,6 +261,10 @@ public sealed class ModelValidator
                 {
                     Error(diagnostics, task.SourceFile, $"outcomes:{oc.Id}", $"作業結果 ID '{oc.Id}' が空または重複しています。");
                 }
+                if (string.IsNullOrWhiteSpace(oc.Name))
+                {
+                    Error(diagnostics, task.SourceFile, $"outcomes:{oc.Id}", "作業結果名（name）が空です。");
+                }
                 foreach (var sc in oc.StateChanges)
                 {
                     CheckStateRef(task.SourceFile, $"outcomes:{oc.Id}.state_changes", sc.Object, sc.Axis, sc.State);
@@ -208,6 +276,15 @@ public sealed class ModelValidator
         var bucIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var buc in model.BusinessUseCases)
         {
+            if (string.IsNullOrWhiteSpace(buc.Id))
+            {
+                Error(diagnostics, buc.SourceFile, "id", "ビジネスユースケース ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(buc.Name))
+            {
+                Error(diagnostics, buc.SourceFile, "name", "ビジネスユースケース名（name）が空です。");
+            }
             if (!bucIds.Add(buc.Id))
             {
                 Error(diagnostics, buc.SourceFile, $"buc:{buc.Id}", $"ビジネスユースケース ID '{buc.Id}' が重複しています。");
@@ -220,6 +297,15 @@ public sealed class ModelValidator
         var systemIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sys in model.Systems)
         {
+            if (string.IsNullOrWhiteSpace(sys.Id))
+            {
+                Error(diagnostics, sys.SourceFile, "id", "システム ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(sys.Name))
+            {
+                Error(diagnostics, sys.SourceFile, "name", "システム名（name）が空です。");
+            }
             if (!systemIds.Add(sys.Id))
             {
                 Error(diagnostics, sys.SourceFile, $"system:{sys.Id}", $"システム ID '{sys.Id}' が重複しています。");
@@ -230,6 +316,15 @@ public sealed class ModelValidator
         var uiTransitions = new Dictionary<string, Dictionary<string, ScreenTransition>>(StringComparer.Ordinal);
         foreach (var ui in model.UserInterfaces)
         {
+            if (string.IsNullOrWhiteSpace(ui.Id))
+            {
+                Error(diagnostics, ui.SourceFile, "id", "ユーザーインターフェース ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(ui.Name))
+            {
+                Error(diagnostics, ui.SourceFile, "name", "ユーザーインターフェース名（name）が空です。");
+            }
             if (!uis.TryAdd(ui.Id, ui))
             {
                 Error(diagnostics, ui.SourceFile, $"ui:{ui.Id}", $"ユーザーインターフェース ID '{ui.Id}' が重複しています。");
@@ -238,6 +333,15 @@ public sealed class ModelValidator
             var screenIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var screen in ui.Screens)
             {
+                if (string.IsNullOrWhiteSpace(screen.Id))
+                {
+                    Error(diagnostics, ui.SourceFile, "screens", "画面 ID が空です。");
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(screen.Name))
+                {
+                    Error(diagnostics, ui.SourceFile, $"screen:{screen.Id}", "画面名（name）が空です。");
+                }
                 if (!screenIds.Add(screen.Id))
                 {
                     Error(diagnostics, ui.SourceFile, $"screen:{screen.Id}", $"画面 ID '{screen.Id}' が重複しています。");
@@ -250,6 +354,15 @@ public sealed class ModelValidator
             var transMap = new Dictionary<string, ScreenTransition>(StringComparer.Ordinal);
             foreach (var tr in ui.Transitions)
             {
+                if (string.IsNullOrWhiteSpace(tr.Id))
+                {
+                    Error(diagnostics, ui.SourceFile, "transitions", "画面遷移 ID が空です。");
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(tr.Event))
+                {
+                    Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", "画面遷移の event が空です。");
+                }
                 if (!transMap.TryAdd(tr.Id, tr))
                 {
                     Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", $"画面遷移 ID '{tr.Id}' が重複しています。");
@@ -278,6 +391,15 @@ public sealed class ModelValidator
         var refinedBy = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var suc in model.SystemUseCases)
         {
+            if (string.IsNullOrWhiteSpace(suc.Id))
+            {
+                Error(diagnostics, suc.SourceFile, "id", "システムユースケース ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(suc.Name))
+            {
+                Error(diagnostics, suc.SourceFile, "name", "システムユースケース名（name）が空です。");
+            }
             if (!sucIds.Add(suc.Id))
             {
                 Error(diagnostics, suc.SourceFile, $"suc:{suc.Id}", $"システムユースケース ID '{suc.Id}' が重複しています。");
@@ -351,6 +473,11 @@ public sealed class ModelValidator
 
         foreach (var node in buc.Nodes)
         {
+            if (string.IsNullOrWhiteSpace(node.Id))
+            {
+                Error(diagnostics, buc.SourceFile, "nodes", "節点 ID が空です。");
+                continue;
+            }
             if (!nodes.TryAdd(node.Id, node))
             {
                 Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"節点 ID '{node.Id}' が重複しています。");
@@ -397,6 +524,11 @@ public sealed class ModelValidator
 
         foreach (var tr in buc.Transitions)
         {
+            if (string.IsNullOrWhiteSpace(tr.Id))
+            {
+                Error(diagnostics, buc.SourceFile, "transitions", "遷移 ID が空です。");
+                continue;
+            }
             if (!transitions.TryAdd(tr.Id, tr))
             {
                 hasDuplicateGraphIds = true;
@@ -514,8 +646,18 @@ public sealed class ModelValidator
 
         // Scenarios (validated with BPMN token semantics supporting fork/join parallelism)
         var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairs = new HashSet<(string First, string Second)>();
         foreach (var sc in buc.Scenarios)
         {
+            if (string.IsNullOrWhiteSpace(sc.Id))
+            {
+                Error(diagnostics, buc.SourceFile, "scenarios", "シナリオ ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(sc.Name))
+            {
+                Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", "シナリオ名（name）が空です。");
+            }
             if (!scenarioIds.Add(sc.Id))
             {
                 Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", $"シナリオ ID '{sc.Id}' が重複しています。");
@@ -523,6 +665,10 @@ public sealed class ModelValidator
             }
 
             var sim = ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc);
+            if (sim.Errors.Count == 0)
+            {
+                foreach (var pair in sim.CausalPairs) coveredPairs.Add(pair);
+            }
             foreach (var err in sim.Errors)
             {
                 if (hasDuplicateGraphIds && err == "節点または遷移の ID が重複しています。") continue;
@@ -534,6 +680,7 @@ public sealed class ModelValidator
             buc.SourceFile,
             buc.ExcludedPairs,
             id => transitions.TryGetValue(id, out var t) ? (t.From, t.To) : null,
+            coveredPairs,
             diagnostics);
     }
 
@@ -546,6 +693,11 @@ public sealed class ModelValidator
 
         foreach (var node in suc.Nodes)
         {
+            if (string.IsNullOrWhiteSpace(node.Id))
+            {
+                Error(diagnostics, suc.SourceFile, "nodes", "節点 ID が空です。");
+                continue;
+            }
             if (!nodes.TryAdd(node.Id, node))
             {
                 Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"節点 ID '{node.Id}' が重複しています。");
@@ -585,6 +737,11 @@ public sealed class ModelValidator
         var hasDuplicateGraphIds = nodes.Count != suc.Nodes.Count;
         foreach (var tr in suc.Transitions)
         {
+            if (string.IsNullOrWhiteSpace(tr.Id))
+            {
+                Error(diagnostics, suc.SourceFile, "transitions", "処理遷移 ID が空です。");
+                continue;
+            }
             if (!transitions.TryAdd(tr.Id, tr))
             {
                 hasDuplicateGraphIds = true;
@@ -679,8 +836,18 @@ public sealed class ModelValidator
         }
 
         var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairs = new HashSet<(string First, string Second)>();
         foreach (var sc in suc.Scenarios)
         {
+            if (string.IsNullOrWhiteSpace(sc.Id))
+            {
+                Error(diagnostics, suc.SourceFile, "scenarios", "シナリオ ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(sc.Name))
+            {
+                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", "シナリオ名（name）が空です。");
+            }
             if (!scenarioIds.Add(sc.Id))
             {
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"シナリオ ID '{sc.Id}' が重複しています。");
@@ -692,6 +859,10 @@ public sealed class ModelValidator
             }
             ValidateSystemScenarioSteps(suc.SourceFile, sc, diagnostics);
             var analysis = ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc);
+            if (analysis.Errors.Count == 0)
+            {
+                foreach (var pair in analysis.CausalPairs) coveredPairs.Add(pair);
+            }
             foreach (var error in analysis.Errors)
             {
                 if (hasDuplicateGraphIds && error == "節点または遷移の ID が重複しています。") continue;
@@ -703,6 +874,7 @@ public sealed class ModelValidator
             suc.SourceFile,
             suc.ExcludedPairs,
             id => transitions.TryGetValue(id, out var t) ? (t.From, t.To) : null,
+            coveredPairs,
             diagnostics);
     }
 
@@ -740,8 +912,18 @@ public sealed class ModelValidator
         }
 
         var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairs = new HashSet<(string First, string Second)>();
         foreach (var sc in suc.Scenarios)
         {
+            if (string.IsNullOrWhiteSpace(sc.Id))
+            {
+                Error(diagnostics, suc.SourceFile, "scenarios", "シナリオ ID が空です。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(sc.Name))
+            {
+                Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", "シナリオ名（name）が空です。");
+            }
             if (!scenarioIds.Add(sc.Id))
             {
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"シナリオ ID '{sc.Id}' が重複しています。");
@@ -753,6 +935,10 @@ public sealed class ModelValidator
             }
             ValidateSystemScenarioSteps(suc.SourceFile, sc, diagnostics);
             var analysis = ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc, ui);
+            if (analysis.Errors.Count == 0)
+            {
+                foreach (var pair in analysis.CausalPairs) coveredPairs.Add(pair);
+            }
             foreach (var error in analysis.Errors)
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", error);
         }
@@ -767,6 +953,7 @@ public sealed class ModelValidator
                 && !string.Equals(t.From, t.To, StringComparison.Ordinal)
                     ? (t.From, t.To)
                     : null,
+            coveredPairs,
             diagnostics);
     }
 
@@ -774,6 +961,7 @@ public sealed class ModelValidator
         string sourceFile,
         List<ExcludedTransitionPair> excludedPairs,
         Func<string, (string From, string To)?> resolveEndpoints,
+        HashSet<(string First, string Second)> coveredPairs,
         List<Diagnostic> diagnostics)
     {
         var seen = new HashSet<(string First, string Second)>();
@@ -793,6 +981,7 @@ public sealed class ModelValidator
             if (!seen.Add((ex.First, ex.Second)))
             {
                 Error(diagnostics, sourceFile, loc, $"対象外ペア '{ex.First} -> {ex.Second}' が重複しています。");
+                continue;
             }
             var firstEp = resolveEndpoints(ex.First);
             var secondEp = resolveEndpoints(ex.Second);
@@ -809,6 +998,15 @@ public sealed class ModelValidator
             if (!string.Equals(firstEp.Value.To, secondEp.Value.From, StringComparison.Ordinal))
             {
                 Error(diagnostics, sourceFile, loc, $"excluded_pairs の '{ex.First}' (→{firstEp.Value.To}) と '{ex.Second}' ({secondEp.Value.From}→) は連続する遷移ではありません。");
+                continue;
+            }
+            if (coveredPairs.Contains((ex.First, ex.Second)))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticSeverity.Info,
+                    sourceFile,
+                    loc,
+                    $"対象外ペア '{ex.First} -> {ex.Second}' は既にシナリオで通過済みのため、excluded_pairs から削除できます。"));
             }
         }
     }

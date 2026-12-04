@@ -3,6 +3,7 @@ using System.Text.Json;
 using BizSpec.Cli;
 using BizSpec.Core.Editing;
 using BizSpec.Core.Loading;
+using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
 
@@ -322,5 +323,445 @@ public sealed class SaveSafetyTests : IDisposable
             expectedVersion = FileRevision.Read(layoutPath),
         });
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, layoutBad.StatusCode);
+    }
+
+    [Fact]
+    public void ClassDiagramPatcherFollowsBandsEdgesAndInheritancesWhenNodesMove()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "layouts"));
+        var layoutPath = Path.Combine(_root, "layouts/class-diagram.yaml");
+        File.WriteAllText(layoutPath, """
+            # レイアウトコメント
+            views:
+              all:
+                bands:
+                  "コア": { x: 40, y: 50, w: 500, h: 300 }
+                  "未移動": { x: 700, y: 50, w: 240, h: 160 }
+                nodes:
+                  parent: { x: 80, y: 100, w: 180, h: 60 }
+                  child: { x: 320, y: 240, w: 180, h: 60 }
+                  other: { x: 730, y: 100, w: 180, h: 60 }
+                edges:
+                  - from: parent
+                    to: child
+                    from_side: top
+                    to_side: top
+                    from_pos: 160
+                    to_pos: 400
+                    points: [[160, 80], [400, 80]]
+                    label_pos: [280, 70]
+                  - from: other
+                    to: other
+                    from_side: right
+                    to_side: right
+                    from_pos: 130
+                    to_pos: 130
+                    label_pos: [940, 130]
+                inheritances:
+                  parent:
+                    side: bottom
+                    anchor: 170
+                    bus: 200
+                    bus_x: 290
+                    child_anchors:
+                      child: 270
+                    label: 継承
+                    label_pos: [250, 190]
+            """);
+
+        var patcher = new ClassDiagramLayoutPatcher();
+        // parent を (+40, +20)、child を (+40, +20) へ平行移動（other は未移動）
+        var res1 = patcher.ApplyUpdate(_root, new ClassDiagramLayoutUpdateRequest(
+            "all",
+            new Dictionary<string, NodeLayoutUpdate>
+            {
+                ["parent"] = new(120, 120),
+                ["child"] = new(360, 260),
+                ["other"] = new(730, 100),
+            },
+            Reset: false,
+            ExpectedVersion: FileRevision.Read(layoutPath)));
+        Assert.True(res1.Success, res1.ErrorMessage);
+
+        var yaml1 = File.ReadAllText(layoutPath);
+        Assert.Contains("# レイアウトコメント", yaml1);
+        var deserializer = new YamlDotNet.Serialization.DeserializerBuilder()
+            .WithNamingConvention(YamlDotNet.Serialization.NamingConventions.UnderscoredNamingConvention.Instance)
+            .Build();
+        var parsed1 = deserializer.Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(yaml1);
+        var view1 = parsed1.Views["all"];
+
+        // バンド「コア」が (+40, +20) 平行移動し、「未移動」はそのまま
+        Assert.Equal(80, view1.Bands["コア"].X);
+        Assert.Equal(70, view1.Bands["コア"].Y);
+        Assert.Equal(500, view1.Bands["コア"].W);
+        Assert.Equal(300, view1.Bands["コア"].H);
+        Assert.Equal(700, view1.Bands["未移動"].X);
+
+        // エッジ0が (+40, +20) 平行移動し、エッジ1は不変
+        Assert.Equal(200, view1.Edges[0].FromPos);
+        Assert.Equal(440, view1.Edges[0].ToPos);
+        Assert.Equal(new[] { 200.0, 100.0 }, view1.Edges[0].Points[0]);
+        Assert.Equal(new[] { 440.0, 100.0 }, view1.Edges[0].Points[1]);
+        Assert.Equal(new[] { 320.0, 90.0 }, view1.Edges[0].LabelPos);
+        Assert.Equal(130, view1.Edges[1].FromPos);
+
+        // 継承レイアウトも追従
+        var inh1 = view1.Inheritances["parent"];
+        Assert.Equal(210, inh1.Anchor);
+        Assert.Equal(220, inh1.Bus);
+        Assert.Equal(330, inh1.BusX);
+        Assert.Equal(290, inh1.ChildAnchors!["child"]);
+        Assert.Equal(new[] { 290.0, 210.0 }, inh1.LabelPos);
+
+        // さらに child だけを (+60, 0) 移動したとき、エッジの片端とバンド幅が追従すること
+        var res2 = patcher.ApplyUpdate(_root, new ClassDiagramLayoutUpdateRequest(
+            "all",
+            new Dictionary<string, NodeLayoutUpdate>
+            {
+                ["parent"] = new(120, 120),
+                ["child"] = new(420, 260),
+                ["other"] = new(730, 100),
+            },
+            Reset: false,
+            ExpectedVersion: res1.NewVersion));
+        Assert.True(res2.Success, res2.ErrorMessage);
+
+        var view2 = deserializer.Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(File.ReadAllText(layoutPath)).Views["all"];
+        Assert.Equal(560, view2.Bands["コア"].W);
+        Assert.Equal(200, view2.Edges[0].FromPos);
+        Assert.Equal(500, view2.Edges[0].ToPos);
+        Assert.Equal(new[] { 200.0, 100.0 }, view2.Edges[0].Points[0]);
+        Assert.Equal(new[] { 500.0, 100.0 }, view2.Edges[0].Points[1]);
+        Assert.Equal(new[] { 350.0, 90.0 }, view2.Edges[0].LabelPos);
+    }
+
+    [Fact]
+    public void YamlTextPatcherHandlesScalarAliasAnchorAndTagWithoutBreakingReferences()
+    {
+        var manifestPath = Path.Combine(_root, "bizspec.yaml");
+        File.WriteAllText(manifestPath, """
+            schema_version: "0.1"
+            name: &shared 共通名
+            summary: *shared
+            """);
+
+        var validator = new ModelValidator();
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+
+        var patcher = new YamlTextPatcher();
+
+        // 1. エイリアス側 (summary: *shared) を編集しても、アンカー定義 (name: &shared) を壊さず保存できること
+        var resAlias = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "bizspec.yaml", ["summary"], "新しい概要", FileRevision.Read(manifestPath)));
+        Assert.True(resAlias.Success, resAlias.ErrorMessage);
+        var afterAlias = validator.LoadAndValidate(_root);
+        Assert.True(afterAlias.IsValid, string.Join(Environment.NewLine, afterAlias.Errors));
+        Assert.Equal("共通名", afterAlias.Model!.Manifest.Name);
+        Assert.Equal("新しい概要", afterAlias.Model.Manifest.Summary);
+        Assert.Contains("name: &shared 共通名", File.ReadAllText(manifestPath));
+
+        // 2. アンカー定義側 (name: &shared) を編集しても、外部エイリアス (summary: *shared) を壊さず独立更新できること
+        File.WriteAllText(manifestPath, """
+            schema_version: "0.1"
+            name: &shared 共通名
+            summary: *shared
+            """);
+        var resAnchor = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "bizspec.yaml", ["name"], "変更後の名前", FileRevision.Read(manifestPath)));
+        Assert.True(resAnchor.Success, resAnchor.ErrorMessage);
+        var afterAnchor = validator.LoadAndValidate(_root);
+        Assert.True(afterAnchor.IsValid, string.Join(Environment.NewLine, afterAnchor.Errors));
+        Assert.Equal("変更後の名前", afterAnchor.Model!.Manifest.Name);
+        Assert.Equal("共通名", afterAnchor.Model.Manifest.Summary);
+
+        // 3. アンカー付きブロックスカラー (コメント付き) と明示タグ !!str 付きスカラー
+        File.WriteAllText(manifestPath, """
+            schema_version: "0.1"
+            name: !!str 123
+            summary: &blk | # 説明コメント
+              1行目
+              2行目
+            """);
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        var resTag = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "bizspec.yaml", ["name"], "タグ付き更新", FileRevision.Read(manifestPath)));
+        Assert.True(resTag.Success, resTag.ErrorMessage);
+        var resBlock = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "bizspec.yaml", ["summary"], "更新1行目\n更新2行目\n", resTag.NewVersion));
+        Assert.True(resBlock.Success, resBlock.ErrorMessage);
+        var textAfterBlock = File.ReadAllText(manifestPath);
+        Assert.Contains("# 説明コメント", textAfterBlock);
+        var afterBlock = validator.LoadAndValidate(_root);
+        Assert.True(afterBlock.IsValid, string.Join(Environment.NewLine, afterBlock.Errors));
+        Assert.Equal("タグ付き更新", afterBlock.Model!.Manifest.Name);
+        Assert.Equal("更新1行目\n更新2行目\n", afterBlock.Model.Manifest.Summary.Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public void YamlTextPatcherHandlesSequenceAndMappingAliasesIncludingOptionalKeyInsertion()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(_root, "business", "use-cases"));
+        Directory.CreateDirectory(Path.Combine(_root, "systems", "app", "use-cases"));
+
+        File.WriteAllText(Path.Combine(_root, "business", "actors.yaml"), "actors: [{ id: u, name: 担当者 }]\n");
+        File.WriteAllText(Path.Combine(_root, "business", "tasks", "run.yaml"), """
+            id: run
+            name: 実行
+            kind: service
+            actor: u
+            outcomes: [{ id: ok, name: 完了 }]
+            """);
+        var bucPath = Path.Combine(_root, "business", "use-cases", "flow.yaml");
+        File.WriteAllText(bucPath, """
+            id: flow
+            name: 業務フロー
+            preconditions: &shared_pre
+              - 共通前提1
+            nodes:
+              - { id: s, kind: start }
+              - { id: t, kind: task, task: run }
+              - { id: e, kind: end, name: 完了 }
+            transitions:
+              - { id: tr1, from: s, to: t }
+              - { id: tr2, from: t, outcome: ok, to: e }
+            scenarios:
+              - id: sc1
+                name: 正常
+                preconditions: *shared_pre
+                path: [tr1, tr2]
+                steps: ["実行する"]
+            """);
+        File.WriteAllText(Path.Combine(_root, "systems", "app", "system.yaml"), "id: app\nname: App\n");
+        var sucPath = Path.Combine(_root, "systems", "app", "use-cases", "run.yaml");
+        File.WriteAllText(sucPath, """
+            id: run
+            kind: service
+            refines: run
+            name: 実行処理
+            nodes:
+              - { id: s, kind: start }
+              - { id: a1, kind: action, name: 処理1, description: 説明する }
+              - { id: e, kind: end, outcome: ok }
+            transitions:
+              - { id: t1, from: s, to: a1 }
+              - { id: t2, from: a1, to: e }
+            scenarios:
+              - id: sc1
+                name: 正常
+                outcome: ok
+                path: [t1, t2]
+                steps:
+                  - &step1 { system: 初期応答 }
+                  - *step1
+            """);
+
+        var validator = new ModelValidator();
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        var patcher = new YamlTextPatcher();
+
+        // シーケンスエイリアス (*shared_pre) 経由の編集で、元の preconditions が変わらないこと
+        var resSeq = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "business/use-cases/flow.yaml",
+            ["scenarios", "id=sc1", "preconditions", "0"],
+            "シナリオ固有前提",
+            FileRevision.Read(bucPath)));
+        Assert.True(resSeq.Success, resSeq.ErrorMessage);
+
+        // マッピングエイリアス (*step1) 経由の既存キー編集＋省略キー新規挿入で、1番目が変わらないこと
+        var resMapEdit = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "systems/app/use-cases/run.yaml",
+            ["scenarios", "id=sc1", "steps", "1", "system"],
+            "2番目の応答",
+            FileRevision.Read(sucPath)));
+        Assert.True(resMapEdit.Success, resMapEdit.ErrorMessage);
+
+        var resMapInsert = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "systems/app/use-cases/run.yaml",
+            ["scenarios", "id=sc1", "steps", "1", "actor"],
+            "2番目の操作",
+            resMapEdit.NewVersion));
+        Assert.True(resMapInsert.Success, resMapInsert.ErrorMessage);
+
+        var after = validator.LoadAndValidate(_root);
+        Assert.True(after.IsValid, string.Join(Environment.NewLine, after.Errors));
+        var buc = Assert.Single(after.Model!.BusinessUseCases);
+        Assert.Equal("共通前提1", buc.Preconditions[0]);
+        Assert.Equal("シナリオ固有前提", buc.Scenarios[0].Preconditions[0]);
+        var suc = Assert.Single(after.Model.SystemUseCases);
+        Assert.Equal("初期応答", suc.Scenarios[0].Steps[0].System);
+        Assert.Null(suc.Scenarios[0].Steps[0].Actor);
+        Assert.Equal("2番目の応答", suc.Scenarios[0].Steps[1].System);
+        Assert.Equal("2番目の操作", suc.Scenarios[0].Steps[1].Actor);
+    }
+
+    [Fact]
+    public void ClassDiagramPatcherHandlesAnchorAndAliasAcrossNodesAndViews()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "layouts"));
+        var layoutPath = Path.Combine(_root, "layouts/class-diagram.yaml");
+        File.WriteAllText(layoutPath, """
+            views:
+              all:
+                nodes:
+                  a: &pos { x: 100, y: 100 }
+                  b: *pos
+              "group:core":
+                nodes:
+                  a: *pos
+            """);
+
+        var patcher = new ClassDiagramLayoutPatcher();
+        var deserializer = new YamlDotNet.Serialization.DeserializerBuilder()
+            .WithNamingConvention(YamlDotNet.Serialization.NamingConventions.UnderscoredNamingConvention.Instance)
+            .Build();
+
+        // 1. エイリアス側 b だけ移動しても a や他ビューが動かないこと
+        var r1 = patcher.ApplyUpdate(_root, new ClassDiagramLayoutUpdateRequest(
+            "all",
+            new Dictionary<string, NodeLayoutUpdate>
+            {
+                ["a"] = new(100, 100),
+                ["b"] = new(240, 180),
+            },
+            Reset: false,
+            ExpectedVersion: FileRevision.Read(layoutPath)));
+        Assert.True(r1.Success, r1.ErrorMessage);
+        var l1 = deserializer.Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(File.ReadAllText(layoutPath));
+        Assert.Equal(100, l1.Views["all"].Nodes["a"].X);
+        Assert.Equal(240, l1.Views["all"].Nodes["b"].X);
+        Assert.Equal(100, l1.Views["group:core"].Nodes["a"].X);
+
+        // 2. アンカー定義側 a だけ移動しても他ビューの *pos が連動せず壊れないこと
+        var r2 = patcher.ApplyUpdate(_root, new ClassDiagramLayoutUpdateRequest(
+            "all",
+            new Dictionary<string, NodeLayoutUpdate>
+            {
+                ["a"] = new(320, 140),
+                ["b"] = new(240, 180),
+            },
+            Reset: false,
+            ExpectedVersion: r1.NewVersion));
+        Assert.True(r2.Success, r2.ErrorMessage);
+        var l2 = deserializer.Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(File.ReadAllText(layoutPath));
+        Assert.Equal(320, l2.Views["all"].Nodes["a"].X);
+        Assert.Equal(100, l2.Views["group:core"].Nodes["a"].X);
+
+        // 3. アンカー定義を含むビュー all をリセットしても、別ビューが参照していたアンカーが壊れないこと
+        File.WriteAllText(layoutPath, """
+            views:
+              all:
+                nodes:
+                  a: &pos2 { x: 150, y: 160 }
+              "group:core":
+                nodes:
+                  a: *pos2
+            """);
+        var r3 = patcher.ApplyUpdate(_root, new ClassDiagramLayoutUpdateRequest(
+            "all",
+            new Dictionary<string, NodeLayoutUpdate>(),
+            Reset: true,
+            ExpectedVersion: FileRevision.Read(layoutPath)));
+        Assert.True(r3.Success, r3.ErrorMessage);
+        var l3 = deserializer.Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(File.ReadAllText(layoutPath));
+        Assert.False(l3.Views.ContainsKey("all"));
+        Assert.Equal(150, l3.Views["group:core"].Nodes["a"].X);
+        Assert.Equal(160, l3.Views["group:core"].Nodes["a"].Y);
+    }
+
+    [Fact]
+    public void YamlTextPatcherHandlesNextLineAnchorTagCommentsEmptyTaggedScalarsAndShadowedAnchors()
+    {
+        var manifestPath = Path.Combine(_root, "bizspec.yaml");
+        var validator = new ModelValidator();
+        var patcher = new YamlTextPatcher();
+
+        // 1. 改行後に値があるアンカー定義 (name: &a\n  old) + コメント保持
+        File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: &a # 名前コメント\n  元の名前\nsummary: *a\n");
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        var r1 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "新しい名前", FileRevision.Read(manifestPath)));
+        Assert.True(r1.Success, r1.ErrorMessage);
+        var t1 = File.ReadAllText(manifestPath);
+        Assert.Contains("# 名前コメント", t1);
+        var v1 = validator.LoadAndValidate(_root);
+        Assert.True(v1.IsValid, string.Join(Environment.NewLine, v1.Errors));
+        Assert.Equal("新しい名前", v1.Model!.Manifest.Name);
+        Assert.Equal("元の名前", v1.Model.Manifest.Summary);
+
+        // 2. 改行後に値がある明示タグ (name: !!str\n  123) と空タグスカラー (summary: !!str)
+        File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: !!str # タグコメント\n  123\nsummary: !!str\n");
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        var r2 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "更新名", FileRevision.Read(manifestPath)));
+        Assert.True(r2.Success, r2.ErrorMessage);
+        var r3 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["summary"], "追記概要", r2.NewVersion));
+        Assert.True(r3.Success, r3.ErrorMessage);
+        var t3 = File.ReadAllText(manifestPath);
+        Assert.Contains("# タグコメント", t3);
+        var v3 = validator.LoadAndValidate(_root);
+        Assert.True(v3.IsValid, string.Join(Environment.NewLine, v3.Errors));
+        Assert.Equal("更新名", v3.Model!.Manifest.Name);
+        Assert.Equal("追記概要", v3.Model.Manifest.Summary);
+
+        // 3. 改行後にブロックスカラーがあるアンカー定義 (name: &a\n  |\n    old)
+        File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: &a\n  |\n    元の名前\nsummary: *a\n");
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        var r4 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "変更後\n", FileRevision.Read(manifestPath)));
+        Assert.True(r4.Success, r4.ErrorMessage);
+        var v4 = validator.LoadAndValidate(_root);
+        Assert.True(v4.IsValid, string.Join(Environment.NewLine, v4.Errors));
+        Assert.Equal("変更後\n", v4.Model!.Manifest.Name.Replace("\r\n", "\n"));
+        Assert.Equal("元の名前\n", v4.Model.Manifest.Summary.Replace("\r\n", "\n"));
+
+        // 4. 同名アンカー再定義 (shadowing) で無関係な前半のエイリアスを誤展開しないこと
+        var actorsPath = Path.Combine(_root, "business", "actors.yaml");
+        File.WriteAllText(actorsPath, """
+            actors:
+              - id: a1
+                name: &n 名前1
+                role: *n
+              - id: a2
+                name: &n 名前2
+                role: *n
+            """);
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        var r5 = patcher.ApplyEdit(_root, new YamlEditRequest("business/actors.yaml", ["actors", "id=a2", "name"], "変更2", FileRevision.Read(actorsPath)));
+        Assert.True(r5.Success, r5.ErrorMessage);
+        var actorsText = File.ReadAllText(actorsPath);
+        Assert.Contains("name: &n 名前1", actorsText);
+        Assert.Contains("role: *n", actorsText);
+        var v5 = validator.LoadAndValidate(_root);
+        Assert.True(v5.IsValid, string.Join(Environment.NewLine, v5.Errors));
+        Assert.Equal("名前1", v5.Model!.Actors[0].Name);
+        Assert.Equal("名前1", v5.Model.Actors[0].Role);
+        Assert.Equal("変更2", v5.Model.Actors[1].Name);
+        Assert.Equal("名前2", v5.Model.Actors[1].Role);
+    }
+
+    [Fact]
+    public void YamlTextPatcherHandlesBlockScalarTrailingBlankLinesAndSpaceOnlyLines()
+    {
+        var manifestPath = Path.Combine(_root, "bizspec.yaml");
+        var validator = new ModelValidator();
+        var patcher = new YamlTextPatcher();
+
+        // 空行とコメントが続くブロックスカラーで末尾改行2つ以上を正確に往復しコメントも保持すること
+        File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: |+\n  元の名前\n\n# 保持コメント\nsummary: 概要\n");
+        Assert.True(validator.LoadAndValidate(_root).IsValid);
+
+        var r1 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "新しい名前\n\n", FileRevision.Read(manifestPath)));
+        Assert.True(r1.Success, r1.ErrorMessage);
+        Assert.Contains("# 保持コメント", File.ReadAllText(manifestPath));
+        var v1 = validator.LoadAndValidate(_root);
+        Assert.True(v1.IsValid, string.Join(Environment.NewLine, v1.Errors));
+        Assert.Equal("新しい名前\n\n", v1.Model!.Manifest.Name.Replace("\r\n", "\n"));
+        Assert.Equal("概要", v1.Model.Manifest.Summary);
+
+        // 先頭行がスペースのみの複数行値も安全に往復できること
+        var r2 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "   \n2行目\n", r1.NewVersion));
+        Assert.True(r2.Success, r2.ErrorMessage);
+        var v2 = validator.LoadAndValidate(_root);
+        Assert.True(v2.IsValid, string.Join(Environment.NewLine, v2.Errors));
+        Assert.Equal("   \n2行目\n", v2.Model!.Manifest.Name.Replace("\r\n", "\n"));
     }
 }

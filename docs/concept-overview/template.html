@@ -77,6 +77,9 @@ td.ref { white-space: nowrap; color: var(--muted); font-size: 13px; }
 ul.plain, ol.steps { margin: 0; padding-left: 1.3em; } ul.plain { list-style: none; padding-left: 0; }
 ul.plain li, ol.steps li { margin: 2px 0; }
 .ex td b { font-weight: 600; }
+.step-table .step-num { width: 42px; text-align: center; color: var(--muted); white-space: nowrap; }
+.step-table .step-col { width: calc(50% - 21px); }
+.step-empty { color: var(--muted); }
 
 .fo { fill: none; stroke: var(--muted); stroke-width: 1.1; } .fam { fill: var(--muted); }
 .fbo { fill: var(--sheet); stroke: var(--muted); stroke-width: 1.1; } .fno { fill: var(--muted); font-size: 13px; font-weight: 600; }
@@ -92,7 +95,7 @@ ul.plain li, ol.steps li { margin: 2px 0; }
   <header>
     <h1>bizspec 概念モデル全体図</h1>
   </header>
-  <p>論理モデルは、ビジネスレイヤーとシステムレイヤーで構成します。どのユースケースも、節点と遷移からなる静的モデルと、遷移を選んで並べた動的モデル（シナリオ）で表します。実装ビューは、論理モデルの概念をBPMNとUMLのどの要素で表すかを示します。</p>
+  <p>論理モデルはビジネスレイヤーとシステムレイヤーで構成します。各ユースケースは節点と遷移からなる静的モデルと、遷移を選んで並べた動的モデル（シナリオ）で表します。実装ビューは論理モデルの概念をBPMNとUMLのどの要素で表すかを示します。</p>
   <ul class="legend" aria-label="凡例">
     <li><span class="sw new"></span>確定（太い枠、ADR-xx は決定記録の番号）</li>
     <li><span class="sw prop"></span>提案（破線の枠）</li>
@@ -107,7 +110,7 @@ ul.plain li, ol.steps li { margin: 2px 0; }
     <div class="scroll">
 <!--SVG-->
     </div>
-    <figcaption>左が論理モデル、右が実装ビューです。ビジネスレイヤーは、節点と作業遷移で静的モデルを表します。システムレイヤーでは、ユーザーインターフェースが画面と画面遷移を持ち、ユーザーユースケースがその一部を範囲として指します。サービスユースケースは、処理と処理遷移を持ちます。実装ビューの要素は、破線の矢印で論理モデルの概念を指します。</figcaption>
+    <figcaption>左が論理モデル、右が実装ビューです。ビジネスレイヤーは節点と作業遷移で静的モデルを表し、並行分岐と合流はトークン実行モデルで全枝の完了を検証します（ADR-41）。システムレイヤーはシステム単位でユーザーインターフェースとシステムユースケースを持ちます（ADR-34）。ユーザーインターフェースは画面と画面遷移を持ち、全画面共通の内部遷移も含みます（ADR-39）。ユーザーユースケースはその一部を範囲として指し、サービスユースケースは処理と処理遷移を持ちます。網羅率は単一遷移・連続する2遷移（理由付き対象外宣言）と横断指標で評価します（ADR-40）。実装ビューの要素は破線の矢印で論理モデルの概念を指し、ビジネスオブジェクトの構造はUMLのクラス図で表します（ADR-36）。</figcaption>
   </figure>
 <!--EX-->
 <!--SYSEX-->

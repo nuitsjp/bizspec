@@ -1,11 +1,9 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using BizSpec.Core.Loading;
 using BizSpec.Core.Validation;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
-using YamlDotNet.RepresentationModel;
 
 namespace BizSpec.Core.Editing;
 
@@ -23,18 +21,10 @@ public sealed record YamlEditResult(
 
 /// <summary>
 /// 分割 YAML ファイルの対象スカラー値だけを最小差分で書き戻すパッチャー。
-/// コメント・他行のインデント・フロースタイル書式を壊さない。
+/// コメント・他行のインデント・フロースタイル書式・アンカーとエイリアスを壊さない。
 /// </summary>
 public sealed class YamlTextPatcher
 {
-    private static readonly HashSet<string> YamlReservedScalars = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "true", "false", "null", "~", "yes", "no", "on", "off",
-        ".nan", ".inf", "+.inf", "-.inf",
-    };
-
-    private static readonly Regex YamlNumericPrefixRegex = new(@"^[+-]?(?:0[xXoO][0-9a-fA-F]+|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\.[0-9]+(?:[eE][+-]?[0-9]+)?)\z", RegexOptions.Compiled);
-
     public YamlEditResult ApplyEdit(string modelRootDir, YamlEditRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.File) || request.Path is null || request.Path.Count == 0)
@@ -88,11 +78,10 @@ public sealed class YamlTextPatcher
     public string? PatchText(string yamlText, IReadOnlyList<string> pathSegments, string newValue, out string? error)
     {
         error = null;
-        YamlStream stream;
+        YamlSourceDocument doc;
         try
         {
-            stream = new YamlStream();
-            stream.Load(new StringReader(yamlText));
+            doc = YamlSourceTree.Parse(yamlText);
         }
         catch (Exception ex)
         {
@@ -100,103 +89,156 @@ public sealed class YamlTextPatcher
             return null;
         }
 
-        if (stream.Documents.Count == 0)
-        {
-            error = "YAML ドキュメントが空です。";
-            return null;
-        }
+        var workingText = yamlText;
+        var resolved = YamlSourceTree.Resolve(doc.Root, pathSegments);
 
         string result;
-        var target = ResolveNode(stream.Documents[0].RootNode, pathSegments, out var resolveError);
-        if (target is null)
+        if (resolved.FirstAlias is not null)
         {
-            // 省略された任意項目（summary / description / expected 等）への書き戻し時は
-            // 親マッピングが存在すれば最小差分でキーを新規挿入する。
-            var lastSeg = pathSegments[^1];
-            if (IsInsertableMappingKey(lastSeg))
-            {
-                var parent = pathSegments.Count == 1
-                    ? stream.Documents[0].RootNode
-                    : ResolveNode(stream.Documents[0].RootNode, pathSegments.Take(pathSegments.Count - 1).ToList(), out _);
-                if (parent is YamlMappingNode parentMap)
-                {
-                    var inserted = InsertMappingKey(yamlText, parentMap, lastSeg, newValue, out error);
-                    if (inserted is null)
-                    {
-                        return null;
-                    }
-                    result = inserted;
-                }
-                else
-                {
-                    error = resolveError;
-                    return null;
-                }
-            }
-            else
-            {
-                error = resolveError;
-                return null;
-            }
-        }
-        else
-        {
-            if (target is not YamlScalarNode scalar)
+            // パス上にエイリアス (*anchor) がある場合は参照先アンカーを触らず、エイリアス自身の位置だけを実体化・更新する
+            var alias = resolved.FirstAlias;
+            var allowInsert = resolved.Target is null
+                && IsInsertableMappingKey(pathSegments[^1])
+                && resolved.Parent is YamlSourceMapping;
+            if (resolved.Target is not null && resolved.Target is not YamlSourceScalar)
             {
                 error = "編集対象がスカラー文字列ではありません。";
                 return null;
             }
-
-            var start = (int)scalar.Start.Index;
-            var end = (int)scalar.End.Index;
-            if (start < 0 || end < start || end > yamlText.Length)
+            if (resolved.Target is null && !allowInsert)
             {
-                error = "YAML ノードの位置を特定できませんでした。";
+                error = resolved.Error ?? "編集対象が見つかりません。";
                 return null;
             }
 
-            if (scalar.Style is ScalarStyle.Literal or ScalarStyle.Folded)
+            var replacement = resolved.RemainingAfterAlias.Count == 0
+                ? FormatScalar(newValue, "")
+                : YamlSourceTree.CloneAndPatchScalarToFlow(alias.Target, resolved.RemainingAfterAlias, newValue, allowInsert, out error);
+            if (replacement is null)
             {
-                var patchedBlock = PatchBlockScalar(yamlText, scalar, start, end, newValue, out error);
-                if (patchedBlock is null)
+                return null;
+            }
+            result = string.Concat(workingText.AsSpan(0, alias.StartIndex), replacement, workingText.AsSpan(alias.EndIndex));
+        }
+        else
+        {
+            // 編集対象またはその祖先に外部から参照されているアンカーがある場合、外部エイリアスを先に展開して保護する
+            var affectedAnchors = new HashSet<YamlSourceNode>(ReferenceEqualityComparer.Instance);
+            foreach (var anc in resolved.Ancestors)
+            {
+                if (!string.IsNullOrEmpty(anc.Anchor)) affectedAnchors.Add(anc);
+            }
+            if (resolved.Target is not null && !string.IsNullOrEmpty(resolved.Target.Anchor))
+            {
+                affectedAnchors.Add(resolved.Target);
+            }
+
+            if (affectedAnchors.Count > 0)
+            {
+                var rangeNode = resolved.Target ?? resolved.Parent ?? doc.Root;
+                var rangeStart = rangeNode.AnchorTokenStart >= 0 ? Math.Min(rangeNode.AnchorTokenStart, rangeNode.StartIndex) : rangeNode.StartIndex;
+                var rangeEnd = YamlSourceTree.ComputeEnd(workingText, rangeNode);
+                var detached = YamlSourceTree.DetachExternalAliases(workingText, doc, affectedAnchors, rangeStart, rangeEnd);
+                if (!string.Equals(detached, workingText, StringComparison.Ordinal))
                 {
+                    workingText = detached;
+                    doc = YamlSourceTree.Parse(workingText);
+                    resolved = YamlSourceTree.Resolve(doc.Root, pathSegments);
+                }
+            }
+
+            if (resolved.Target is null)
+            {
+                // 省略された任意項目（summary / description / expected 等）への書き戻し時は
+                // 親マッピングが存在すれば最小差分でキーを新規挿入する。
+                var lastSeg = pathSegments[^1];
+                if (IsInsertableMappingKey(lastSeg))
+                {
+                    var parentRes = pathSegments.Count == 1
+                        ? new YamlResolveResult(doc.Root, null, null, [], [], null)
+                        : YamlSourceTree.Resolve(doc.Root, pathSegments.Take(pathSegments.Count - 1).ToList());
+                    if (parentRes.Target is YamlSourceMapping parentMap)
+                    {
+                        var inserted = InsertMappingKey(workingText, parentMap, lastSeg, newValue, out error);
+                        if (inserted is null)
+                        {
+                            return null;
+                        }
+                        result = inserted;
+                    }
+                    else
+                    {
+                        error = resolved.Error;
+                        return null;
+                    }
+                }
+                else
+                {
+                    error = resolved.Error;
                     return null;
                 }
-                result = patchedBlock;
             }
             else
             {
-                // Preserve any trailing newline or whitespace outside the scalar value
-                while (end > start && (yamlText[end - 1] == '\n' || yamlText[end - 1] == '\r'))
+                if (resolved.Target is not YamlSourceScalar scalar)
                 {
-                    end--;
+                    error = "編集対象がスカラー文字列ではありません。";
+                    return null;
                 }
 
-                // Reject accidental trailing comment capture on plain scalars
-                var originalSlice = yamlText[start..end];
-                var trimmedEnd = end;
-                while (trimmedEnd > start && (yamlText[trimmedEnd - 1] == ' ' || yamlText[trimmedEnd - 1] == '\t'))
+                var start = SkipScalarProperties(workingText, scalar);
+                var end = scalar.EndIndex;
+                if (start < 0 || end < start || end > workingText.Length)
                 {
-                    trimmedEnd--;
+                    error = "YAML ノードの位置を特定できませんでした。";
+                    return null;
                 }
-                end = trimmedEnd;
 
-                var formatted = FormatScalar(newValue, originalSlice);
-                result = string.Concat(yamlText.AsSpan(0, start), formatted, yamlText.AsSpan(end));
+                if (scalar.Style is ScalarStyle.Literal or ScalarStyle.Folded)
+                {
+                    var patchedBlock = PatchBlockScalar(workingText, scalar, start, end, newValue, out error);
+                    if (patchedBlock is null)
+                    {
+                        return null;
+                    }
+                    result = patchedBlock;
+                }
+                else
+                {
+                    // Preserve any trailing newline or whitespace outside the scalar value
+                    while (end > start && (workingText[end - 1] == '\n' || workingText[end - 1] == '\r'))
+                    {
+                        end--;
+                    }
+
+                    // Reject accidental trailing comment capture on plain scalars
+                    var originalSlice = workingText[start..end];
+                    var trimmedEnd = end;
+                    while (trimmedEnd > start && (workingText[trimmedEnd - 1] == ' ' || workingText[trimmedEnd - 1] == '\t'))
+                    {
+                        trimmedEnd--;
+                    }
+                    end = trimmedEnd;
+
+                    var formatted = FormatScalar(newValue, originalSlice);
+                    // タグ・アンカーのみで値本体が空のスカラー（例: "summary: !!str"）では区切り空白を補う
+                    var needsSepSpace = start == end && start > 0 && !char.IsWhiteSpace(workingText[start - 1]);
+                    result = string.Concat(workingText.AsSpan(0, start), needsSepSpace ? " " : "", formatted, workingText.AsSpan(end));
+                }
             }
         }
 
         // Verify round-trip parse before committing
         try
         {
-            var verify = new YamlStream();
-            verify.Load(new StringReader(result));
-            var verifiedNode = ResolveNode(verify.Documents[0].RootNode, pathSegments, out var verifyErr) as YamlScalarNode;
+            var verifyDoc = YamlSourceTree.Parse(result);
+            var verifiedRes = YamlSourceTree.Resolve(verifyDoc.Root, pathSegments);
+            var verifiedNode = verifiedRes.Target as YamlSourceScalar;
             var expectedNormalized = newValue.Replace("\r\n", "\n").Replace('\r', '\n');
             var actualNormalized = (verifiedNode?.Value ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
             if (verifiedNode is null || !string.Equals(actualNormalized, expectedNormalized, StringComparison.Ordinal))
             {
-                error = $"書き戻し検証に失敗しました: {verifyErr ?? "値が一致しません"}";
+                error = $"書き戻し検証に失敗しました: {verifiedRes.Error ?? "値が一致しません"}";
                 return null;
             }
         }
@@ -209,6 +251,65 @@ public sealed class YamlTextPatcher
         return result;
     }
 
+    private static int SkipScalarProperties(string yamlText, YamlSourceScalar scalar)
+    {
+        var needAnchor = !string.IsNullOrEmpty(scalar.Anchor);
+        var needTag = !string.IsNullOrEmpty(scalar.Tag);
+        var i = Math.Clamp(scalar.StartIndex, 0, yamlText.Length);
+        if (!needAnchor && !needTag) return i;
+
+        var limit = Math.Clamp(scalar.EndIndex, i, yamlText.Length);
+
+        void SkipTrivia()
+        {
+            while (i < limit)
+            {
+                if (yamlText[i] is ' ' or '\t' or '\r' or '\n')
+                {
+                    i++;
+                    continue;
+                }
+                if (yamlText[i] == '#' && (i == 0 || yamlText[i - 1] is ' ' or '\t' or '\r' or '\n'))
+                {
+                    while (i < limit && yamlText[i] != '\n') i++;
+                    continue;
+                }
+                break;
+            }
+        }
+
+        while (i < limit && (needAnchor || needTag))
+        {
+            SkipTrivia();
+            if (needAnchor && i < limit && yamlText[i] == '&')
+            {
+                while (i < limit && !char.IsWhiteSpace(yamlText[i])) i++;
+                needAnchor = false;
+                continue;
+            }
+            if (needTag && i < limit && yamlText[i] == '!')
+            {
+                if (i + 1 < limit && yamlText[i + 1] == '<')
+                {
+                    var close = yamlText.IndexOf('>', i + 2);
+                    i = close >= 0 && close < limit ? close + 1 : limit;
+                }
+                else
+                {
+                    while (i < limit && !char.IsWhiteSpace(yamlText[i])) i++;
+                }
+                needTag = false;
+                continue;
+            }
+            break;
+        }
+
+        var afterProps = i;
+        SkipTrivia();
+        // プロパティの後ろに値トークンが無い（空スカラー: 例 "summary: !!str\n"）場合は改行の手前に留める
+        return i >= limit ? afterProps : i;
+    }
+
     private static bool IsInsertableMappingKey(string segment) =>
         !string.IsNullOrWhiteSpace(segment)
         && !segment.StartsWith("id=", StringComparison.Ordinal)
@@ -216,7 +317,7 @@ public sealed class YamlTextPatcher
 
     private static string? InsertMappingKey(
         string yamlText,
-        YamlMappingNode parentMap,
+        YamlSourceMapping parentMap,
         string key,
         string newValue,
         out string? error)
@@ -231,7 +332,7 @@ public sealed class YamlTextPatcher
             int closeBrace;
             try
             {
-                closeBrace = YamlMappingPatcher.FindMatchingFlowEnd(yamlText, (int)parentMap.Start.Index, '{', '}') - 1;
+                closeBrace = YamlMappingPatcher.FindMatchingFlowEnd(yamlText, parentMap.StartIndex, '{', '}') - 1;
             }
             catch (InvalidOperationException)
             {
@@ -249,7 +350,7 @@ public sealed class YamlTextPatcher
                 prevNonWs--;
             }
             string insertion;
-            if (parentMap.Children.Count == 0)
+            if (parentMap.Entries.Count == 0)
             {
                 insertion = $" {formattedKey}: {formattedVal} ";
             }
@@ -266,11 +367,11 @@ public sealed class YamlTextPatcher
 
         // Block mapping
         var indent = 0;
-        var lastEnd = YamlMappingPatcher.End(yamlText, parentMap);
-        if (parentMap.Children.Count > 0)
+        var lastEnd = YamlSourceTree.ComputeEnd(yamlText, parentMap);
+        if (parentMap.Entries.Count > 0)
         {
-            var firstKey = parentMap.Children.Keys.First();
-            indent = Math.Max(0, (int)firstKey.Start.Column - 1);
+            var firstKey = parentMap.Entries[0].Key;
+            indent = Math.Max(0, firstKey.StartColumn - 1);
         }
         lastEnd = Math.Clamp(lastEnd, 0, yamlText.Length);
 
@@ -297,7 +398,7 @@ public sealed class YamlTextPatcher
 
     private static string? PatchBlockScalar(
         string yamlText,
-        YamlScalarNode scalar,
+        YamlSourceScalar scalar,
         int start,
         int rawEnd,
         string newValue,
@@ -326,29 +427,40 @@ public sealed class YamlTextPatcher
         }
 
         // Determine parent line indentation and existing content indentation
-        var lineStart = yamlText.LastIndexOf('\n', Math.Max(0, start - 1));
+        var parentAnchorPos = Math.Clamp(scalar.StartIndex, 0, yamlText.Length);
+        var lineStart = yamlText.LastIndexOf('\n', Math.Max(0, parentAnchorPos - 1));
         lineStart = lineStart < 0 ? 0 : lineStart + 1;
         var parentIndent = 0;
-        while (lineStart + parentIndent < start && yamlText[lineStart + parentIndent] == ' ')
+        while (lineStart + parentIndent < parentAnchorPos && yamlText[lineStart + parentIndent] == ' ')
         {
             parentIndent++;
         }
-        // Account for sequence item prefix like "  - |"
-        if (lineStart + parentIndent + 1 < start && yamlText[lineStart + parentIndent] == '-' && yamlText[lineStart + parentIndent + 1] == ' ')
+        // Account for sequence item prefix like "  - |" or "  -  name: |"
+        if (lineStart + parentIndent + 1 < parentAnchorPos
+            && yamlText[lineStart + parentIndent] == '-'
+            && yamlText[lineStart + parentIndent + 1] == ' ')
         {
-            parentIndent += 2;
+            parentIndent++;
+            while (lineStart + parentIndent < parentAnchorPos && yamlText[lineStart + parentIndent] == ' ')
+            {
+                parentIndent++;
+            }
         }
 
-        var end = rawEnd;
-        while (end > start && (yamlText[end - 1] == '\n' || yamlText[end - 1] == '\r'))
+        var end = Math.Clamp(rawEnd, start, yamlText.Length);
+        var hadTrailingNewline = end > start && (yamlText[end - 1] == '\n' || yamlText[end - 1] == '\r');
+        var needsTerminatingNewline = hadTrailingNewline || end < yamlText.Length;
+
+        var contentEnd = end;
+        while (contentEnd > start && (yamlText[contentEnd - 1] == '\n' || yamlText[contentEnd - 1] == '\r'))
         {
-            end--;
+            contentEnd--;
         }
 
         var contentIndent = parentIndent + 2;
-        if (headerNl >= 0 && headerNl + 1 < end)
+        if (headerNl >= 0 && headerNl + 1 < contentEnd)
         {
-            var bodySlice = yamlText[(headerNl + 1)..end];
+            var bodySlice = yamlText[(headerNl + 1)..contentEnd];
             foreach (var rawLine in bodySlice.Split('\n'))
             {
                 var line = rawLine.TrimEnd('\r');
@@ -364,42 +476,51 @@ public sealed class YamlTextPatcher
         }
 
         var normalized = newValue.Replace("\r\n", "\n").Replace('\r', '\n');
-
-        // 改行のみの文字列や制御文字・Unicode 行区切りを含む場合はダブルクォートスカラーで安全に往復する
-        if ((normalized.Length > 0 && normalized.All(c => c == '\n'))
-            || normalized.Any(c => (char.IsControl(c) && c != '\n' && c != '\t') || c is '\u0085' or '\u2028' or '\u2029'))
-        {
-            var quoted = FormatScalar(normalized, "\"\"") + commentSuffix;
-            return string.Concat(yamlText.AsSpan(0, start), quoted, yamlText.AsSpan(end));
-        }
-
         var trailingNewlines = 0;
         for (var i = normalized.Length - 1; i >= 0 && normalized[i] == '\n'; i--)
         {
             trailingNewlines++;
         }
 
+        var contentPart = trailingNewlines > 0 ? normalized[..^trailingNewlines] : normalized;
+        var candidateLines = contentPart.Length == 0 ? Array.Empty<string>() : contentPart.Split('\n');
+        var hasSpaceOnlyLine = candidateLines.Any(l => l.Length > 0 && l.All(c => c == ' '));
+
+        // 改行・空白のみの文字列、スペースのみの行、制御文字・Unicode 行区切りを含む場合はダブルクォートスカラーで安全に往復する
+        if ((normalized.Length > 0 && normalized.All(c => c is '\n' or ' '))
+            || hasSpaceOnlyLine
+            || normalized.Any(c => (char.IsControl(c) && c != '\n' && c != '\t') || c is '\u0085' or '\u2028' or '\u2029'))
+        {
+            var quoted = FormatScalar(normalized, "\"\"") + commentSuffix + (needsTerminatingNewline ? newline : "");
+            return string.Concat(yamlText.AsSpan(0, start), quoted, yamlText.AsSpan(end));
+        }
+
         string chomp;
         string[] bodyLines;
+        int trailingNewlineCountToEmit;
         if (normalized.Length == 0)
         {
             chomp = "-";
             bodyLines = [];
+            trailingNewlineCountToEmit = needsTerminatingNewline ? 1 : 0;
         }
         else if (trailingNewlines == 0)
         {
             chomp = "-";
-            bodyLines = normalized.Split('\n');
+            bodyLines = candidateLines;
+            trailingNewlineCountToEmit = needsTerminatingNewline ? 1 : 0;
         }
         else if (trailingNewlines == 1)
         {
             chomp = "";
-            bodyLines = normalized[..^1].Split('\n');
+            bodyLines = candidateLines;
+            trailingNewlineCountToEmit = 1;
         }
         else
         {
             chomp = "+";
-            bodyLines = normalized[..^1].Split('\n');
+            bodyLines = candidateLines;
+            trailingNewlineCountToEmit = trailingNewlines;
         }
 
         // Preserve folded style (>) when single-line; use literal style (|) for multi-line to round-trip newlines exactly
@@ -435,126 +556,17 @@ public sealed class YamlTextPatcher
                 }
             }
         }
+        for (var i = 0; i < trailingNewlineCountToEmit; i++)
+        {
+            sb.Append(newline);
+        }
 
         return string.Concat(yamlText.AsSpan(0, start), sb.ToString(), yamlText.AsSpan(end));
     }
 
-    private static YamlNode? ResolveNode(YamlNode root, IReadOnlyList<string> segments, out string? error)
-    {
-        error = null;
-        var current = root;
+    private static string FormatScalar(string value, string originalSlice) =>
+        YamlSourceTree.FormatScalar(value, originalSlice);
 
-        foreach (var seg in segments)
-        {
-            if (seg.StartsWith("id=", StringComparison.Ordinal))
-            {
-                var targetId = seg[3..];
-                if (current is not YamlSequenceNode seq)
-                {
-                    error = $"セグメント '{seg}' に対して配列が見つかりません。";
-                    return null;
-                }
-                YamlNode? matched = null;
-                foreach (var child in seq.Children)
-                {
-                    if (child is YamlMappingNode map &&
-                        map.Children.TryGetValue(new YamlScalarNode("id"), out var idNode) &&
-                        idNode is YamlScalarNode idScalar &&
-                        string.Equals(idScalar.Value, targetId, StringComparison.Ordinal))
-                    {
-                        matched = map;
-                        break;
-                    }
-                }
-                if (matched is null)
-                {
-                    error = $"配列内に id='{targetId}' の要素が見つかりません。";
-                    return null;
-                }
-                current = matched;
-            }
-            else if (int.TryParse(seg, out var idx))
-            {
-                if (current is not YamlSequenceNode seq || idx < 0 || idx >= seq.Children.Count)
-                {
-                    error = $"配列インデックス '{idx}' が範囲外です。";
-                    return null;
-                }
-                current = seq.Children[idx];
-            }
-            else
-            {
-                if (current is not YamlMappingNode map ||
-                    !map.Children.TryGetValue(new YamlScalarNode(seg), out var next))
-                {
-                    error = $"キー '{seg}' が見つかりません。";
-                    return null;
-                }
-                current = next;
-            }
-        }
-
-        return current;
-    }
-
-    private static string FormatScalar(string value, string originalSlice)
-    {
-        var singleLine = value.Replace("\r\n", "\n").Replace('\r', '\n');
-        var forceQuotes = originalSlice.Length >= 2 && (originalSlice[0] == '"' || originalSlice[0] == '\'');
-
-        if (!forceQuotes && CanBePlainScalar(singleLine))
-        {
-            return singleLine;
-        }
-
-        // Safe YAML double-quoted string
-        var sb = new StringBuilder(singleLine.Length + 4);
-        sb.Append('"');
-        foreach (var ch in singleLine)
-        {
-            switch (ch)
-            {
-                case '\\': sb.Append("\\\\"); break;
-                case '"': sb.Append("\\\""); break;
-                case '\n': sb.Append("\\n"); break;
-                case '\r': sb.Append("\\r"); break;
-                case '\t': sb.Append("\\t"); break;
-                case '\0': sb.Append("\\0"); break;
-                case '\u0085': sb.Append("\\N"); break;
-                case '\u2028': sb.Append("\\L"); break;
-                case '\u2029': sb.Append("\\P"); break;
-                default:
-                    if (ch < 0x20 || ch == 0x7F)
-                        sb.Append("\\u").Append(((int)ch).ToString("X4", CultureInfo.InvariantCulture));
-                    else
-                        sb.Append(ch);
-                    break;
-            }
-        }
-        sb.Append('"');
-        return sb.ToString();
-    }
-
-    private static bool CanBePlainScalar(string s)
-    {
-        if (string.IsNullOrEmpty(s)) return false;
-        if (s.Contains('\n') || s.Contains('\t')) return false;
-        if (char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1])) return false;
-        foreach (var ch in s)
-        {
-            if (char.IsControl(ch) || ch is '\u0085' or '\u2028' or '\u2029') return false;
-        }
-        if (YamlReservedScalars.Contains(s)) return false;
-        if (YamlNumericPrefixRegex.IsMatch(s)) return false;
-        if (double.TryParse(s, CultureInfo.InvariantCulture, out _)) return false;
-
-        // Disallow leading YAML indicators
-        if ("-?:,[]{}#&*!|>'\"%@`".Contains(s[0])) return false;
-        // Disallow flow/mapping/comment constructs inside plain scalar
-        if (s.Contains(": ") || s.EndsWith(':') || s.Contains(" #") || s.Contains(',') || s.Contains('[') || s.Contains(']') || s.Contains('{') || s.Contains('}'))
-        {
-            return false;
-        }
-        return true;
-    }
+    private static bool CanBePlainScalar(string s) =>
+        YamlSourceTree.CanBePlainScalar(s);
 }

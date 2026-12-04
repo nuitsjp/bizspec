@@ -196,5 +196,14 @@ public sealed class DevServerTests : IDisposable
         Assert.Equal(100, parsedLayout.Views["all"].Nodes["o1"].X);
         Assert.Equal(100, parsedLayout.Views["all"].Nodes["o1"].Y);
         Assert.False(parsedLayout.Views.ContainsKey("group:all"));
+
+        // /favicon.ico は 204 No Content を返して 404 コンソールエラーを抑止すること
+        var favResp = await http.GetAsync("/favicon.ico");
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, favResp.StatusCode);
+
+        // 開発モード HTML にズーム・パン復元のフックが含まれること
+        var rootHtml = await http.GetStringAsync("/");
+        Assert.Contains("_getViewState", rootHtml);
+        Assert.Contains("_setViewState", rootHtml);
     }
 }

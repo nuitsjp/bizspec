@@ -108,6 +108,8 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             return Results.Content(html, "text/html; charset=utf-8");
         });
 
+        app.MapGet("/favicon.ico", () => Results.NoContent());
+
         app.MapGet("/api/snapshot", () =>
         {
             var (result, _) = GetState();

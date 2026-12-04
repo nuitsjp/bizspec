@@ -36,6 +36,18 @@ def tb(head, rows):
     return f'<div class="tbl"><table><thead><tr>{h}</tr></thead><tbody>{r}</tbody></table></div>'
 
 
+def step_tb(rows):
+    empty = '<span class="step-empty">—</span>'
+    body = ''.join(
+        f'<tr><td class="step-num">{i + 1}</td>'
+        f'<td>{a if a else empty}</td>'
+        f'<td>{s if s else empty}</td></tr>'
+        for i, (a, s) in enumerate(rows))
+    return ('<div class="tbl"><table class="step-table"><thead><tr>'
+            '<th class="step-num">#</th><th class="step-col">アクター</th><th class="step-col">システム</th>'
+            f'</tr></thead><tbody>{body}</tbody></table></div>')
+
+
 FRAME = '<rect class="ffr" x="1" y="-37" width="798" height="366"/><polygon class="fft" points="1,-37 214,-37 214,-22 202,-11 1,-11"/><text class="ffn" x="10" y="-19">stm 経費精算システム</text>'
 
 q = []
@@ -184,13 +196,12 @@ svc_card = f"""<div class="doc">
       <dl class="facts">
         <dt>目的</dt><dd>支払方法が振込のとき、振込のデータが作られることを確かめる。</dd>
         <dt>事前条件</dt><dd>承認済みの経費申請があり、その支払方法が振込である。</dd>
-        <dt>手順</dt><dd>
-          <ol class="steps">
-            <li>システムが、承認済みの経費申請を読む。</li>
-            <li>支払方法が振込なので、システムが振込データを作る。</li>
-            <li>システムが、作ったデータを支払データとして保存する。</li>
-          </ol></dd>
-        <dt>期待結果</dt><dd>振込の支払データが保存されている。経費申請の状態は、承認済みのままである。</dd>
+        <dt>手順</dt><dd>{step_tb([
+            ('', '承認済みの経費申請を読む。'),
+            ('', '支払方法が振込のため、振込データを作る。'),
+            ('', '作ったデータを支払データとして保存する。'),
+        ])}</dd>
+        <dt>期待結果</dt><dd>振込の支払データが保存されている。経費申請の状態は承認済みのままである。</dd>
         <dt>終わり方</dt><dd>作業結果「作成済み」</dd>
       </dl>
     </div>"""
@@ -229,13 +240,12 @@ sec2 = f'''<section class="ex" id="sysex">
       <h3>シナリオ：経費を申請する</h3>
       <dl class="facts">
         <dt>目的</dt><dd>入力した内容を確かめて申請できることを確かめる。</dd>
-        <dt>事前条件</dt><dd>申請者が、検索画面を開いている。</dd>
-        <dt>手順</dt><dd>
-          <ol class="steps">
-            <li>申請者が、検索画面で「新規作成」を選ぶ。申請画面が開く。</li>
-            <li>申請者が、経費の日付、金額、内容を入力し、「確認へ進む」を選ぶ。申請確認画面が開く。</li>
-            <li>申請者が、表示された内容を確かめ、「申請する」を選ぶ。検索画面へ戻る。</li>
-          </ol></dd>
+        <dt>事前条件</dt><dd>申請者が検索画面を開いている。</dd>
+        <dt>手順</dt><dd>{step_tb([
+            ('検索画面で「新規作成」を選ぶ。', '申請画面を開く。'),
+            ('経費の日付、金額、内容を入力し、「確認へ進む」を選ぶ。', '申請確認画面を開く。'),
+            ('表示された内容を確かめ、「申請する」を選ぶ。', '経費申請を保存し、検索画面へ戻る。'),
+        ])}</dd>
         <dt>期待結果</dt><dd>入力した内容で、経費申請が申請済みになっている。</dd>
         <dt>終わり方</dt><dd>作業結果「申請」</dd>
       </dl>
