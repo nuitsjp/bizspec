@@ -12,22 +12,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
+      - name: Setup mise
+        uses: jdx/mise-action@v5
 
-      - name: Restore
-        run: dotnet restore bizspec.slnx
-
-      - name: Build
-        run: dotnet build bizspec.slnx --no-restore --configuration Release
-
-      - name: Test
-        run: dotnet test bizspec.slnx --no-build --configuration Release --verbosity normal
-
-      - name: Validate repository spec
-        run: dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate spec
-
-      - name: Export repository spec
-        run: dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export spec -o out/spec.html
+      - name: Run CI tasks
+        run: mise run ci

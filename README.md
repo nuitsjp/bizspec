@@ -5,20 +5,28 @@
 > 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力）
 > C#（.NET 10+）による CLI（`validate` / `serve` / `export`）を実装し、`spec/` に置いた bizspec 自身の論理モデル（SSOT）に対して動作を確認しています。
 
-## 使い方（CLI）
+## 使い方
+
+使用するツールのバージョンとタスクは [mise.toml](mise.toml) で定義しています。
 
 ```bash
+# 必要なツール（.NET / Node.js / Python）の導入
+mise install
+
 # 論理モデル（SSOT）の構造検証
-dotnet run --project src/BizSpec.Cli -- validate spec
+mise run spec:validate
 
 # 開発モード起動（YAML変更のリアルタイム反映＋UIからの軽微な文言書き戻し）
-dotnet run --project src/BizSpec.Cli -- serve spec
+mise run spec:serve
 
 # 配布用・単一自己完結HTMLの書き出し（1ファイルで共有可能）
-dotnet run --project src/BizSpec.Cli -- export spec -o out/spec.html
+mise run spec:export
 
 # テスト実行
-dotnet test bizspec.slnx
+mise run test
+
+# CI 相当の一括検証（ビルド・テスト・検証・書き出し）
+mise run ci
 ```
 
 ## 構成
@@ -40,7 +48,7 @@ dotnet test bizspec.slnx
 |---|---|
 | [目的と保証範囲](docs/purpose.md) | 何のためのツールか、何を保証しないか |
 | [概念モデル](docs/concept-model.md) | 概念の定義、構造の規則 |
-| [概念モデルの図](docs/concept-overview/bizspec-concept-overview.html) | 構想時のクラス図と、経費精算を題材にした仕様書の記述例。`docs/concept-overview/build.sh` で生成する |
+| [概念モデルの図](docs/concept-overview/bizspec-concept-overview.html) | 構想時のクラス図と、経費精算を題材にした仕様書の記述例。`mise run docs:overview` で生成する |
 | [決定記録](docs/decisions.md) | 決定とその理由、採用しなかった案 |
 | [未決事項](docs/open-issues.md) | これから決める事項 |
 | [モデルの記述形式](docs/model-format.md) | 論理モデル（SSOT）のファイル分割・参照規約・YAMLスキーマ |

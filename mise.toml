@@ -1,0 +1,50 @@
+[tools]
+dotnet = "10"
+node = "24"
+python = "3.13"
+
+[tasks.build]
+description = "ソリューションをビルドする"
+run = "dotnet build bizspec.slnx"
+
+[tasks.test]
+description = "テストを実行する"
+run = "dotnet test bizspec.slnx"
+
+[tasks.ci]
+description = "CI と同等のビルド・テスト・仕様検証・HTML 出力を一括実行する"
+run = [
+  "dotnet restore bizspec.slnx",
+  "dotnet build bizspec.slnx --no-restore --configuration Release",
+  "dotnet test bizspec.slnx --no-build --configuration Release --verbosity normal",
+  "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate spec",
+  "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export spec -o out/spec.html",
+]
+
+[tasks."spec:validate"]
+description = "論理モデル（SSOT）の構造検証と網羅状況を表示する"
+run = "dotnet run --project src/BizSpec.Cli -- validate spec"
+
+[tasks."spec:serve"]
+description = "ライブ開発モードを起動する"
+run = "dotnet run --project src/BizSpec.Cli -- serve spec"
+
+[tasks."spec:export"]
+description = "配布用の単一 HTML 仕様書（out/spec.html）を書き出す"
+run = "dotnet run --project src/BizSpec.Cli -- export spec -o out/spec.html"
+
+[tasks."docs:overview"]
+description = "概念モデルの概要ページ（bizspec-concept-overview.html）を再生成する"
+dir = "docs/concept-overview"
+sources = [
+  "template.html",
+  "gen.js",
+  "ex.py",
+  "sysex.py",
+]
+outputs = ["bizspec-concept-overview.html"]
+run = [
+  "node gen.js",
+  "python ex.py",
+  "python sysex.py",
+]
