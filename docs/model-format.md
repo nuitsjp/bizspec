@@ -134,6 +134,11 @@ transitions:
     outcome: <outcome-id>             # from が kind: task のとき必須、それ以外は不可
     to: <node-id>
 
+excluded_pairs:                       # 省略可（連続する2遷移のうち意図的にシナリオ化しない組と理由）
+  - first: <transition-id>
+    second: <transition-id>           # first の遷移先と second の遷移元が接続していること
+    reason: <対象外とする合意理由>     # 必須
+
 scenarios:
   - id: <scenario-id>
     name: <シナリオ名>
@@ -205,6 +210,11 @@ transitions:
     guard: <条件>                     # from が kind: decision のとき必須、それ以外は不可
     to: <node-id>
 
+excluded_pairs:                       # 省略可（連続する2遷移のうち意図的にシナリオ化しない組と理由）
+  - first: <transition-id>
+    second: <transition-id>
+    reason: <対象外とする合意理由>
+
 scenarios:
   - id: <scenario-id>
     name: <シナリオ名>
@@ -236,6 +246,11 @@ objects:                              # 省略可
     usage: <このユースケースでの使い方>
 scope: [<ui-transition-id>, ...]      # 対象 UI の画面遷移 ID の集合
 entry: <ui-transition-id>             # 始点となる画面遷移 ID（scope に含まれる）
+
+excluded_pairs:                       # 省略可（scope 内の画面間遷移同士の連続2遷移で対象外とする組と理由）
+  - first: <ui-transition-id>
+    second: <ui-transition-id>
+    reason: <対象外とする合意理由>
 
 scenarios:
   - id: <scenario-id>

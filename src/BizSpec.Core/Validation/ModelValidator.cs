@@ -488,6 +488,12 @@ public sealed class ModelValidator
                 }
             }
         }
+
+        ValidateExcludedPairs(
+            buc.SourceFile,
+            buc.ExcludedPairs,
+            id => transitions.TryGetValue(id, out var t) ? (t.From, t.To) : null,
+            diagnostics);
     }
 
     private static void ValidateServiceUseCase(SystemUseCase suc, BusinessTask task, List<Diagnostic> diagnostics)
@@ -625,6 +631,12 @@ public sealed class ModelValidator
                 }
             }
         }
+
+        ValidateExcludedPairs(
+            suc.SourceFile,
+            suc.ExcludedPairs,
+            id => transitions.TryGetValue(id, out var t) ? (t.From, t.To) : null,
+            diagnostics);
     }
 
     private static void ValidateUserUseCase(
@@ -712,6 +724,61 @@ public sealed class ModelValidator
                     Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", $"path の画面遷移 '{prev.Id}' (→{curScreen}) と '{cur.Id}' ({cur.From}→) が連続していません。");
                 }
                 curScreen = cur.To;
+            }
+        }
+
+        ValidateExcludedPairs(
+            suc.SourceFile,
+            suc.ExcludedPairs,
+            id => scopeSet.Contains(id)
+                && transMap.TryGetValue(id, out var t)
+                && t.From != "*"
+                && t.To != "*"
+                && !string.Equals(t.From, t.To, StringComparison.Ordinal)
+                    ? (t.From, t.To)
+                    : null,
+            diagnostics);
+    }
+
+    private static void ValidateExcludedPairs(
+        string sourceFile,
+        List<ExcludedTransitionPair> excludedPairs,
+        Func<string, (string From, string To)?> resolveEndpoints,
+        List<Diagnostic> diagnostics)
+    {
+        var seen = new HashSet<(string First, string Second)>();
+        for (var i = 0; i < excludedPairs.Count; i++)
+        {
+            var ex = excludedPairs[i];
+            var loc = $"excluded_pairs[{i}]";
+            if (string.IsNullOrWhiteSpace(ex.First) || string.IsNullOrWhiteSpace(ex.Second))
+            {
+                Error(diagnostics, sourceFile, loc, "excluded_pairs には first と second の両方を指定してください。");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(ex.Reason))
+            {
+                Error(diagnostics, sourceFile, loc, $"対象外ペア '{ex.First} -> {ex.Second}' には reason（除外理由）が必要です。");
+            }
+            if (!seen.Add((ex.First, ex.Second)))
+            {
+                Error(diagnostics, sourceFile, loc, $"対象外ペア '{ex.First} -> {ex.Second}' が重複しています。");
+            }
+            var firstEp = resolveEndpoints(ex.First);
+            var secondEp = resolveEndpoints(ex.Second);
+            if (firstEp is null)
+            {
+                Error(diagnostics, sourceFile, loc, $"excluded_pairs の first '{ex.First}' は対象となる遷移 ID ではありません。");
+                continue;
+            }
+            if (secondEp is null)
+            {
+                Error(diagnostics, sourceFile, loc, $"excluded_pairs の second '{ex.Second}' は対象となる遷移 ID ではありません。");
+                continue;
+            }
+            if (!string.Equals(firstEp.Value.To, secondEp.Value.From, StringComparison.Ordinal))
+            {
+                Error(diagnostics, sourceFile, loc, $"excluded_pairs の '{ex.First}' (→{firstEp.Value.To}) と '{ex.Second}' ({secondEp.Value.From}→) は連続する遷移ではありません。");
             }
         }
     }

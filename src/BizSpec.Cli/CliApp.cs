@@ -52,6 +52,16 @@ public static class CliApp
 
         var m = result.Model!;
         stdout.WriteLine($"構造検証合格: {m.Manifest.Name} (actors={m.Actors.Count}, objects={m.Objects.Count}, tasks={m.Tasks.Count}, bucs={m.BusinessUseCases.Count}, systems={m.Systems.Count}, uis={m.UserInterfaces.Count}, sucs={m.SystemUseCases.Count})");
+        var bucReports = m.BusinessUseCases.Select(b => CoverageEvaluator.EvaluateBusinessUseCase(m, b)).ToList();
+        var sucReports = m.Systems.SelectMany(sys => sys.SystemUseCases.Select(s => CoverageEvaluator.EvaluateSystemUseCase(m, sys, s))).ToList();
+        var allReports = bucReports.Concat(sucReports).ToList();
+        var covTr = allReports.Sum(r => r.CoveredTransitions);
+        var totTr = allReports.Sum(r => r.TotalTransitions);
+        var covP = allReports.Sum(r => r.CoveredPairs);
+        var effP = allReports.Sum(r => r.EffectiveTotalPairs);
+        var exP = allReports.Sum(r => r.ExcludedPairs);
+        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(m);
+        stdout.WriteLine($"網羅状況: 遷移={covTr}/{totTr}, 連続2遷移={covP}/{effP} (対象外={exP}), オブジェクト変更→参照={cross.CoveredDefUse}/{cross.TotalDefUse}, 状態到達={cross.CoveredStates}/{cross.TotalStates}");
         return 0;
     }
 

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using BizSpec.Core.Models;
+using BizSpec.Core.Validation;
 
 namespace BizSpec.Core.Generation;
 
@@ -223,31 +224,27 @@ public sealed class SingleFileHtmlBuilder
                             sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(uiRoute)}\" href=\"#{SvgHelper.Esc(uiRoute)}\">{SvgHelper.Esc(ui.Name)}</a></div>");
                         }
                     }
-                    if (sys.SystemUseCases.Count > 0)
+                    foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
                     {
-                        sb.Append("<div class=\"nav-subheading\">システムユースケース</div>");
-                        foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
+                        var sucRoute = $"{sysRoute}/use-cases/{suc.Id}";
+                        if (suc.Scenarios.Count > 0)
                         {
-                            var sucRoute = $"{sysRoute}/use-cases/{suc.Id}";
-                            if (suc.Scenarios.Count > 0)
+                            sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"suc:{SvgHelper.Esc(sys.Id)}:{SvgHelper.Esc(suc.Id)}\">");
+                            sb.Append("<div class=\"nav-row\">");
+                            sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(suc.Name)} のシナリオを開閉\">{toggleChevron}</button>");
+                            sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a>");
+                            sb.Append("</div>");
+                            sb.Append("<div class=\"nav-branch nav-scenarios\">");
+                            foreach (var sc in suc.Scenarios)
                             {
-                                sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"suc:{SvgHelper.Esc(sys.Id)}:{SvgHelper.Esc(suc.Id)}\">");
-                                sb.Append("<div class=\"nav-row\">");
-                                sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(suc.Name)} のシナリオを開閉\">{toggleChevron}</button>");
-                                sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a>");
-                                sb.Append("</div>");
-                                sb.Append("<div class=\"nav-branch nav-scenarios\">");
-                                foreach (var sc in suc.Scenarios)
-                                {
-                                    var scRoute = $"{sucRoute}/scenarios/{sc.Id}";
-                                    sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(scRoute)}\" href=\"#{SvgHelper.Esc(scRoute)}\">{SvgHelper.Esc(sc.Name)}</a>");
-                                }
-                                sb.Append("</div></div>");
+                                var scRoute = $"{sucRoute}/scenarios/{sc.Id}";
+                                sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(scRoute)}\" href=\"#{SvgHelper.Esc(scRoute)}\">{SvgHelper.Esc(sc.Name)}</a>");
                             }
-                            else
-                            {
-                                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a></div>");
-                            }
+                            sb.Append("</div></div>");
+                        }
+                        else
+                        {
+                            sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a></div>");
                         }
                     }
                     sb.Append("</div></div>");
@@ -276,19 +273,19 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("</header>");
 
         sb.Append("<section class=\"section\">");
-        sb.Append(RenderDiagramCard("ビジネスユースケース図", _useCaseDiagram.Render(model), ""));
+        sb.Append(RenderDiagramCard($"uc {model.Manifest.Name}", _useCaseDiagram.Render(model), ""));
 
         sb.Append("<h2>ビジネスユースケース一覧</h2>");
         sb.Append(RenderTable(
-            ["ビジネスユースケース", "概要", "確認済み経路"],
+            ["ビジネスユースケース", "概要", "網羅状況"],
             model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal).Select(b =>
             {
-                var cov = b.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal).Count;
+                var cov = CoverageEvaluator.EvaluateBusinessUseCase(model, b);
                 return new[]
                 {
                     $"<a href=\"#/business/use-cases/{SvgHelper.Esc(b.Id)}\">{SvgHelper.Esc(b.Name)}</a>",
                     Editable(b.Summary, b.SourceFile, ["summary"], isDevMode),
-                    $"<span class=\"nowrap\">{cov} / {b.Transitions.Count}（シナリオ {b.Scenarios.Count}）</span>",
+                    FormatCoverageSummaryCell(cov, b.Scenarios.Count),
                 };
             }),
             firstColName: true));
@@ -324,6 +321,9 @@ public sealed class SingleFileHtmlBuilder
                 };
             }),
             firstColName: true));
+
+        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(model);
+        sb.Append(RenderBusinessCrossCoverageDetails(cross));
         sb.Append("</section>");
         return sb.ToString();
     }
@@ -382,15 +382,14 @@ public sealed class SingleFileHtmlBuilder
         if (sys.SystemUseCases.Count > 0)
         {
             sb.Append("<section class=\"section\">");
-            sb.Append(RenderDiagramCard("システムユースケース図", _useCaseDiagram.RenderSystem(model, sys), ""));
+            sb.Append(RenderDiagramCard($"uc {sys.Name}", _useCaseDiagram.RenderSystem(model, sys), ""));
 
             sb.Append("<h2>システムユースケース一覧</h2>");
             sb.Append(RenderTable(
-                ["システムユースケース", "種別", "詳細化する作業", "概要", "確認済み経路"],
+                ["システムユースケース", "種別", "詳細化する作業", "概要", "網羅状況"],
                 sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal).Select(s =>
                 {
-                    var total = s.Kind == "service" ? s.Transitions.Count : s.Scope.Count;
-                    var cov = s.Scenarios.SelectMany(sc => sc.Path).ToHashSet(StringComparer.Ordinal).Count;
+                    var cov = CoverageEvaluator.EvaluateSystemUseCase(model, sys, s);
                     var taskName = tasksById.TryGetValue(s.Refines, out var t) ? t.Name : s.Refines;
                     return new[]
                     {
@@ -398,7 +397,7 @@ public sealed class SingleFileHtmlBuilder
                         $"<span class=\"nowrap\">{SvgHelper.Esc(s.Kind == "service" ? "自動処理" : "ユーザー操作")}</span>",
                         $"<span class=\"nowrap\">{SvgHelper.Esc(taskName)}</span>",
                         Editable(s.Summary, s.SourceFile, ["summary"], isDevMode),
-                        $"<span class=\"nowrap\">{cov} / {total}（シナリオ {s.Scenarios.Count}）</span>",
+                        FormatCoverageSummaryCell(cov, s.Scenarios.Count),
                     };
                 }),
                 firstColName: true));
@@ -444,7 +443,7 @@ public sealed class SingleFileHtmlBuilder
         else if (groups.Count <= 1)
         {
             sb.Append(RenderDiagramCard(
-                "ビジネスオブジェクト図（クラス図）",
+                $"class {model.Manifest.Name}",
                 _classDiagram.Render(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode),
                 "",
                 layoutViewKey: isDevMode ? "all" : null));
@@ -462,7 +461,7 @@ public sealed class SingleFileHtmlBuilder
 
             sb.Append("<div class=\"tab-panel is-active\" data-tab-panel=\"all\">");
             sb.Append(RenderDiagramCard(
-                "ビジネスオブジェクト図（クラス図：全体）",
+                $"class {model.Manifest.Name}",
                 _classDiagram.Render(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode),
                 "",
                 layoutViewKey: isDevMode ? "all" : null));
@@ -473,7 +472,7 @@ public sealed class SingleFileHtmlBuilder
                 var g = groups[i];
                 sb.Append($"<div class=\"tab-panel\" data-tab-panel=\"g{i}\" hidden>");
                 sb.Append(RenderDiagramCard(
-                    $"ビジネスオブジェクト図（クラス図：{g}）",
+                    $"class {g}",
                     _classDiagram.Render(model, groupFilter: g, markerSuffix: $"g{i}", includeLayoutHandles: isDevMode),
                     "",
                     layoutViewKey: isDevMode ? g : null));
@@ -603,9 +602,9 @@ public sealed class SingleFileHtmlBuilder
         }
         sb.Append("</ul></dd></dl>");
 
-        var coveredCount = buc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal).Count;
-        var statusBar = RenderCoverageBar(coveredCount, buc.Transitions.Count, "");
-        sb.Append(RenderDiagramCard("業務の流れ（BPMN）", _bpmn.Render(model, buc), statusBar));
+        var coverage = CoverageEvaluator.EvaluateBusinessUseCase(model, buc);
+        var statusBar = RenderCoverageBadges(coverage);
+        sb.Append(RenderDiagramCard($"bpmn {buc.Name}", _bpmn.Render(model, buc), statusBar));
 
         // Clean scenario index table -> navigates to dedicated scenario page
         var transitionsById = buc.Transitions.ToDictionary(t => t.Id, StringComparer.Ordinal);
@@ -627,6 +626,8 @@ public sealed class SingleFileHtmlBuilder
                 };
             }),
             firstColName: true));
+
+        sb.Append(RenderCoverageDetails(coverage, buc.SourceFile, isDevMode, viaLabel: "経由する作業・節点"));
 
         // Tasks table
         var bucTasks = buc.Nodes
@@ -731,7 +732,7 @@ public sealed class SingleFileHtmlBuilder
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, buc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
         sb.Append("</dl>");
 
-        sb.Append(RenderDiagramCard("通過経路（BPMN）", highlightedSvg, ""));
+        sb.Append(RenderDiagramCard($"bpmn {buc.Name}", highlightedSvg, ""));
 
         sb.Append("<h2>手順と期待結果</h2>");
         sb.Append("<dl class=\"facts\">");
@@ -761,7 +762,7 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("</header>");
 
         sb.Append("<section class=\"section\">");
-        sb.Append(RenderDiagramCard("画面遷移（ステートマシン図）", _stateMachine.Render(ui), ""));
+        sb.Append(RenderDiagramCard($"stm {ui.Name}", _stateMachine.Render(ui), ""));
 
         var commonOps = ui.Transitions.Where(t => t.From == "*" && t.To == "*").ToList();
         var globalNavs = ui.Transitions.Where(t => t.From == "*" && t.To != "*").ToList();
@@ -873,18 +874,18 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("</dl>");
 
         var coveredSet = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
-        var totalTransitions = suc.Kind == "service" ? suc.Transitions.Count : suc.Scope.Count;
-        var statusBar = RenderCoverageBar(coveredSet.Count, totalTransitions, "");
+        var coverage = CoverageEvaluator.EvaluateSystemUseCase(model, sys, suc);
+        var statusBar = RenderCoverageBadges(coverage);
 
         if (suc.Kind == "service")
         {
-            sb.Append(RenderDiagramCard("処理の流れ（アクティビティ図）", _activity.Render(model, suc), statusBar));
+            sb.Append(RenderDiagramCard($"act {suc.Name}", _activity.Render(model, suc), statusBar));
         }
         else if (targetUi is not null)
         {
             var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
             sb.Append(RenderDiagramCard(
-                "画面遷移とこのユースケースの範囲（ステートマシン図）",
+                $"stm {targetUi.Name}",
                 _stateMachine.Render(targetUi, scopeSet, suc.Entry, suc.Scenarios.Count > 0 ? coveredSet : null, markerSuffix: suc.Id),
                 statusBar));
         }
@@ -905,6 +906,8 @@ public sealed class SingleFileHtmlBuilder
                 };
             }),
             firstColName: true));
+
+        sb.Append(RenderCoverageDetails(coverage, suc.SourceFile, isDevMode, viaLabel: suc.Kind == "service" ? "経由する節点" : "経由する画面"));
 
         if (suc.Kind == "service")
         {
@@ -959,15 +962,18 @@ public sealed class SingleFileHtmlBuilder
         var pathSet = sc.Path.ToHashSet(StringComparer.Ordinal);
         var coveredSet = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);
         string diagramSvg;
+        string sysFrameTitle;
         if (suc.Kind == "service")
         {
             diagramSvg = _activity.Render(model, suc, pathSet, markerSuffix: sc.Id);
+            sysFrameTitle = $"act {suc.Name}";
         }
         else
         {
             var ui = sys.UserInterfaces.First(u => u.Id == suc.Ui);
             var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
             diagramSvg = _stateMachine.Render(ui, scopeSet, suc.Entry, coveredSet, pathSet, markerSuffix: $"{suc.Id}-{sc.Id}");
+            sysFrameTitle = $"stm {ui.Name}";
         }
 
         var sb = new StringBuilder();
@@ -986,8 +992,7 @@ public sealed class SingleFileHtmlBuilder
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, suc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
         sb.Append("</dl>");
 
-        var sysDiagTitle = suc.Kind == "service" ? "通過経路（アクティビティ図）" : "通過経路（ステートマシン図）";
-        sb.Append(RenderDiagramCard(sysDiagTitle, diagramSvg, ""));
+        sb.Append(RenderDiagramCard(sysFrameTitle, diagramSvg, ""));
 
         sb.Append("<h2>手順と期待結果</h2>");
         sb.Append("<dl class=\"facts\">");
@@ -1050,46 +1055,195 @@ public sealed class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderCoverageBar(int coveredCount, int totalCount, string hint)
+    private static string FormatCoverageSummaryCell(UseCaseCoverageReport cov, int scenarioCount)
     {
-        if (totalCount == 0) return "";
-        var pct = (int)Math.Round(coveredCount * 100.0 / totalCount);
-        var badgeCls = coveredCount == totalCount ? "cov-badge cov-ok" : "cov-badge cov-warn";
-        var hintHtml = string.IsNullOrWhiteSpace(hint) ? "" : $"\n          <span class=\"status-hint\">{SvgHelper.Esc(hint)}</span>";
-        return $"""
-        <div class="diagram-status" data-diagram-status>
-          <span class="{badgeCls}" title="シナリオで確認済みの遷移数 / 全遷移数">確認済み経路 {coveredCount}/{totalCount} ({pct}%)</span>{hintHtml}
-        </div>
-        """;
+        var parts = new List<string> { $"遷移 {cov.CoveredTransitions}/{cov.TotalTransitions}" };
+        if (cov.Pairs.Count > 0)
+        {
+            var exText = cov.ExcludedPairs > 0 ? $"・対象外 {cov.ExcludedPairs}" : "";
+            parts.Add($"連続2遷移 {cov.CoveredPairs}/{cov.EffectiveTotalPairs}{exText}");
+        }
+        return $"<span class=\"nowrap\">{SvgHelper.Esc(string.Join(" / ", parts))}（シナリオ {scenarioCount}）</span>";
     }
 
-    private static string RenderDiagramCard(string title, string svgHtml, string statusBarHtml, string? layoutViewKey = null)
+    private static string RenderCoverageBadges(UseCaseCoverageReport report)
+    {
+        if (report.TotalTransitions == 0 && report.Pairs.Count == 0 && report.TotalOutcomes == 0) return "";
+        var sb = new StringBuilder();
+        sb.Append("<span class=\"diagram-status\" data-diagram-status>");
+        if (report.TotalTransitions > 0)
+        {
+            var pct = (int)Math.Round(report.CoveredTransitions * 100.0 / report.TotalTransitions);
+            var cls = report.CoveredTransitions == report.TotalTransitions ? "cov-badge cov-ok" : "cov-badge cov-warn";
+            sb.Append($"<span class=\"{cls}\" title=\"単一遷移網羅（0-switch）：シナリオで確認済みの遷移数 / 全遷移数\">遷移 {report.CoveredTransitions}/{report.TotalTransitions} ({pct}%)</span>");
+        }
+        if (report.Pairs.Count > 0)
+        {
+            var eff = report.EffectiveTotalPairs;
+            var pct = eff > 0 ? (int)Math.Round(report.CoveredPairs * 100.0 / eff) : 100;
+            var cls = report.UncoveredPairs == 0 ? "cov-badge cov-ok" : "cov-badge cov-warn";
+            var exText = report.ExcludedPairs > 0 ? $"・対象外 {report.ExcludedPairs}" : "";
+            sb.Append($"<span class=\"{cls}\" title=\"連続する2遷移網羅（1-switch）：確認済み / 対象（理由付き対象外を除く）\">連続2遷移 {report.CoveredPairs}/{eff} ({pct}%{exText})</span>");
+        }
+        if (report.TotalOutcomes > 0)
+        {
+            var cls = report.CoveredOutcomes == report.TotalOutcomes ? "cov-badge cov-ok" : "cov-badge cov-warn";
+            sb.Append($"<span class=\"{cls}\" title=\"詳細化先作業の全作業結果に対するシナリオ到達数\">作業結果 {report.CoveredOutcomes}/{report.TotalOutcomes}</span>");
+        }
+        sb.Append("</span>");
+        return sb.ToString();
+    }
+
+    private static string RenderCoverageDetails(UseCaseCoverageReport report, string sourceFile, bool isDevMode, string viaLabel)
+    {
+        if (report.Pairs.Count == 0 && report.Outcomes.Count == 0) return "";
+        var hasGap = report.UncoveredPairs > 0 || report.CoveredOutcomes < report.TotalOutcomes;
+        var openAttr = hasGap ? " open" : "";
+        var summaryParts = new List<string>();
+        if (report.Pairs.Count > 0)
+        {
+            summaryParts.Add($"連続する2遷移 {report.CoveredPairs}/{report.EffectiveTotalPairs}（対象外 {report.ExcludedPairs}・未確認 {report.UncoveredPairs}）");
+        }
+        if (report.TotalOutcomes > 0)
+        {
+            summaryParts.Add($"作業結果 {report.CoveredOutcomes}/{report.TotalOutcomes}");
+        }
+
+        var sb = new StringBuilder();
+        sb.Append($"<details class=\"ref-fold\"{openAttr}><summary>網羅状況の詳細（{SvgHelper.Esc(string.Join(" / ", summaryParts))}）</summary>");
+        if (report.Pairs.Count > 0)
+        {
+            var ordered = report.Pairs
+                .OrderBy(p => p.Status switch
+                {
+                    PairCoverageStatus.Uncovered => 0,
+                    PairCoverageStatus.Excluded => 1,
+                    _ => 2,
+                })
+                .ToList();
+            sb.Append(RenderTable(
+                [viaLabel, "前の遷移", "次の遷移", "状態", "確認シナリオ・対象外理由"],
+                ordered.Select(p =>
+                {
+                    var badge = p.Status switch
+                    {
+                        PairCoverageStatus.Covered => "<span class=\"cov-badge cov-ok\">確認済み</span>",
+                        PairCoverageStatus.Excluded => "<span class=\"cov-badge cov-muted\">対象外</span>",
+                        _ => "<span class=\"cov-badge cov-warn\">未確認</span>",
+                    };
+                    var detail = p.Status switch
+                    {
+                        PairCoverageStatus.Covered => SvgHelper.Esc(string.Join("、", p.CoveredByScenarios)),
+                        PairCoverageStatus.Excluded => p.ExclusionIndex.HasValue
+                            ? Editable(p.ExclusionReason ?? "", sourceFile, ["excluded_pairs", p.ExclusionIndex.Value.ToString(), "reason"], isDevMode)
+                            : SvgHelper.Esc(p.ExclusionReason ?? ""),
+                        _ => "<span class=\"step-empty\">シナリオ追加または理由付き対象外宣言が必要</span>",
+                    };
+                    return new[]
+                    {
+                        $"<span class=\"nowrap\">{SvgHelper.Esc(p.ViaNodeLabel)}</span>",
+                        SvgHelper.Esc(p.FirstLabel),
+                        SvgHelper.Esc(p.SecondLabel),
+                        badge,
+                        detail,
+                    };
+                })));
+        }
+        if (report.TotalOutcomes > 0 && report.CoveredOutcomes < report.TotalOutcomes)
+        {
+            sb.Append("<h3 class=\"sub-h3\">作業結果の網羅</h3>");
+            sb.Append(RenderTable(
+                ["作業結果", "状態", "確認シナリオ"],
+                report.Outcomes.Select(o => new[]
+                {
+                    SvgHelper.Esc(o.OutcomeName),
+                    o.Covered ? "<span class=\"cov-badge cov-ok\">確認済み</span>" : "<span class=\"cov-badge cov-warn\">未確認</span>",
+                    o.Covered ? SvgHelper.Esc(string.Join("、", o.CoveredByScenarios)) : "—",
+                }),
+                firstColName: true));
+        }
+        sb.Append("</details>");
+        return sb.ToString();
+    }
+
+    private static string RenderBusinessCrossCoverageDetails(BusinessCrossCoverageReport cross)
+    {
+        if (cross.TotalDefUse == 0 && cross.TotalStates == 0) return "";
+        var parts = new List<string>();
+        if (cross.TotalDefUse > 0) parts.Add($"変更→参照ペア {cross.CoveredDefUse}/{cross.TotalDefUse}");
+        if (cross.TotalStates > 0) parts.Add($"状態到達 {cross.CoveredStates}/{cross.TotalStates}");
+        var sb = new StringBuilder();
+        sb.Append($"<details class=\"ref-fold\"><summary>ビジネスレイヤー横断の網羅状況（{SvgHelper.Esc(string.Join(" / ", parts))}）</summary>");
+        if (cross.TotalDefUse > 0)
+        {
+            sb.Append("<h3 class=\"sub-h3\">ビジネスオブジェクトの変更 → 参照ペア</h3>");
+            sb.Append(RenderTable(
+                ["オブジェクト", "変更作業 → 参照作業", "ビジネスユースケース", "状態", "確認シナリオ"],
+                cross.DefUsePairs
+                    .OrderBy(p => p.Covered ? 1 : 0)
+                    .Select(p => new[]
+                    {
+                        SvgHelper.Esc(p.ObjectName),
+                        SvgHelper.Esc($"{p.WriterTaskName} → {p.ReaderTaskName}"),
+                        SvgHelper.Esc(p.BusinessUseCaseName),
+                        p.Covered ? "<span class=\"cov-badge cov-ok\">確認済み</span>" : "<span class=\"cov-badge cov-warn\">未確認</span>",
+                        p.Covered ? SvgHelper.Esc(string.Join("、", p.CoveredByScenarios)) : "—",
+                    }),
+                firstColName: true));
+        }
+        if (cross.TotalStates > 0)
+        {
+            sb.Append("<h3 class=\"sub-h3\">ビジネスオブジェクトの状態到達</h3>");
+            sb.Append(RenderTable(
+                ["オブジェクト", "状態軸", "状態", "到達", "確認シナリオ"],
+                cross.ObjectStates
+                    .OrderBy(s => s.Covered ? 1 : 0)
+                    .Select(s => new[]
+                    {
+                        SvgHelper.Esc(s.ObjectName),
+                        SvgHelper.Esc(s.AxisName),
+                        SvgHelper.Esc(s.StateName),
+                        s.Covered ? "<span class=\"cov-badge cov-ok\">到達済み</span>" : "<span class=\"cov-badge cov-muted\">未到達</span>",
+                        s.Covered ? SvgHelper.Esc(string.Join("、", s.CoveredByScenarios)) : "—",
+                    }),
+                firstColName: true));
+        }
+        sb.Append("</details>");
+        return sb.ToString();
+    }
+
+    private static string RenderDiagramCard(string frameTitle, string svgHtml, string statusBadgeHtml, string? layoutViewKey = null)
     {
         var layoutControls = string.IsNullOrEmpty(layoutViewKey)
             ? ""
             : """
-              <span class="toolbar-sep"></span>
               <button type="button" class="layout-btn" data-layout-toggle aria-pressed="false" title="クラス箱をドラッグして配置を編集">レイアウト編集：OFF</button>
               <button type="button" class="layout-btn layout-save" data-layout-save hidden>配置を保存</button>
               <button type="button" class="layout-btn" data-layout-reset hidden title="手動配置を解除して自動レイアウトへ戻す">自動配置に戻す</button>
+              <span class="toolbar-sep"></span>
               """;
         var layoutAttr = string.IsNullOrEmpty(layoutViewKey)
             ? ""
             : $" data-layout-view=\"{SvgHelper.Esc(layoutViewKey)}\"";
         return $"""
         <div class="diagram-card" data-diagram{layoutAttr}>
-          <div class="diagram-toolbar">
-            <span class="diagram-title">{SvgHelper.Esc(title)}</span>
-            <div class="diagram-controls">
-              {layoutControls}
-              <button type="button" data-action="zoom-out" title="縮小">−</button>
-              <span class="diagram-zoom" data-zoom-label>100%</span>
-              <button type="button" data-action="zoom-in" title="拡大">＋</button>
-              <button type="button" data-action="reset" title="表示をリセット">リセット</button>
-              <button type="button" data-action="fullscreen" title="全画面表示の切替">全画面</button>
+          <div class="diagram-frame-bar">
+            <div class="diagram-frame-tab">
+              <span class="diagram-frame-tab-label">{SvgHelper.Esc(frameTitle)}</span>
+              <svg class="diagram-frame-tab-corner" viewBox="0 0 14 28" width="14" height="28" aria-hidden="true"><polygon points="0,0 13.3,0 13.3,17 1,27.3 0,27.3" fill="#f1f5f9"/><polyline points="13.3,0 13.3,17 1,27.3 0,27.3" fill="none" stroke="#64748b" stroke-width="1.3"/></svg>
+            </div>
+            <div class="diagram-frame-actions">
+              {statusBadgeHtml}
+              <div class="diagram-controls">
+                {layoutControls}
+                <button type="button" data-action="zoom-out" title="縮小">−</button>
+                <span class="diagram-zoom" data-zoom-label>100%</span>
+                <button type="button" data-action="zoom-in" title="拡大">＋</button>
+                <button type="button" data-action="reset" title="表示をリセット">リセット</button>
+                <button type="button" data-action="fullscreen" title="全画面表示の切替">全画面</button>
+              </div>
             </div>
           </div>
-          {statusBarHtml}
           <div class="diagram-viewport" data-viewport>
             <div class="diagram-stage" data-stage>{svgHtml}</div>
           </div>
@@ -1534,22 +1688,27 @@ public sealed class SingleFileHtmlBuilder
         .inline-editor button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}
         .inline-editor button.save-btn{background:var(--accent);color:#fff;border-color:var(--accent)}
         .toast{position:fixed;bottom:18px;right:18px;z-index:9999;background:#0f172a;color:#fff;padding:8px 14px;border-radius:8px;font-size:12.5px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
-        /* Interactive diagram card */
-        .diagram-card{border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden;margin:10px 0 18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
-        .diagram-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid var(--line);flex-wrap:wrap}
-        .diagram-title{font-size:13px;font-weight:700;color:var(--ink)}
-        .diagram-controls{display:flex;align-items:center;gap:6px}
-        .diagram-controls button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+        /* Interactive diagram frame (UML/BPMN frame with embedded controls) */
+        .diagram-card{border:1.3px solid #64748b;border-radius:3px;background:#fff;overflow:hidden;margin:10px 0 18px}
+        .diagram-frame-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        .diagram-frame-tab{display:inline-flex;align-items:stretch;flex-shrink:0;height:28px}
+        .diagram-frame-tab-label{display:inline-flex;align-items:center;padding:0 6px 0 12px;background:#f1f5f9;border-bottom:1.3px solid #64748b;font-size:12px;font-weight:700;color:#1e293b;white-space:nowrap}
+        .diagram-frame-tab-corner{display:block;flex-shrink:0}
+        .diagram-frame-actions{display:flex;align-items:center;gap:8px;padding:6px 8px 0 8px;flex-wrap:wrap;margin-left:auto}
+        .diagram-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+        .diagram-controls button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:5px;padding:3px 8px;font-size:12px;cursor:pointer}
         .diagram-controls button:hover{background:var(--accent-soft);border-color:var(--accent)}
-        .diagram-zoom{min-width:46px;text-align:center;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
-        .diagram-status{display:flex;align-items:center;gap:10px;padding:6px 12px;background:#f8fafc;border-bottom:1px solid var(--line);font-size:12px;flex-wrap:wrap}
+        .diagram-zoom{min-width:42px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+        .diagram-status{display:inline-flex;align-items:center;gap:6px;font-size:12px}
         .status-hint{color:var(--muted)}
         .cov-badge{font-weight:700;padding:2px 8px;border-radius:99px;font-size:11.5px;white-space:nowrap}
         .cov-ok{background:#dcfce7;color:#166534}
         .cov-warn{background:var(--warn-soft);color:var(--warn);border:1px solid #fcd34d}
-        .diagram-viewport{position:relative;overflow:hidden;background:#fff;min-height:220px;cursor:grab;user-select:none;touch-action:none}
+        .cov-muted{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}
+        .sub-h3{font-size:13.5px;margin:14px 0 6px;color:var(--ink)}
+        .diagram-viewport{position:relative;overflow:hidden;background:#fff;min-height:180px;cursor:grab;user-select:none;touch-action:none}
         .diagram-viewport.is-dragging{cursor:grabbing}
-        .diagram-stage{transform-origin:0 0;padding:12px;display:inline-block;min-width:100%}
+        .diagram-stage{transform-origin:0 0;padding:6px 12px 12px;display:inline-block;min-width:100%}
         .diagram-svg{display:block;width:100%;height:auto}
         .diagram-card.is-fullscreen{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;display:flex;flex-direction:column}
         .diagram-card.is-fullscreen .diagram-viewport{flex:1;height:100%}

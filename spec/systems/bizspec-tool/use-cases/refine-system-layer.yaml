@@ -17,6 +17,20 @@ objects:
 scope: [tr-yaml-reload, tr-nav-sys-detail, tr-nav-ui, tr-nav-suc, tr-open-ui, tr-back-sys-detail, tr-open-suc, tr-open-ssc, tr-back-suc, tr-back-buc-from-suc, tr-yaml-error, tr-yaml-fix, tr-text-edit-on, tr-text-save, tr-text-edit-off]
 entry: tr-yaml-reload
 
+excluded_pairs:
+  - first: tr-back-sys-detail
+    second: tr-open-ui
+    reason: 個別システム画面へ戻った後に再び画面遷移を開く2周目の往復は、1周目の確認と同等のため個別シナリオ化しない。
+  - first: tr-open-suc
+    second: tr-back-buc-from-suc
+    reason: システムユースケース画面からの使用元リンク遷移は、サイドメニュー経由の「ビジネス見直しへ戻る」で確認済みのため重複シナリオ化しない。
+  - first: tr-back-suc
+    second: tr-open-ssc
+    reason: システムユースケース画面へ戻った後に別シナリオを開く2周目の往復は、1周目の確認と同等のため個別シナリオ化しない。
+  - first: tr-back-suc
+    second: tr-back-buc-from-suc
+    reason: シナリオから戻った状態での使用元リンク遷移は、「ビジネス見直しへ戻る」と同じ遷移動作のため個別シナリオ化しない。
+
 scenarios:
   - id: refine-system-happy
     name: YAML編集から詳細化完了

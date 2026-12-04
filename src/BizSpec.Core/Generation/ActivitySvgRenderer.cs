@@ -154,8 +154,8 @@ public sealed class ActivitySvgRenderer
 
         const double leftPad = 42;
         const double minColGap = 76;
-        const double frameTop = 38;
-        const double topPad = 48;
+        const double frameTop = 8;
+        const double topPad = 24;
         const double rowStep = 112;
 
         // Compute per-column gap considering horizontal guard label widths so pills never overlap neighbor boxes
@@ -200,13 +200,6 @@ public sealed class ActivitySvgRenderer
         var markerId = $"msv-{SanitizeId(suc.Id)}{suffix}";
         sb.Append($"<svg class=\"diagram-svg\" viewBox=\"0 0 {SvgHelper.F(totalW)} {SvgHelper.F(totalH)}\" role=\"img\" aria-label=\"{SvgHelper.Esc("サービスユースケース「" + suc.Name + "」のアクティビティ図")}\">");
         sb.Append($"<defs><marker id=\"{markerId}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmo\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker></defs>");
-
-        // UML Frame
-        var frameTitle = $"act {suc.Name}";
-        var tabW = Math.Max(SvgHelper.EstimateTextWidth(frameTitle, 12) + 28, 160);
-        sb.Append($"<rect class=\"ffr\" x=\"1\" y=\"1\" width=\"{SvgHelper.F(totalW - 2)}\" height=\"{SvgHelper.F(totalH - 2)}\"/>");
-        sb.Append($"<polygon class=\"fft\" points=\"1,1 {SvgHelper.F(tabW)},1 {SvgHelper.F(tabW)},18 {SvgHelper.F(tabW - 12)},29 1,29\"/>");
-        sb.Append($"<text class=\"ffn\" x=\"10\" y=\"19\">{SvgHelper.Esc(frameTitle)}</text>");
 
         // Edges
         var coveredTids = suc.Scenarios.SelectMany(s => s.Path).ToHashSet(StringComparer.Ordinal);

@@ -49,6 +49,17 @@ transitions:
   - { id: revise-business,    from: review-spec,           outcome: revise-business,  to: design-business-layer }
   - { id: revise-system,      from: review-spec,           outcome: revise-system,    to: refine-system-layer }
 
+excluded_pairs:
+  - first: revisit-business
+    second: business-cancelled
+    reason: 詳細化中の見直し後に中止する動作は、初回の「ビジネス設計の中止」と同じ終了条件のため個別シナリオ化しない。
+  - first: revise-business
+    second: business-cancelled
+    reason: レビュー指摘後のビジネス修正中に中止する動作は、初回の「ビジネス設計の中止」と同じ終了条件のため個別シナリオ化しない。
+  - first: revise-system
+    second: system-cancelled
+    reason: レビュー指摘後のシステム修正中に中止する動作は、初回の「システム詳細化の中止」と同じ終了条件のため個別シナリオ化しない。
+
 scenarios:
   - id: happy-path
     name: 初回レビューで合意
@@ -101,6 +112,20 @@ scenarios:
       - 開発者がシステムレイヤーを修正して UML 図と網羅状況を確認し、単一 HTML を再出力して共有する。
       - 関係者が更新された仕様書と図を確認して合意する。
     expected: 指摘を反映した仕様書と図が共有済みになり、「合意完了」で終わる。
+
+  - id: revise-system-to-revisit-business
+    name: システム修正からの見直し
+    purpose: レビューでシステム修正依頼を受けて詳細化をやり直す過程で、ビジネス設計自体の見直しが必要と分かったときにビジネスレイヤーへ戻って整合させ、合意できることを確かめる。
+    preconditions:
+      - 対象業務・システムの要件が把握されている
+    path: [start-design, business-completed, system-completed, docs-shared, revise-system, revisit-business, business-completed, system-completed, docs-shared, spec-agreed]
+    steps:
+      - 開発者がビジネス設計・システム詳細化を行い、仕様書と図を共有する。
+      - 関係者がシステムレイヤーの振る舞いについて修正を依頼する。
+      - 開発者がシステムレイヤーを修正する途中で作業や分岐の不足に気づき、ビジネスレイヤーの設計へ戻る。
+      - 開発者がビジネスレイヤーとシステムレイヤーを順に直し、単一 HTML を再出力して共有する。
+      - 関係者が更新された仕様書と図を確認して合意する。
+    expected: ビジネスレイヤーとシステムレイヤーの双方に修正を反映した仕様書と図が共有済みになり、「合意完了」で終わる。
 
   - id: cancel-creation
     name: ビジネス設計の中止

@@ -192,6 +192,13 @@ public sealed class StateChange
     public string State { get; set; } = "";
 }
 
+public sealed class ExcludedTransitionPair
+{
+    public string First { get; set; } = "";
+    public string Second { get; set; } = "";
+    public string Reason { get; set; } = "";
+}
+
 public sealed class BusinessUseCase
 {
     public string Id { get; set; } = "";
@@ -201,6 +208,7 @@ public sealed class BusinessUseCase
     public List<string> Preconditions { get; set; } = [];
     public List<BusinessNode> Nodes { get; set; } = [];
     public List<BusinessTransition> Transitions { get; set; } = [];
+    public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     public List<BusinessScenario> Scenarios { get; set; } = [];
     public string SourceFile { get; set; } = "";
 }
@@ -285,6 +293,7 @@ public sealed class SystemUseCase
     public List<string> Scope { get; set; } = [];
     public string? Entry { get; set; }
 
+    public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     public List<SystemScenario> Scenarios { get; set; } = [];
     public string SystemId { get; set; } = "";
     public string SourceFile { get; set; } = "";

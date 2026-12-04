@@ -91,9 +91,8 @@ public sealed class UseCaseDiagramSvgRenderer
         }
 
         const double framePad = 14;
-        const double headerH = 26;
-        const double topPad = framePad + headerH + 22;
-        const double bottomPad = 32;
+        const double topPad = 16;
+        const double bottomPad = 20;
 
         // 左列：アクター配置
         double maxActorNameW = actors.Count > 0
@@ -145,13 +144,6 @@ public sealed class UseCaseDiagramSvgRenderer
 
         var sb = new StringBuilder();
         sb.Append($"<svg class=\"diagram-svg\" style=\"max-width:{SvgHelper.F(totalW)}px;margin:0 auto\" viewBox=\"0 0 {SvgHelper.F(totalW)} {SvgHelper.F(totalH)}\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{SvgHelper.Esc(ariaLabel)}\">");
-
-        // UML フレーム
-        var frameTitle = $"uc {frameName}";
-        var tabW = Math.Max(140, SvgHelper.EstimateTextWidth(frameTitle, 12) + 28);
-        sb.Append($"<rect class=\"ffr\" x=\"{SvgHelper.F(framePad)}\" y=\"{SvgHelper.F(framePad)}\" width=\"{SvgHelper.F(totalW - framePad * 2)}\" height=\"{SvgHelper.F(totalH - framePad * 2)}\" rx=\"3\"/>");
-        sb.Append($"<path class=\"fft\" d=\"M{SvgHelper.F(framePad)},{SvgHelper.F(framePad)} H{SvgHelper.F(framePad + tabW)} V{SvgHelper.F(framePad + headerH - 7)} L{SvgHelper.F(framePad + tabW - 9)},{SvgHelper.F(framePad + headerH)} H{SvgHelper.F(framePad)} Z\"/>");
-        sb.Append($"<text class=\"ffn\" x=\"{SvgHelper.F(framePad + 10)}\" y=\"{SvgHelper.F(framePad + 17)}\">{SvgHelper.Esc(frameTitle)}</text>");
 
         // 境界ボックス
         sb.Append($"<rect class=\"uc-boundary\" x=\"{SvgHelper.F(boundaryX)}\" y=\"{SvgHelper.F(boundaryY)}\" width=\"{SvgHelper.F(boundaryW)}\" height=\"{SvgHelper.F(boundaryH)}\" rx=\"6\"/>");

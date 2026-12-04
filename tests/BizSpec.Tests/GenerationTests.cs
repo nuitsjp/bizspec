@@ -68,21 +68,19 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("1. ビジネス", html);
         Assert.Contains("2. システム", html);
         Assert.Contains("2.1. bizspec ツール", html);
-        Assert.Contains("uc bizspec", html);
-        Assert.Contains("<span class=\"diagram-title\">ビジネスユースケース図</span>", html);
+        Assert.Contains("<span class=\"diagram-frame-tab-label\">uc bizspec</span>", html);
         Assert.Contains("アクター一覧", html);
         Assert.DoesNotContain("第 1 部", html);
         Assert.DoesNotContain("第 2 部", html);
         Assert.DoesNotContain("概念構造とクラス図は", html);
-        Assert.Contains("<span class=\"diagram-title\">システムユースケース図</span>", html);
-        Assert.Contains("uc bizspec ツール", html);
+        Assert.DoesNotContain("class=\"diagram-toolbar\"", html);
+        Assert.Contains("<span class=\"diagram-frame-tab-label\">uc bizspec ツール</span>", html);
         Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/design-business-layer\"", html);
         Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/refine-system-layer\"", html);
         Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/share-docs\"", html);
-        Assert.Contains("class bizspec", html);
-        Assert.Contains("<span class=\"diagram-title\">ビジネスオブジェクト図（クラス図：全体）</span>", html);
-        Assert.Contains("<span class=\"diagram-title\">業務の流れ（BPMN）</span>", html);
-        Assert.Contains("<span class=\"diagram-title\">画面遷移（ステートマシン図）</span>", html);
+        Assert.Contains("<span class=\"diagram-frame-tab-label\">class bizspec</span>", html);
+        Assert.Contains("<span class=\"diagram-frame-tab-label\">bpmn 仕様の作成と合意</span>", html);
+        Assert.Contains("<span class=\"diagram-frame-tab-label\">stm bizspec ライブUI</span>", html);
         Assert.DoesNotContain("class=\"doc\"", html);
 
         // システムユースケース図には詳細化対象タスクのアクターのみが表示されること（bizspec ツールでは開発者のみ、関係者は非表示）
@@ -133,6 +131,7 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-nav-route=\"/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\"", html);
         Assert.Contains("data-nav-route=\"/systems/bizspec-tool/ui/bizspec-cli-viewer\" href=\"#/systems/bizspec-tool/ui/bizspec-cli-viewer\">画面遷移</a>", html);
         Assert.DoesNotContain("<div class=\"nav-subheading\">ユーザーインターフェース</div>", html);
+        Assert.DoesNotContain("<div class=\"nav-subheading\">システムユースケース</div>", html);
         Assert.Contains("cd-tri", html);
         Assert.Contains("cd-dia-comp", html);
 
@@ -151,6 +150,9 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("fl-local", html);
         Assert.Contains(" / 最新図をライブ反映", html);
         Assert.Contains("内部遷移（画面内操作）", html);
+        Assert.Contains("連続2遷移 13/13 (100%・対象外 3)", html);
+        Assert.Contains("網羅状況の詳細", html);
+        Assert.Contains("ビジネスレイヤー横断の網羅状況", html);
         Assert.Contains("stm-comp", html);
         Assert.DoesNotContain(">ライブU<", html);
         Assert.DoesNotContain(">（ラ<", html);

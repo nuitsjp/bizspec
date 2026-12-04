@@ -145,7 +145,7 @@ public sealed class StateMachineSvgRenderer
 
         // 6. Compute horizontal geometry
         var hasComposite = commonInternal.Count > 0 || localTransitions.Count > 0;
-        const double compMarginX = 18;
+        const double compMarginX = 6;
         var leftLocalPad = leftLocals.Count > 0
             ? Math.Max(192, leftLocals.Max(t => TransitionLabelWidth(t, 11.0)) + 48)
             : (hasComposite ? 32.0 : 0.0);
@@ -205,11 +205,11 @@ public sealed class StateMachineSvgRenderer
         }
 
         // 7. Compute vertical geometry
-        const double frameTop = 34;
+        const double frameTop = 4;
         const double compHeaderH = 28;
         const double internalRowH = 24;
         const double internalPadY = 10;
-        var compY = frameTop + 10;
+        var compY = frameTop + 4;
         var internalRows = commonInternal.Count > 0
             ? (int)Math.Ceiling(commonInternal.Count / (double)internalCols)
             : 0;
@@ -282,13 +282,6 @@ public sealed class StateMachineSvgRenderer
         sb.Append($"<marker id=\"{mUi}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmo\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker>");
         sb.Append($"<marker id=\"{mHi}\" viewBox=\"0 0 12 12\" refX=\"10.5\" refY=\"6\" markerWidth=\"8.5\" markerHeight=\"8.5\" orient=\"auto-start-reverse\"><path class=\"fmhi\" d=\"M1.5 1.5 L11 6 L1.5 10.5\"/></marker>");
         sb.Append("</defs>");
-
-        // Outer UML Frame
-        var frameTitle = $"stm {ui.Name}";
-        var tabW = Math.Max(SvgHelper.EstimateTextWidth(frameTitle, 12) + 28, 160);
-        sb.Append($"<rect class=\"ffr\" x=\"1\" y=\"1\" width=\"{SvgHelper.F(totalW - 2)}\" height=\"{SvgHelper.F(totalH - 2)}\"/>");
-        sb.Append($"<polygon class=\"fft\" points=\"1,1 {SvgHelper.F(tabW)},1 {SvgHelper.F(tabW)},18 {SvgHelper.F(tabW - 12)},29 1,29\"/>");
-        sb.Append($"<text class=\"ffn\" x=\"10\" y=\"19\">{SvgHelper.Esc(frameTitle)}</text>");
 
         // Composite State wrapper + UML 2.5 Internal Transition compartment
         if (hasComposite)

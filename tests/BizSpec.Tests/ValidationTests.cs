@@ -384,4 +384,78 @@ public sealed class ValidationTests : IDisposable
         Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-a/ui/ui-a.yaml" && e.Message.Contains("遷移先画面 '*'"));
         Assert.DoesNotContain(result.Errors, e => e.Message.Contains("連続していません"));
     }
+
+    [Fact]
+    public void Coverage_RepositorySpec_ReachesFullTransitionAndPairCoverageWithExclusions()
+    {
+        var result = new ModelValidator().LoadAndValidate(FindRepoSpecDir());
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
+        var model = result.Model!;
+
+        var buc = model.BusinessUseCases.Single(b => b.Id == "specification-agreement");
+        var bucCov = CoverageEvaluator.EvaluateBusinessUseCase(model, buc);
+        Assert.Equal(10, bucCov.TotalTransitions);
+        Assert.Equal(10, bucCov.CoveredTransitions);
+        Assert.Equal(13, bucCov.CoveredPairs);
+        Assert.Equal(3, bucCov.ExcludedPairs);
+        Assert.Equal(0, bucCov.UncoveredPairs);
+
+        var sys = model.Systems.Single(s => s.Id == "bizspec-tool");
+        foreach (var suc in sys.SystemUseCases)
+        {
+            var cov = CoverageEvaluator.EvaluateSystemUseCase(model, sys, suc);
+            Assert.Equal(cov.TotalTransitions, cov.CoveredTransitions);
+            Assert.Equal(0, cov.UncoveredPairs);
+            Assert.Equal(cov.TotalOutcomes, cov.CoveredOutcomes);
+        }
+
+        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(model);
+        Assert.True(cross.TotalDefUse > 0);
+        Assert.Equal(cross.TotalDefUse, cross.CoveredDefUse);
+        Assert.True(cross.TotalStates > 0);
+        Assert.True(cross.CoveredStates > 0);
+    }
+
+    [Fact]
+    public void Validate_ExcludedPairs_RejectsMissingReasonAndDisconnectedPair()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: ex-pair\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - id: u\n    name: U\n    role: R\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t1.yaml"), """
+            id: t1
+            name: T1
+            kind: manual
+            actor: u
+            summary: S
+            outcomes:
+              - { id: ok, name: OK }
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "b1.yaml"), """
+            id: b1
+            name: B1
+            summary: S
+            trigger: T
+            nodes:
+              - { id: s, kind: start }
+              - { id: t1, kind: task, task: t1 }
+              - { id: e, kind: end, name: E }
+            transitions:
+              - { id: tr1, from: s, to: t1 }
+              - { id: tr2, from: t1, outcome: ok, to: e }
+            excluded_pairs:
+              - { first: tr1, second: tr2, reason: "" }
+              - { first: tr2, second: tr1, reason: "非連続" }
+            scenarios: []
+            """);
+
+        var result = new ModelValidator().LoadAndValidate(dir);
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Message.Contains("reason（除外理由）が必要"));
+        Assert.Contains(result.Errors, e => e.Message.Contains("連続する遷移ではありません"));
+    }
 }

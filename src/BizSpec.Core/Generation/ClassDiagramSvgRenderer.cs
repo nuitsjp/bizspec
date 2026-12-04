@@ -314,19 +314,17 @@ public sealed class ClassDiagramSvgRenderer
         var sb = new StringBuilder();
         var titleLabel = string.IsNullOrWhiteSpace(groupFilter) ? $"class {model.Manifest.Name}" : $"class {groupFilter}";
         var layoutViewAttr = includeLayoutHandles ? $" data-cd-view=\"{SvgHelper.Esc(viewKey)}\"" : "";
-        sb.Append($"<svg class=\"diagram-svg\"{layoutViewAttr} viewBox=\"0 0 {SvgHelper.F(totalW)} {SvgHelper.F(totalH)}\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{SvgHelper.Esc(titleLabel)} クラス図\">");
+        var vbX = 10.0;
+        var vbY = framePad + headerH + 2.0;
+        var vbW = Math.Max(100, totalW - vbX * 2);
+        var vbH = Math.Max(100, totalH - vbY - framePad + 4.0);
+        sb.Append($"<svg class=\"diagram-svg\"{layoutViewAttr} viewBox=\"{SvgHelper.F(vbX)} {SvgHelper.F(vbY)} {SvgHelper.F(vbW)} {SvgHelper.F(vbH)}\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{SvgHelper.Esc(titleLabel)} クラス図\">");
         sb.Append("<defs>");
         sb.Append($"<marker id=\"{arrId}\" viewBox=\"0 0 12 12\" refX=\"10\" refY=\"6\" markerWidth=\"9\" markerHeight=\"9\" orient=\"auto\"><path class=\"cd-mk\" d=\"M1 1.5 L10 6 L1 10.5\"/></marker>");
         sb.Append($"<marker id=\"{arrCrossId}\" viewBox=\"0 0 12 12\" refX=\"10\" refY=\"6\" markerWidth=\"9\" markerHeight=\"9\" orient=\"auto\"><path class=\"cd-mk-cross\" d=\"M1 1.5 L10 6 L1 10.5\"/></marker>");
         sb.Append($"<marker id=\"{compId}\" viewBox=\"0 0 16 10\" refX=\"0\" refY=\"5\" markerWidth=\"13\" markerHeight=\"9\" orient=\"auto\"><polygon class=\"cd-dia-comp\" points=\"0,5 8,1 16,5 8,9\"/></marker>");
         sb.Append($"<marker id=\"{aggId}\" viewBox=\"0 0 16 10\" refX=\"0\" refY=\"5\" markerWidth=\"13\" markerHeight=\"9\" orient=\"auto\"><polygon class=\"cd-dia-agg\" points=\"0,5 8,1 16,5 8,9\"/></marker>");
         sb.Append("</defs>");
-
-        // UML フレーム
-        var tabW = Math.Max(150, SvgHelper.EstimateTextWidth(titleLabel, 12) + 28);
-        sb.Append($"<rect class=\"ffr\" x=\"{SvgHelper.F(framePad)}\" y=\"{SvgHelper.F(framePad)}\" width=\"{SvgHelper.F(totalW - framePad * 2)}\" height=\"{SvgHelper.F(totalH - framePad * 2)}\" rx=\"3\"/>");
-        sb.Append($"<path class=\"fft\" d=\"M{SvgHelper.F(framePad)},{SvgHelper.F(framePad)} H{SvgHelper.F(framePad + tabW)} V{SvgHelper.F(framePad + headerH - 7)} L{SvgHelper.F(framePad + tabW - 9)},{SvgHelper.F(framePad + headerH)} H{SvgHelper.F(framePad)} Z\"/>");
-        sb.Append($"<text class=\"ffn\" x=\"{SvgHelper.F(framePad + 10)}\" y=\"{SvgHelper.F(framePad + 17)}\">{SvgHelper.Esc(titleLabel)}</text>");
 
         // パッケージ（グループ）バンド背景
         foreach (var band in bands)
