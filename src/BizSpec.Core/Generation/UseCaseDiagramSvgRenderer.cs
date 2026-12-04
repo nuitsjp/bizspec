@@ -35,7 +35,6 @@ public sealed class UseCaseDiagramSvgRenderer
         }
 
         return RenderDiagram(
-            frameName: model.Manifest.Name,
             ariaLabel: $"{model.Manifest.Name} ビジネスユースケース図",
             boundaryTitle: $"{model.Manifest.Name}（業務）",
             actors: actors,
@@ -63,7 +62,6 @@ public sealed class UseCaseDiagramSvgRenderer
         var actors = model.Actors.Where(a => involvedActorIds.Contains(a.Id)).ToList();
 
         return RenderDiagram(
-            frameName: system.Name,
             ariaLabel: $"{system.Name} システムユースケース図",
             boundaryTitle: system.Name,
             actors: actors,
@@ -71,7 +69,6 @@ public sealed class UseCaseDiagramSvgRenderer
     }
 
     private static string RenderDiagram(
-        string frameName,
         string ariaLabel,
         string boundaryTitle,
         List<Actor> actors,

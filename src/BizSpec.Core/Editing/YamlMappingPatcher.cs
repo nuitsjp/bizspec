@@ -18,6 +18,7 @@ internal static class YamlMappingPatcher
             var key = new YamlScalarNode(path[i]);
             if (!mapping.Children.TryGetValue(key, out var child))
             {
+                if (flowValue is null) return text;
                 var nested = flowValue;
                 for (var j = path.Count - 1; j > i; j--)
                     nested = "{" + JsonSerializer.Serialize(path[j]) + ": " + nested + "}";
@@ -79,8 +80,14 @@ internal static class YamlMappingPatcher
         var name = JsonSerializer.Serialize(path[^1]);
         if (mapping.Style == MappingStyle.Flow)
         {
-            var insert = End(text, mapping) - 1;
-            return text[..insert] + (mapping.Children.Count == 0 ? "" : ", ") + name + ": " + flowValue + text[insert..];
+            var closeBrace = End(text, mapping) - 1;
+            var insert = closeBrace;
+            while (insert > 0 && (text[insert - 1] == ' ' || text[insert - 1] == '\t')) insert--;
+            var prevNonWs = insert - 1;
+            while (prevNonWs >= 0 && char.IsWhiteSpace(text[prevNonWs])) prevNonWs--;
+            var needsComma = mapping.Children.Count > 0 && prevNonWs >= 0 && text[prevNonWs] != ',' && text[prevNonWs] != '{';
+            var prefix = mapping.Children.Count == 0 ? "" : (needsComma ? ", " : " ");
+            return text[..insert] + prefix + name + ": " + flowValue + text[insert..];
         }
         var position = End(text, mapping);
         // If End already points at the start of the next line, insert directly there;
@@ -111,7 +118,7 @@ internal static class YamlMappingPatcher
         var limit = lineEnd >= 0 ? lineEnd : text.Length;
         if (limit > afterColon && text[limit - 1] == '\r') limit--;
         var slice = text[afterColon..limit];
-        var hash = slice.IndexOf('#');
+        var hash = FindCommentHash(slice);
         if (hash < 0) return "";
         var commentStart = hash;
         while (commentStart > 0 && (slice[commentStart - 1] == ' ' || slice[commentStart - 1] == '\t'))
@@ -119,7 +126,17 @@ internal static class YamlMappingPatcher
         return slice[commentStart..];
     }
 
-    private static int End(string text, YamlNode node)
+    private static int FindCommentHash(string slice)
+    {
+        for (var i = 0; i < slice.Length; i++)
+        {
+            if (slice[i] == '#' && (i == 0 || slice[i - 1] is ' ' or '\t'))
+                return i;
+        }
+        return -1;
+    }
+
+    internal static int End(string text, YamlNode node)
     {
         if (node is YamlMappingNode { Style: MappingStyle.Flow })
             return FindMatchingFlowEnd(text, (int)node.Start.Index, '{', '}');
@@ -140,7 +157,7 @@ internal static class YamlMappingPatcher
         return end;
     }
 
-    private static int FindMatchingFlowEnd(string text, int startIndex, char openChar, char closeChar)
+    internal static int FindMatchingFlowEnd(string text, int startIndex, char openChar, char closeChar)
     {
         var i = Math.Clamp(startIndex, 0, text.Length);
         var depth = 0;
@@ -165,7 +182,7 @@ internal static class YamlMappingPatcher
                 }
                 continue;
             }
-            if (c == '#')
+            if (c == '#' && (i == 0 || text[i - 1] is ' ' or '\t' or '\n' or '\r'))
             {
                 var nl = text.IndexOf('\n', i);
                 if (nl < 0) break;

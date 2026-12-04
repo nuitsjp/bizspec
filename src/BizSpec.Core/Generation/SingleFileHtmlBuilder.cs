@@ -132,7 +132,7 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("<div class=\"brand\">");
         sb.Append("<div class=\"eyebrow\">bizspec</div>");
         sb.Append($"<a class=\"brand-name\" href=\"#/\">{Editable(model.Manifest.Name, model.Manifest.SourceFile, ["name"], isDevMode)}</a>");
-        if (!string.IsNullOrWhiteSpace(model.Manifest.Summary))
+        if (!string.IsNullOrWhiteSpace(model.Manifest.Summary) || isDevMode)
         {
             sb.Append($"<p class=\"brand-summary\">{Editable(model.Manifest.Summary, model.Manifest.SourceFile, ["summary"], isDevMode)}</p>");
         }
@@ -375,7 +375,7 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("<header class=\"hero\">");
         sb.Append("<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a></div>");
         sb.Append($"<h1>{sysNumber} {Editable(sys.Name, sys.SourceFile, ["name"], isDevMode)}</h1>");
-        if (!string.IsNullOrWhiteSpace(sys.Summary))
+        if (!string.IsNullOrWhiteSpace(sys.Summary) || isDevMode)
         {
             sb.Append($"<p class=\"lead\">{Editable(sys.Summary, sys.SourceFile, ["summary"], isDevMode)}</p>");
         }
@@ -455,10 +455,10 @@ public sealed class SingleFileHtmlBuilder
         {
             sb.Append("<div class=\"diagram-tabs\" data-tab-group>");
             sb.Append("<div class=\"tab-bar\" role=\"tablist\" aria-label=\"クラス図の表示範囲\">");
-            sb.Append("<button type=\"button\" class=\"tab-btn is-active\" role=\"tab\" aria-selected=\"true\" data-tab-target=\"all\">全体</button>");
+            sb.Append("<button type=\"button\" class=\"tab-btn is-active\" role=\"tab\" aria-selected=\"true\" data-tab-target=\"all\" data-tab-key=\"all\">全体</button>");
             for (var i = 0; i < groups.Count; i++)
             {
-                sb.Append($"<button type=\"button\" class=\"tab-btn\" role=\"tab\" aria-selected=\"false\" data-tab-target=\"g{i}\">{SvgHelper.Esc(groups[i])}</button>");
+                sb.Append($"<button type=\"button\" class=\"tab-btn\" role=\"tab\" aria-selected=\"false\" data-tab-target=\"g{i}\" data-tab-key=\"{SvgHelper.Esc(ClassDiagramSvgRenderer.GroupViewKey(groups[i]))}\">{SvgHelper.Esc(groups[i])}</button>");
             }
             sb.Append("</div>");
 
@@ -797,7 +797,7 @@ public sealed class SingleFileHtmlBuilder
         sb.Append("<header class=\"hero\">");
         sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / 画面遷移</div>");
         sb.Append($"<h1>{Editable(ui.Name, ui.SourceFile, ["name"], isDevMode)}</h1>");
-        if (!string.IsNullOrWhiteSpace(ui.Description))
+        if (!string.IsNullOrWhiteSpace(ui.Description) || isDevMode)
         {
             sb.Append($"<p class=\"lead\">{Editable(ui.Description, ui.SourceFile, ["description"], isDevMode)}</p>");
         }
@@ -815,17 +815,17 @@ public sealed class SingleFileHtmlBuilder
             var rows = new List<string[]>();
             foreach (var t in commonOps)
             {
-                var effCell = string.IsNullOrWhiteSpace(t.Effect)
+                var effCell = string.IsNullOrWhiteSpace(t.Effect) && !isDevMode
                     ? "—"
-                    : Editable(t.Effect, ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode);
+                    : Editable(t.Effect ?? "", ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode);
                 rows.Add(["内部遷移", Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode), effCell, "現在画面を維持"]);
             }
             foreach (var t in globalNavs)
             {
                 var dest = screensById.TryGetValue(t.To, out var sc) ? sc.Name : t.To;
-                var effCell = string.IsNullOrWhiteSpace(t.Effect)
+                var effCell = string.IsNullOrWhiteSpace(t.Effect) && !isDevMode
                     ? "—"
-                    : Editable(t.Effect, ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode);
+                    : Editable(t.Effect ?? "", ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode);
                 rows.Add(["ローカル遷移（サイドメニュー）", Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode), effCell, SvgHelper.Esc(dest)]);
             }
             sb.Append(RenderTable(["種別", "アクターの操作・イベント", "システムの振る舞い", "遷移先"], rows, firstColName: true));
@@ -1058,12 +1058,12 @@ public sealed class SingleFileHtmlBuilder
         for (var i = 0; i < sc.Steps.Count; i++)
         {
             var step = sc.Steps[i];
-            var actorHtml = string.IsNullOrWhiteSpace(step.Actor)
+            var actorHtml = string.IsNullOrWhiteSpace(step.Actor) && !isDevMode
                 ? "<span class=\"step-empty\">—</span>"
-                : Editable(step.Actor, sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "actor"], isDevMode);
-            var systemHtml = string.IsNullOrWhiteSpace(step.System)
+                : Editable(step.Actor ?? "", sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "actor"], isDevMode);
+            var systemHtml = string.IsNullOrWhiteSpace(step.System) && !isDevMode
                 ? "<span class=\"step-empty\">—</span>"
-                : Editable(step.System, sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "system"], isDevMode);
+                : Editable(step.System ?? "", sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "system"], isDevMode);
             sb.Append($"<tr><td class=\"step-num\">{i + 1}</td><td>{actorHtml}</td><td>{systemHtml}</td></tr>");
         }
         sb.Append("</tbody></table></div>");
@@ -1423,13 +1423,28 @@ public sealed class SingleFileHtmlBuilder
             ? """
               var isEditMode = false;
               var pendingReload = false;
+              var snapshotSeq = 0;
+              var clientId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('c-' + Math.random().toString(36).slice(2) + '-' + Date.now());
               function isEditingActive(){
                 return !!document.querySelector('.inline-editor, .is-layout-edit');
+              }
+              function isLayoutEditingActive(){
+                return !!document.querySelector('.is-layout-edit');
               }
               function fileVersion(file){
                 var holder = document.querySelector('[data-file-versions]');
                 var versions = holder ? JSON.parse(holder.getAttribute('data-file-versions')) : {};
                 return Object.prototype.hasOwnProperty.call(versions, file) ? versions[file] : 'missing';
+              }
+              function setFileVersion(file, version){
+                var holder = document.querySelector('[data-file-versions]');
+                if (!holder || !version) return;
+                var versions = JSON.parse(holder.getAttribute('data-file-versions') || '{}');
+                versions[file] = version;
+                holder.setAttribute('data-file-versions', JSON.stringify(versions));
+              }
+              function escapeHtml(s){
+                return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
               }
               function syncEditModeUI(){
                 document.body.classList.toggle('is-edit-mode', isEditMode);
@@ -1442,7 +1457,7 @@ public sealed class SingleFileHtmlBuilder
               function formatDiagnosticItems(list){
                 return list.map(function(e){
                   var loc = e.element ? (e.filePath + ' (' + e.element + ')') : e.filePath;
-                  return '<li><b>' + loc.replace(/</g,'&lt;') + '</b>: ' + e.message.replace(/</g,'&lt;') + '</li>';
+                  return '<li><b>' + escapeHtml(loc) + '</b>: ' + escapeHtml(e.message) + '</li>';
                 }).join('');
               }
               function renderErrors(errors){
@@ -1465,22 +1480,34 @@ public sealed class SingleFileHtmlBuilder
               }
               function refreshSnapshot(force, onUpdated){
                 if (!force && isEditingActive()){ pendingReload = true; return false; }
+                var reqSeq = ++snapshotSeq;
                 var activeTabBtn = document.querySelector('[data-tab-group] .tab-btn.is-active');
+                var activeTabKey = activeTabBtn ? activeTabBtn.getAttribute('data-tab-key') : null;
                 var activeTabTarget = activeTabBtn ? activeTabBtn.getAttribute('data-tab-target') : null;
+                var allTrees = document.querySelectorAll('[data-nav-tree]');
+                var hadNavTrees = allTrees.length > 0;
                 var openTrees = [];
-                document.querySelectorAll('[data-nav-tree].is-open').forEach(function(t){
-                  openTrees.push(t.getAttribute('data-nav-tree'));
+                allTrees.forEach(function(t){
+                  if (t.classList.contains('is-open')) openTrees.push(t.getAttribute('data-nav-tree'));
+                });
+                var searchEl = document.querySelector('[data-nav-search]');
+                var searchValue = searchEl ? searchEl.value : '';
+                var openDetails = [];
+                document.querySelectorAll('.view.is-active details.ref-fold').forEach(function(d, idx){
+                  if (d.open) openDetails.push(idx);
                 });
                 fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
+                  if (reqSeq !== snapshotSeq) return;
                   if (!force && isEditingActive()){ pendingReload = true; return; }
                   pendingReload = false;
                   renderErrors(data.errors || []);
                   renderWarnings(data.warnings || []);
                   if (data.ok && data.appHtml){
                     var scrollY = window.scrollY;
+                    exitAllFullscreen();
                     var app = document.getElementById('app');
                     app.innerHTML = data.appHtml;
-                    if (openTrees.length > 0){
+                    if (hadNavTrees){
                       app.querySelectorAll('[data-nav-tree]').forEach(function(t){
                         var isOpen = openTrees.indexOf(t.getAttribute('data-nav-tree')) !== -1;
                         t.classList.toggle('is-open', isOpen);
@@ -1490,9 +1517,29 @@ public sealed class SingleFileHtmlBuilder
                     }
                     bindInteractions(app);
                     applyRoute(true);
-                    if (activeTabTarget){
-                      var restored = app.querySelector('[data-tab-target="' + activeTabTarget + '"]');
-                      if (restored) restored.click();
+                    var restoredTab = null;
+                    if (activeTabKey){
+                      app.querySelectorAll('[data-tab-group] [data-tab-key]').forEach(function(b){
+                        if (!restoredTab && b.getAttribute('data-tab-key') === activeTabKey) restoredTab = b;
+                      });
+                    }
+                    if (!restoredTab && activeTabTarget){
+                      app.querySelectorAll('[data-tab-group] [data-tab-target]').forEach(function(b){
+                        if (!restoredTab && b.getAttribute('data-tab-target') === activeTabTarget) restoredTab = b;
+                      });
+                    }
+                    if (restoredTab) restoredTab.click();
+                    if (searchValue){
+                      var newSearch = app.querySelector('[data-nav-search]');
+                      if (newSearch){
+                        newSearch.value = searchValue;
+                        newSearch.dispatchEvent(new Event('input'));
+                      }
+                    }
+                    if (openDetails.length > 0){
+                      app.querySelectorAll('.view.is-active details.ref-fold').forEach(function(d, idx){
+                        if (openDetails.indexOf(idx) !== -1) d.open = true;
+                      });
                     }
                     syncEditModeUI();
                     window.scrollTo(0, scrollY);
@@ -1504,7 +1551,6 @@ public sealed class SingleFileHtmlBuilder
               function bindLayoutEditing(root){
                 root.querySelectorAll('[data-layout-view]').forEach(function(card){
                   var viewKey = card.getAttribute('data-layout-view');
-                  var layoutVersion = fileVersion('layouts/class-diagram.yaml');
                   var viewLabel = card.getAttribute('data-layout-label') || viewKey;
                   var toggleBtn = card.querySelector('[data-layout-toggle]');
                   var saveBtn = card.querySelector('[data-layout-save]');
@@ -1512,6 +1558,7 @@ public sealed class SingleFileHtmlBuilder
                   var svg = card.querySelector('svg[data-cd-view]');
                   if (!toggleBtn || !svg) return;
                   var editing = false;
+                  var busy = false;
                   var offsets = {};
 
                   function syncLayoutUI(){
@@ -1522,9 +1569,23 @@ public sealed class SingleFileHtmlBuilder
                     if (saveBtn) saveBtn.hidden = !editing;
                     if (resetBtn) resetBtn.hidden = !editing;
                   }
+                  function setBusy(flag){
+                    busy = flag;
+                    if (saveBtn) saveBtn.disabled = flag;
+                    if (resetBtn) resetBtn.disabled = flag;
+                    toggleBtn.disabled = flag;
+                  }
+                  function resetOffsets(){
+                    offsets = {};
+                    svg.querySelectorAll('.cd-box[data-node-id]').forEach(function(box){
+                      box.removeAttribute('transform');
+                    });
+                  }
 
                   toggleBtn.addEventListener('click', function(){
+                    if (busy) return;
                     editing = !editing;
+                    if (!editing) resetOffsets();
                     syncLayoutUI();
                     showToast(editing ? 'レイアウト編集 ON：クラス箱をドラッグして配置し「配置を保存」を押してください' : 'レイアウト編集 OFF');
                     if (!editing) flushPendingReload();
@@ -1537,11 +1598,12 @@ public sealed class SingleFileHtmlBuilder
                     var dragState = null;
 
                     box.addEventListener('pointerdown', function(e){
-                      if (!editing) return;
+                      if (!editing || busy || e.button !== 0) return;
                       e.stopPropagation();
                       var ctm = svg.getScreenCTM();
                       if (!ctm) return;
-                      var inv = ctm.inverse();
+                      var inv;
+                      try { inv = ctm.inverse(); } catch (_err) { return; }
                       var pt = svg.createSVGPoint();
                       pt.x = e.clientX; pt.y = e.clientY;
                       var svgPt = pt.matrixTransform(inv);
@@ -1578,6 +1640,7 @@ public sealed class SingleFileHtmlBuilder
 
                   if (saveBtn){
                     saveBtn.addEventListener('click', function(){
+                      if (busy) return;
                       var nodes = {};
                       svg.querySelectorAll('.cd-box[data-node-id]').forEach(function(box){
                         var id = box.getAttribute('data-node-id');
@@ -1586,23 +1649,32 @@ public sealed class SingleFileHtmlBuilder
                         var off = offsets[id] || { dx: 0, dy: 0 };
                         nodes[id] = { x: Math.round(bx + off.dx), y: Math.round(by + off.dy) };
                       });
-                      saveBtn.disabled = true;
+                      setBusy(true);
+                      var layoutVersion = fileVersion('layouts/class-diagram.yaml');
                       fetch('/api/layout/class-diagram', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', 'X-BizSpec-Client': clientId },
                         body: JSON.stringify({ view: viewKey, nodes: nodes, reset: false, expectedVersion: layoutVersion })
                       }).then(function(r){ return r.json(); }).then(function(res){
-                        saveBtn.disabled = false;
+                        setBusy(false);
                         if (!res.ok){
                           alert('レイアウト保存エラー: ' + (res.error || '不明なエラー'));
-                          if (res.conflict) refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
+                          if (res.conflict){
+                            editing = false;
+                            resetOffsets();
+                            syncLayoutUI();
+                            refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
+                          }
                         } else {
-                          layoutVersion = res.version;
+                          setFileVersion('layouts/class-diagram.yaml', res.version);
+                          editing = false;
+                          resetOffsets();
+                          syncLayoutUI();
                           showToast('layouts/class-diagram.yaml へ配置を保存しました');
                           refreshSnapshot(true);
                         }
                       }).catch(function(err){
-                        saveBtn.disabled = false;
+                        setBusy(false);
                         alert('通信エラー: ' + err);
                       });
                     });
@@ -1610,21 +1682,36 @@ public sealed class SingleFileHtmlBuilder
 
                   if (resetBtn){
                     resetBtn.addEventListener('click', function(){
+                      if (busy) return;
                       if (!confirm('「' + viewLabel + '」の手動配置を削除して自動レイアウトへ戻しますか？')) return;
+                      setBusy(true);
+                      var layoutVersion = fileVersion('layouts/class-diagram.yaml');
                       fetch('/api/layout/class-diagram', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', 'X-BizSpec-Client': clientId },
                         body: JSON.stringify({ view: viewKey, nodes: {}, reset: true, expectedVersion: layoutVersion })
                       }).then(function(r){ return r.json(); }).then(function(res){
+                        setBusy(false);
                         if (!res.ok){
                           alert('リセットエラー: ' + (res.error || '不明なエラー'));
-                          if (res.conflict) refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
+                          if (res.conflict){
+                            editing = false;
+                            resetOffsets();
+                            syncLayoutUI();
+                            refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
+                          }
                         } else {
-                          layoutVersion = res.version;
+                          setFileVersion('layouts/class-diagram.yaml', res.version);
+                          editing = false;
+                          resetOffsets();
+                          syncLayoutUI();
                           showToast('自動レイアウトへ戻しました');
                           refreshSnapshot(true);
                         }
-                      }).catch(function(err){ alert('通信エラー: ' + err); });
+                      }).catch(function(err){
+                        setBusy(false);
+                        alert('通信エラー: ' + err);
+                      });
                     });
                   }
                 });
@@ -1649,6 +1736,7 @@ public sealed class SingleFileHtmlBuilder
                 root.querySelectorAll('.editable').forEach(function(span){
                   span.addEventListener('click', function(e){
                     if (!isEditMode) return;
+                    e.preventDefault();
                     e.stopPropagation();
                     if (span.querySelector('.inline-editor')) return;
                     var isEmpty = span.getAttribute('data-empty') === '1';
@@ -1656,12 +1744,12 @@ public sealed class SingleFileHtmlBuilder
                     var file = span.getAttribute('data-edit-file');
                     var expectedVersion = fileVersion(file);
                     var editPath = JSON.parse(span.getAttribute('data-edit-path'));
-                    var isLong = original.length > 48;
+                    var isLong = original.length > 48 || original.indexOf('\n') !== -1;
                     var wrap = document.createElement('span');
                     wrap.className = 'inline-editor';
                     var input = document.createElement(isLong ? 'textarea' : 'input');
                     if (!isLong) input.type = 'text';
-                    else input.rows = 3;
+                    else input.rows = Math.max(3, Math.min(8, original.split('\n').length + 1));
                     input.value = original;
                     var save = document.createElement('button');
                     save.type = 'button'; save.className = 'save-btn'; save.textContent = '保存';
@@ -1673,40 +1761,54 @@ public sealed class SingleFileHtmlBuilder
                     span.classList.remove('is-empty');
                     span.appendChild(wrap);
                     input.focus();
-                    function restore(val){
+                    function restore(val, skipFlush){
                       span.textContent = val;
                       if (!val){ span.classList.add('is-empty'); span.setAttribute('data-empty', '1'); }
                       else { span.classList.remove('is-empty'); span.removeAttribute('data-empty'); }
-                      flushPendingReload();
+                      if (!skipFlush) flushPendingReload();
                     }
-                    wrap._cancel = function(){ restore(original); };
+                    wrap._cancel = function(){ restore(original, false); };
                     function commit(ev){
                       if (ev) ev.stopPropagation();
+                      if (save.disabled) return;
                       var next = input.value;
-                      if (next === original){ restore(original); return; }
+                      if (next === original){ restore(original, false); return; }
                       save.disabled = true;
                       fetch('/api/edit', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', 'X-BizSpec-Client': clientId },
                         body: JSON.stringify({ file: file, path: editPath, value: next, expectedVersion: expectedVersion })
                       }).then(function(r){ return r.json(); }).then(function(res){
                         if (!res.ok){
+                          save.disabled = false;
                           alert('YAML 書き戻しエラー: ' + (res.error || '不明なエラー'));
-                          restore(original);
-                          if (res.conflict) refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
+                          if (res.conflict){
+                            restore(original, true);
+                            refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
+                          } else {
+                            input.focus();
+                          }
                         } else {
+                          setFileVersion(file, res.version);
+                          restore(next, true);
                           showToast('YAML へ書き戻しました: ' + file);
-                          refreshSnapshot(true);
+                          if (isEditingActive()){
+                            pendingReload = true;
+                          } else {
+                            refreshSnapshot(true);
+                          }
                         }
                       }).catch(function(err){
+                        save.disabled = false;
                         alert('通信エラー: ' + err);
-                        restore(original);
+                        input.focus();
                       });
                     }
                     save.addEventListener('click', commit);
-                    cancel.addEventListener('click', function(ev){ ev.stopPropagation(); restore(original); });
+                    cancel.addEventListener('click', function(ev){ ev.stopPropagation(); restore(original, false); });
                     input.addEventListener('keydown', function(ev){
-                      if (ev.key === 'Escape'){ ev.stopPropagation(); restore(original); }
+                      if (ev.isComposing || ev.keyCode === 229) return;
+                      if (ev.key === 'Escape'){ ev.stopPropagation(); restore(original, false); }
                       else if (ev.key === 'Enter' && (!isLong || ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); commit(); }
                     });
                   });
@@ -1717,7 +1819,17 @@ public sealed class SingleFileHtmlBuilder
                 renderWarnings(data.warnings || []);
               }).catch(function(){});
               var es = new EventSource('/events');
-              es.addEventListener('reload', function(){
+              es.onopen = function(){
+                document.querySelectorAll('[data-dev-status]').forEach(function(el){ el.textContent = '● ライブ反映中'; });
+              };
+              es.onerror = function(){
+                document.querySelectorAll('[data-dev-status]').forEach(function(el){ el.textContent = '● 再接続中...'; });
+              };
+              es.addEventListener('reload', function(ev){
+                try {
+                  var payload = ev && ev.data ? JSON.parse(ev.data) : null;
+                  if (payload && payload.sourceClient === clientId) return;
+                } catch (_err) {}
                 if (isEditingActive()){
                   pendingReload = true;
                   showToast('外部で YAML が変更されました（編集終了後に反映されます）');
@@ -1833,10 +1945,11 @@ public sealed class SingleFileHtmlBuilder
         details.ref-fold{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff}
         details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--muted)}
         /* Error & warning overlays in dev mode */
-        .error-banner{position:sticky;top:0;z-index:5000;background:var(--err-soft);border-bottom:2px solid var(--err);color:#7f1d1d;padding:12px 20px;font-size:13px}
+        .banner-stack{position:sticky;top:0;z-index:5000}
+        .error-banner{background:var(--err-soft);border-bottom:2px solid var(--err);color:#7f1d1d;padding:12px 20px;font-size:13px}
         .error-banner h4{margin:0 0 6px;font-size:14px;color:var(--err)}
         .error-banner ul{margin:0;padding-left:18px}
-        .warning-banner{position:sticky;top:0;z-index:4999;background:var(--warn-soft);border-bottom:2px solid var(--warn);color:#78350f;padding:10px 20px;font-size:13px}
+        .warning-banner{background:var(--warn-soft);border-bottom:2px solid var(--warn);color:#78350f;padding:10px 20px;font-size:13px}
         .warning-banner h4{margin:0 0 6px;font-size:13.5px;color:#b45309}
         .warning-banner ul{margin:0;padding-left:18px}
         /* Subtle inline editing cue */
@@ -1977,8 +2090,10 @@ public sealed class SingleFileHtmlBuilder
         </style>
         </head>
         <body>
-        <div id="error-banner" class="error-banner" hidden></div>
-        <div id="warning-banner" class="warning-banner" hidden></div>
+        <div class="banner-stack">
+          <div id="error-banner" class="error-banner" hidden></div>
+          <div id="warning-banner" class="warning-banner" hidden></div>
+        </div>
         <div id="app" class="app-shell">{{{appHtml}}}</div>
         <div id="toast" class="toast" hidden></div>
         <script>
@@ -2004,9 +2119,9 @@ public sealed class SingleFileHtmlBuilder
                 c.classList.remove('is-fullscreen');
                 var btn = c.querySelector('[data-action="fullscreen"]');
                 if (btn) btn.textContent = '全画面';
-                document.body.style.overflow = '';
               }
             });
+            document.body.style.overflow = '';
           }
 
           function setTreeOpen(tree, open){
@@ -2191,6 +2306,7 @@ public sealed class SingleFileHtmlBuilder
               }, { passive: false });
 
               vp.addEventListener('pointerdown', function(e){
+                if (e.button !== 0) return;
                 if (e.target.closest('[data-nav]')) return;
                 if (card.classList.contains('is-layout-edit') && e.target.closest('.cd-box[data-node-id]')) return;
                 dragging = true; sx = e.clientX - tx; sy = e.clientY - ty;

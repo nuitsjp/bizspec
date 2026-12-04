@@ -126,7 +126,10 @@ public sealed class DevServerTests : IDisposable
         });
         resetResp.EnsureSuccessStatusCode();
         var layoutAfterReset = await File.ReadAllTextAsync(Path.Combine(modelDir, "layouts", "class-diagram.yaml"));
-        Assert.DoesNotContain("\n  \"group:モデル全体・成果物\":\n", layoutAfterReset);
+        var parsedAfterReset = new YamlDotNet.Serialization.DeserializerBuilder()
+            .WithNamingConvention(YamlDotNet.Serialization.NamingConventions.UnderscoredNamingConvention.Instance)
+            .Build().Deserialize<BizSpec.Core.Models.ClassDiagramLayout>(layoutAfterReset);
+        Assert.False(parsedAfterReset.Views.ContainsKey("group:モデル全体・成果物"));
     }
 
     [Fact]

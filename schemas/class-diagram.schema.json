@@ -1,5 +1,4 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bizspec.dev/schemas/0.1/class-diagram.schema.json",
-  "$ref": "common.schema.json#/$defs/class-diagram"
+  "$ref": "./common.schema.json#/$defs/class-diagram"
 }

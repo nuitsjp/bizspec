@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text;
-using BizSpec.Core.Validation;
+using System.Text.RegularExpressions;
 using BizSpec.Core.Loading;
+using BizSpec.Core.Validation;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
@@ -16,7 +18,8 @@ public sealed record YamlEditRequest(
 public sealed record YamlEditResult(
     bool Success,
     string? ErrorMessage = null,
-    bool IsConflict = false);
+    bool IsConflict = false,
+    string? NewVersion = null);
 
 /// <summary>
 /// 分割 YAML ファイルの対象スカラー値だけを最小差分で書き戻すパッチャー。
@@ -24,11 +27,13 @@ public sealed record YamlEditResult(
 /// </summary>
 public sealed class YamlTextPatcher
 {
-    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private static readonly HashSet<string> YamlReservedScalars = new(StringComparer.OrdinalIgnoreCase)
     {
         "true", "false", "null", "~", "yes", "no", "on", "off",
+        ".nan", ".inf", "+.inf", "-.inf",
     };
+
+    private static readonly Regex YamlNumericPrefixRegex = new(@"^[+-]?(?:0[xXoO][0-9a-fA-F]+|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\.[0-9]+(?:[eE][+-]?[0-9]+)?)\z", RegexOptions.Compiled);
 
     public YamlEditResult ApplyEdit(string modelRootDir, YamlEditRequest request)
     {
@@ -37,7 +42,7 @@ public sealed class YamlTextPatcher
             return new YamlEditResult(false, "ファイルパスまたは編集パスが空です。");
         }
 
-        // Security boundary: allow edits only to existing .yaml files inside modelRootDir
+        // Security boundary: allow edits only to existing known model .yaml files inside modelRootDir
         var fullRoot = Path.GetFullPath(modelRootDir);
         var rootWithSep = fullRoot.EndsWith(Path.DirectorySeparatorChar)
             ? fullRoot
@@ -53,7 +58,16 @@ public sealed class YamlTextPatcher
             return new YamlEditResult(false, $"対象 YAML ファイルが見つかりません: {request.File}");
         }
 
-        var original = File.ReadAllText(candidate, Encoding.UTF8);
+        var relative = Path.GetRelativePath(fullRoot, candidate).Replace('\\', '/');
+        if (!YamlSchemaValidator.IsKnownModelFile(relative))
+        {
+            return new YamlEditResult(false, $"編集対象のモデルファイルではありません: {relative}");
+        }
+
+        if (!FileRevision.TryReadText(candidate, out var original, out var readError) || original is null)
+        {
+            return new YamlEditResult(false, readError ?? $"対象 YAML ファイルが見つかりません: {request.File}");
+        }
         if (request.ExpectedVersion is null || FileRevision.Hash(original) != request.ExpectedVersion)
             return new YamlEditResult(false, "外部でファイルが変更されています。再読み込みして変更内容を確認してください。", IsConflict: true);
         var patched = PatchText(original, request.Path, request.Value, out var error);
@@ -62,14 +76,13 @@ public sealed class YamlTextPatcher
             return new YamlEditResult(false, error);
         }
 
-        var relative = Path.GetRelativePath(fullRoot, candidate).Replace('\\', '/');
-        var errors = relative == "layouts/class-diagram.yaml"
+        var errors = string.Equals(relative, "layouts/class-diagram.yaml", StringComparison.Ordinal)
             ? YamlSchemaValidator.Validate(relative, patched).Where(d => d.Severity == DiagnosticSeverity.Error).ToList()
-            : new ModelValidator().LoadAndValidate(fullRoot, new Dictionary<string, string> { [relative] = patched }).Errors.ToList();
+            : new ModelValidator().LoadAndValidate(fullRoot, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [relative] = patched }).Errors.ToList();
         if (errors.Count > 0)
             return new YamlEditResult(false, string.Join("\n", errors.Select(d => $"{d.FilePath} ({d.Element}): {d.Message}")));
-        var (saveError, isConflict) = FileRevision.Commit(candidate, request.ExpectedVersion, patched);
-        return new YamlEditResult(saveError is null, saveError, isConflict);
+        var (saveError, isConflict, newVersion) = FileRevision.Commit(candidate, request.ExpectedVersion, patched);
+        return new YamlEditResult(saveError is null, saveError, isConflict, newVersion);
     }
 
     public string? PatchText(string yamlText, IReadOnlyList<string> pathSegments, string newValue, out string? error)
@@ -215,12 +228,12 @@ public sealed class YamlTextPatcher
 
         if (parentMap.Style == MappingStyle.Flow)
         {
-            var searchStart = parentMap.Children.Count > 0
-                ? GetSubtreeMaxEndIndex(parentMap)
-                : (int)parentMap.Start.Index;
-            searchStart = Math.Clamp(searchStart, 0, yamlText.Length);
-            var closeBrace = yamlText.IndexOf('}', searchStart);
-            if (closeBrace < 0)
+            int closeBrace;
+            try
+            {
+                closeBrace = YamlMappingPatcher.FindMatchingFlowEnd(yamlText, (int)parentMap.Start.Index, '{', '}') - 1;
+            }
+            catch (InvalidOperationException)
             {
                 error = $"キー '{key}' の挿入位置（フローマッピング終端）を特定できませんでした。";
                 return null;
@@ -230,15 +243,30 @@ public sealed class YamlTextPatcher
             {
                 insertPos--;
             }
-            var insertion = parentMap.Children.Count == 0
-                ? $" {formattedKey}: {formattedVal} "
-                : $", {formattedKey}: {formattedVal}";
+            var prevNonWs = insertPos - 1;
+            while (prevNonWs >= 0 && char.IsWhiteSpace(yamlText[prevNonWs]))
+            {
+                prevNonWs--;
+            }
+            string insertion;
+            if (parentMap.Children.Count == 0)
+            {
+                insertion = $" {formattedKey}: {formattedVal} ";
+            }
+            else if (prevNonWs >= 0 && yamlText[prevNonWs] == ',')
+            {
+                insertion = $" {formattedKey}: {formattedVal}";
+            }
+            else
+            {
+                insertion = $", {formattedKey}: {formattedVal}";
+            }
             return string.Concat(yamlText.AsSpan(0, insertPos), insertion, yamlText.AsSpan(insertPos));
         }
 
         // Block mapping
         var indent = 0;
-        var lastEnd = GetSubtreeMaxEndIndex(parentMap);
+        var lastEnd = YamlMappingPatcher.End(yamlText, parentMap);
         if (parentMap.Children.Count > 0)
         {
             var firstKey = parentMap.Children.Keys.First();
@@ -265,27 +293,6 @@ public sealed class YamlTextPatcher
 
         // End of file without trailing newline
         return string.Concat(yamlText, newline, linePrefix, newline);
-    }
-
-    private static int GetSubtreeMaxEndIndex(YamlNode node)
-    {
-        var max = (int)node.End.Index;
-        if (node is YamlMappingNode map)
-        {
-            foreach (var kv in map.Children)
-            {
-                max = Math.Max(max, GetSubtreeMaxEndIndex(kv.Key));
-                max = Math.Max(max, GetSubtreeMaxEndIndex(kv.Value));
-            }
-        }
-        else if (node is YamlSequenceNode seq)
-        {
-            foreach (var child in seq.Children)
-            {
-                max = Math.Max(max, GetSubtreeMaxEndIndex(child));
-            }
-        }
-        return max;
     }
 
     private static string? PatchBlockScalar(
@@ -357,6 +364,15 @@ public sealed class YamlTextPatcher
         }
 
         var normalized = newValue.Replace("\r\n", "\n").Replace('\r', '\n');
+
+        // 改行のみの文字列や制御文字・Unicode 行区切りを含む場合はダブルクォートスカラーで安全に往復する
+        if ((normalized.Length > 0 && normalized.All(c => c == '\n'))
+            || normalized.Any(c => (char.IsControl(c) && c != '\n' && c != '\t') || c is '\u0085' or '\u2028' or '\u2029'))
+        {
+            var quoted = FormatScalar(normalized, "\"\"") + commentSuffix;
+            return string.Concat(yamlText.AsSpan(0, start), quoted, yamlText.AsSpan(end));
+        }
+
         var trailingNewlines = 0;
         for (var i = normalized.Length - 1; i >= 0 && normalized[i] == '\n'; i--)
         {
@@ -389,9 +405,16 @@ public sealed class YamlTextPatcher
         // Preserve folded style (>) when single-line; use literal style (|) for multi-line to round-trip newlines exactly
         var styleChar = scalar.Style == ScalarStyle.Folded && bodyLines.Length <= 1 ? '>' : '|';
 
-        var needsExplicitIndent = bodyLines.Length > 0 && bodyLines[0].Length > 0 && bodyLines[0][0] == ' ';
+        // YAML block scalar auto-indentation inspects the first non-empty line, so leading empty lines
+        // followed by a space-prefixed line also require an explicit indentation indicator.
+        var firstNonEmpty = bodyLines.FirstOrDefault(l => l.Length > 0);
+        var needsExplicitIndent = firstNonEmpty is not null && firstNonEmpty[0] == ' ';
         var relIndent = Math.Clamp(contentIndent - parentIndent, 1, 9);
-        var indentIndicator = needsExplicitIndent ? relIndent.ToString() : "";
+        if (needsExplicitIndent)
+        {
+            contentIndent = parentIndent + relIndent;
+        }
+        var indentIndicator = needsExplicitIndent ? relIndent.ToString(CultureInfo.InvariantCulture) : "";
 
         var sb = new StringBuilder();
         sb.Append(styleChar);
@@ -494,8 +517,18 @@ public sealed class YamlTextPatcher
                 case '\\': sb.Append("\\\\"); break;
                 case '"': sb.Append("\\\""); break;
                 case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
                 case '\t': sb.Append("\\t"); break;
-                default: sb.Append(ch); break;
+                case '\0': sb.Append("\\0"); break;
+                case '\u0085': sb.Append("\\N"); break;
+                case '\u2028': sb.Append("\\L"); break;
+                case '\u2029': sb.Append("\\P"); break;
+                default:
+                    if (ch < 0x20 || ch == 0x7F)
+                        sb.Append("\\u").Append(((int)ch).ToString("X4", CultureInfo.InvariantCulture));
+                    else
+                        sb.Append(ch);
+                    break;
             }
         }
         sb.Append('"');
@@ -507,8 +540,13 @@ public sealed class YamlTextPatcher
         if (string.IsNullOrEmpty(s)) return false;
         if (s.Contains('\n') || s.Contains('\t')) return false;
         if (char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1])) return false;
+        foreach (var ch in s)
+        {
+            if (char.IsControl(ch) || ch is '\u0085' or '\u2028' or '\u2029') return false;
+        }
         if (YamlReservedScalars.Contains(s)) return false;
-        if (double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out _)) return false;
+        if (YamlNumericPrefixRegex.IsMatch(s)) return false;
+        if (double.TryParse(s, CultureInfo.InvariantCulture, out _)) return false;
 
         // Disallow leading YAML indicators
         if ("-?:,[]{}#&*!|>'\"%@`".Contains(s[0])) return false;

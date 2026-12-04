@@ -192,4 +192,135 @@ public sealed class SaveSafetyTests : IDisposable
         Assert.Equal(System.Net.HttpStatusCode.Conflict, missing.StatusCode);
         Assert.Equal(before, File.ReadAllText(path));
     }
+
+    [Fact]
+    public void TextPatcherBlocksCaseMismatchAndUnmanagedYamlAndHandlesFlowBlockEdgeCases()
+    {
+        var patcher = new YamlTextPatcher();
+        // モデル外の任意 YAML は編集拒否
+        var draftPath = Path.Combine(_root, "draft.yaml");
+        File.WriteAllText(draftPath, "note: hello\n");
+        var unmanaged = patcher.ApplyEdit(_root, new("draft.yaml", ["note"], "changed", FileRevision.Read(draftPath)));
+        Assert.False(unmanaged.Success);
+        Assert.Equal("note: hello\n", File.ReadAllText(draftPath));
+
+        // 大文字小文字違いのパスによる検証バイパスを拒否
+        var bizPath = Path.Combine(_root, "bizspec.yaml");
+        var upper = patcher.ApplyEdit(_root, new("BIZSPEC.YAML", ["name"], "", FileRevision.Read(bizPath)));
+        Assert.False(upper.Success);
+
+        // 複数行フロー配列の末尾・ネストフローマッピング末尾・末尾カンマ付きフローマッピングへの挿入
+        var multiFlowYaml = "id: s1\nname: A\npath: [\n  t1,\n  t2\n]\n";
+        var patchedMulti = patcher.PatchText(multiFlowYaml, ["expected"], "完了", out var err1);
+        Assert.NotNull(patchedMulti);
+        Assert.Null(err1);
+        Assert.Contains("expected: 完了", patchedMulti);
+
+        var nestedFlowYaml = "screens:\n  - { id: s1, name: A, extra: { a: 1 }, }\n";
+        var patchedNested = patcher.PatchText(nestedFlowYaml, ["screens", "id=s1", "description"], "説明", out var err2);
+        Assert.NotNull(patchedNested);
+        Assert.Null(err2);
+        Assert.Contains("description: 説明", patchedNested);
+
+        // YAML 数値リテラル・非有限リテラル・制御文字は自動クォートされてスキーマ通過
+        var hexRes = patcher.ApplyEdit(_root, new("bizspec.yaml", ["summary"], "0x10", FileRevision.Read(bizPath)));
+        Assert.True(hexRes.Success, hexRes.ErrorMessage);
+        var nanRes = patcher.ApplyEdit(_root, new("bizspec.yaml", ["summary"], ".nan", FileRevision.Read(bizPath)));
+        Assert.True(nanRes.Success, nanRes.ErrorMessage);
+        var ctrlRes = patcher.ApplyEdit(_root, new("bizspec.yaml", ["summary"], "line1\u2028line2", FileRevision.Read(bizPath)));
+        Assert.True(ctrlRes.Success, ctrlRes.ErrorMessage);
+
+        // 先頭空行＋インデント付きブロックスカラーと改行のみブロックスカラー
+        var blockYaml = "summary: | # keep comment\n  initial\n";
+        var patchedIndented = patcher.PatchText(blockYaml, ["summary"], "\n  indented", out var err3);
+        Assert.NotNull(patchedIndented);
+        Assert.Null(err3);
+        Assert.Contains("# keep comment", patchedIndented);
+
+        var patchedNlOnly = patcher.PatchText(blockYaml, ["summary"], "\n", out var err4);
+        Assert.NotNull(patchedNlOnly);
+        Assert.Null(err4);
+        Assert.Contains("# keep comment", patchedNlOnly);
+    }
+
+    [Fact]
+    public void LayoutPatcherHandlesHashInFlowPreservesBomAndAvoidsEmptyFileCreation()
+    {
+        var patcher = new ClassDiagramLayoutPatcher();
+        var layoutPath = Path.Combine(_root, "layouts/class-diagram.yaml");
+
+        // ファイル未存在時のリセットは空ファイルを作らない
+        var emptyReset = patcher.ApplyUpdate(_root, new("all", [], Reset: true, ExpectedVersion: FileRevision.Missing));
+        Assert.True(emptyReset.Success, emptyReset.ErrorMessage);
+        Assert.False(File.Exists(layoutPath));
+
+        // プレーンスカラー内の # (C#) を含むフロー構造のリセットと BOM 保持、小数・丸め検証
+        Directory.CreateDirectory(Path.Combine(_root, "layouts"));
+        File.WriteAllText(layoutPath, """
+            views:
+              all:
+                nodes: { a: { x: 10.4, y: 20 } }
+                edges: [{ from: a, to: b, label: C# }]
+            """, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+        // 0.4 幅は最小 1 へ丸められスキーマ違反にならず、-0.1 は 0 になる
+        var smallUpdate = patcher.ApplyUpdate(_root, new("all", new() { ["a"] = new(-0.1, 20, 0.4, 0.4) }, ExpectedVersion: FileRevision.Read(layoutPath)));
+        Assert.True(smallUpdate.Success, smallUpdate.ErrorMessage);
+        var bytesAfter = File.ReadAllBytes(layoutPath);
+        Assert.True(bytesAfter.Length >= 3 && bytesAfter[0] == 0xEF && bytesAfter[1] == 0xBB && bytesAfter[2] == 0xBF);
+        Assert.DoesNotContain("-0", File.ReadAllText(layoutPath));
+
+        var resetHash = patcher.ApplyUpdate(_root, new("all", [], Reset: true, ExpectedVersion: FileRevision.Read(layoutPath)));
+        Assert.True(resetHash.Success, resetHash.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task DevServerEnforcesCsrfGuardsLayoutConflictAndSnapshotWarnings()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "layouts"));
+        var layoutPath = Path.Combine(_root, "layouts/class-diagram.yaml");
+        File.WriteAllText(layoutPath, "views: { invalid_key: { nodes: { a: { x: 0, y: 0 } } } }\n");
+
+        await using var server = new BizSpecDevServer(_root);
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+
+        // 不正レイアウト時に /api/snapshot が ok: true かつ warnings 非空を返すこと
+        var snap = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+        Assert.True(snap.GetProperty("ok").GetBoolean());
+        Assert.True(snap.GetProperty("warnings").GetArrayLength() > 0);
+
+        // text/plain 単純 POST（CSRF）を 415 で拒否
+        var plainPost = await http.PostAsync("/api/edit", new StringContent("{}", System.Text.Encoding.UTF8, "text/plain"));
+        Assert.Equal(System.Net.HttpStatusCode.UnsupportedMediaType, plainPost.StatusCode);
+
+        // 外部 Origin を 403 で拒否
+        using var crossOriginReq = new HttpRequestMessage(HttpMethod.Post, "/api/edit")
+        {
+            Content = JsonContent.Create(new { file = "bizspec.yaml", path = new[] { "name" }, value = "x", expectedVersion = "bad" }),
+        };
+        crossOriginReq.Headers.Add("Origin", "https://evil.example");
+        var crossOriginRes = await http.SendAsync(crossOriginReq);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, crossOriginRes.StatusCode);
+
+        // /api/layout/class-diagram の 409 Conflict と 400 Bad Request
+        File.WriteAllText(layoutPath, "views: { all: { nodes: { a: { x: 10, y: 20 } } } }\n");
+        var layoutConflict = await http.PostAsJsonAsync("/api/layout/class-diagram", new
+        {
+            view = "all",
+            nodes = new Dictionary<string, object> { ["a"] = new { x = 30, y = 40 } },
+            reset = false,
+            expectedVersion = "stale-version",
+        });
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, layoutConflict.StatusCode);
+
+        var layoutBad = await http.PostAsJsonAsync("/api/layout/class-diagram", new
+        {
+            view = "",
+            nodes = new Dictionary<string, object>(),
+            reset = false,
+            expectedVersion = FileRevision.Read(layoutPath),
+        });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, layoutBad.StatusCode);
+    }
 }

@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bizspec.dev/schemas/0.1/common.schema.json",
   "$defs": {
     "id": {
       "type": "string",
@@ -246,7 +245,8 @@
               "update"
             ]
           },
-          "minItems": 1
+          "minItems": 1,
+          "uniqueItems": true
         },
         "precondition_states": {
           "type": "array",
@@ -394,8 +394,25 @@
             "required": [
               "task"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "start",
+                  "end",
+                  "fork",
+                  "join"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
           },
-          "else": {
+          "then": {
             "properties": {
               "task": false
             }
@@ -416,8 +433,25 @@
             "required": [
               "name"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "start",
+                  "fork",
+                  "join",
+                  "task"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
           },
-          "else": {
+          "then": {
             "properties": {
               "postconditions": false,
               "state_changes": false
@@ -738,7 +772,12 @@
             "required": [
               "name",
               "description"
-            ]
+            ],
+            "properties": {
+              "description": {
+                "$ref": "#/$defs/text"
+              }
+            }
           }
         },
         {
@@ -756,8 +795,25 @@
             "required": [
               "outcome"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "start",
+                  "action",
+                  "decision",
+                  "merge"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
           },
-          "else": {
+          "then": {
             "properties": {
               "outcome": false
             }
@@ -947,7 +1003,8 @@
           "items": {
             "$ref": "#/$defs/id"
           },
-          "minItems": 1
+          "minItems": 1,
+          "uniqueItems": true
         },
         "entry": {
           "$ref": "#/$defs/id"
@@ -1156,6 +1213,9 @@
         },
         "child_sides": {
           "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
           "additionalProperties": {
             "type": "string",
             "enum": [
@@ -1168,6 +1228,9 @@
         },
         "child_anchors": {
           "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
           "additionalProperties": {
             "type": "number"
           }
@@ -1258,18 +1321,27 @@
       "properties": {
         "nodes": {
           "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
           "additionalProperties": {
             "$ref": "#/$defs/layout-node"
           }
         },
         "bands": {
           "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/text"
+          },
           "additionalProperties": {
             "$ref": "#/$defs/layout-band"
           }
         },
         "inheritances": {
           "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
           "additionalProperties": {
             "$ref": "#/$defs/inheritance"
           }
@@ -1291,7 +1363,7 @@
         "views": {
           "type": "object",
           "patternProperties": {
-            "^(all|group:.+)$": {
+            "^(all|group:.*\\S.*)$": {
               "$ref": "#/$defs/layout-view"
             }
           },

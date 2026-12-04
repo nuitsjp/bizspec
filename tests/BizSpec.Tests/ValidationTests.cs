@@ -667,4 +667,172 @@ public sealed class ValidationTests : IDisposable
         Assert.Equal(2, summary.TotalTransitions);
         Assert.Equal(2, summary.CoveredTransitions);
     }
+
+    [Fact]
+    public void DefUseCoverage_DetectsCrossBucPairsAndRespectsParallelCausality()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: defuse-test\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: staff, name: 担当者 }\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
+            objects:
+              - { id: master, name: マスター }
+              - { id: order, name: 受注 }
+            """);
+        // マスターメンテ側（update のみ）と業務利用側（read のみ）を別 BUC に分離（ADR-17 検知対象）
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "edit-master.yaml"), """
+            id: edit-master
+            name: マスター更新
+            kind: manual
+            actor: staff
+            objects: [{ object: master, access: [update] }]
+            outcomes: [{ id: done, name: 完了 }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "use-master.yaml"), """
+            id: use-master
+            name: マスター参照
+            kind: manual
+            actor: staff
+            objects: [{ object: master, access: [read] }]
+            outcomes: [{ id: done, name: 完了 }]
+            """);
+        // 並行枝に配置される order の write / read タスク（因果関係なし）
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "write-order.yaml"), """
+            id: write-order
+            name: 受注書込
+            kind: manual
+            actor: staff
+            objects: [{ object: order, access: [update] }]
+            outcomes: [{ id: done, name: 完了 }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "read-order.yaml"), """
+            id: read-order
+            name: 受注読取
+            kind: manual
+            actor: staff
+            objects: [{ object: order, access: [read] }]
+            outcomes: [{ id: done, name: 完了 }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "maint.yaml"), """
+            id: maint
+            name: マスターメンテ
+            nodes:
+              - { id: s, kind: start }
+              - { id: t, kind: task, task: edit-master }
+              - { id: e, kind: end, name: 終了 }
+            transitions:
+              - { id: go, from: s, to: t }
+              - { id: fin, from: t, outcome: done, to: e }
+            scenarios:
+              - { id: sc1, name: 正常系, path: [go, fin] }
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "parallel-order.yaml"), """
+            id: parallel-order
+            name: 並行受注処理
+            nodes:
+              - { id: s, kind: start }
+              - { id: fk, kind: fork }
+              - { id: tw, kind: task, task: write-order }
+              - { id: tr, kind: task, task: read-order }
+              - { id: jn, kind: join }
+              - { id: mu, kind: task, task: use-master }
+              - { id: e, kind: end, name: 終了 }
+            transitions:
+              - { id: t-s, from: s, to: fk }
+              - { id: t-w, from: fk, to: tw }
+              - { id: t-r, from: fk, to: tr }
+              - { id: t-wj, from: tw, outcome: done, to: jn }
+              - { id: t-rj, from: tr, outcome: done, to: jn }
+              - { id: t-jm, from: jn, to: mu }
+              - { id: t-me, from: mu, outcome: done, to: e }
+            scenarios:
+              - { id: sc-par, name: 正常系, path: [t-s, t-w, t-wj, t-r, t-rj, t-jm, t-me] }
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+
+        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(res.Model!);
+        // 1. 別 BUC に分かれた (master: edit-master -> use-master) が未確認として検出されること
+        var masterPair = Assert.Single(cross.DefUsePairs, p => p.ObjectId == "master");
+        Assert.False(masterPair.Covered);
+        Assert.Equal("edit-master", masterPair.WriterTaskId);
+        Assert.Equal("use-master", masterPair.ReaderTaskId);
+
+        // 2. 並行枝の (order: write-order -> read-order) は記述順で前にあっても因果関係がないため未確認のままになること
+        var orderPair = Assert.Single(cross.DefUsePairs, p => p.ObjectId == "order");
+        Assert.False(orderPair.Covered);
+    }
+
+    [Fact]
+    public void Validate_ServiceNodeArityAndImplicitBranchAreRejected()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "core", "use-cases"));
+
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: arity\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: [{ id: sys, name: System }]\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "run.yaml"), """
+            id: run
+            name: 実行
+            kind: service
+            actor: sys
+            outcomes: [{ id: ok, name: 成功 }, { id: ng, name: 失敗 }]
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "core", "system.yaml"), "id: core\nname: Core\n");
+        // action から 2 本分岐（decision なしの暗黙分岐）＋ merge 入力 1 本
+        File.WriteAllText(Path.Combine(dir, "systems", "core", "use-cases", "run.yaml"), """
+            id: run
+            kind: service
+            refines: run
+            name: 実行処理
+            nodes:
+              - { id: s, kind: start }
+              - { id: a1, kind: action, name: 処理1, description: 実行する }
+              - { id: m1, kind: merge }
+              - { id: e1, kind: end, outcome: ok }
+              - { id: e2, kind: end, outcome: ng }
+            transitions:
+              - { id: t1, from: s, to: a1 }
+              - { id: t2, from: a1, to: m1 }
+              - { id: t3, from: a1, to: e2 }
+              - { id: t4, from: m1, to: e1 }
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.False(res.IsValid);
+        Assert.Contains(res.Errors, e => e.Element == "node:a1" && e.Message.Contains("ちょうど 1 本"));
+        Assert.Contains(res.Errors, e => e.Element == "node:m1" && e.Message.Contains("2 本以上"));
+    }
+
+    [Fact]
+    public void CliApp_HandlesHelpUnknownOptionsAndInvalidExportGracefully()
+    {
+        using var out1 = new StringWriter();
+        using var err1 = new StringWriter();
+        Assert.Equal(0, BizSpec.Cli.CliApp.Run(["validate", "--help"], out1, err1));
+        Assert.Contains("bizspec validate", out1.ToString());
+
+        using var out2 = new StringWriter();
+        using var err2 = new StringWriter();
+        Assert.Equal(0, BizSpec.Cli.CliApp.Run(["export", "--help"], out2, err2));
+        Assert.Equal(0, BizSpec.Cli.CliApp.Run(["serve", "--help"], out2, err2));
+
+        using var out3 = new StringWriter();
+        using var err3 = new StringWriter();
+        Assert.Equal(2, BizSpec.Cli.CliApp.Run(["validate", "--unknown"], out3, err3));
+        Assert.Equal(2, BizSpec.Cli.CliApp.Run(["export", "spec", "-o", ""], out3, err3));
+        Assert.Equal(2, BizSpec.Cli.CliApp.Run(["serve", "spec", "--port", "99999"], out3, err3));
+        Assert.Equal(2, BizSpec.Cli.CliApp.Run(["unknown-cmd"], out3, err3));
+
+        // 存在しないモデルディレクトリーへの export はクラッシュせず終了コード 1
+        using var out4 = new StringWriter();
+        using var err4 = new StringWriter();
+        Assert.Equal(1, BizSpec.Cli.CliApp.Run(["export", Path.Combine(Path.GetTempPath(), "no-such-dir-" + Guid.NewGuid().ToString("N"))], out4, err4));
+    }
 }

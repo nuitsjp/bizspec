@@ -29,14 +29,40 @@ public static class CliApp
 
     private static int RunValidate(string[] args, TextWriter stdout, TextWriter stderr)
     {
-        if (args.Length != 1)
+        if (args.Any(a => a is "-h" or "--help"))
+        {
+            stdout.WriteLine("使い方: bizspec validate <model-dir>");
+            stdout.WriteLine("論理モデル（SSOT）の構文・スキーマ・構造規則を検証し、網羅状況を表示します。");
+            return 0;
+        }
+
+        string? modelDir = null;
+        foreach (var arg in args)
+        {
+            if (arg.StartsWith('-'))
+            {
+                stderr.WriteLine($"不明なオプションです: {arg}");
+                return 2;
+            }
+            if (modelDir is null)
+            {
+                modelDir = arg;
+            }
+            else
+            {
+                stderr.WriteLine($"引数が多すぎます: {arg}");
+                return 2;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(modelDir))
         {
             stderr.WriteLine("使い方: bizspec validate <model-dir>");
             return 2;
         }
 
         var validator = new ModelValidator();
-        var result = validator.LoadAndValidate(args[0]);
+        var result = validator.LoadAndValidate(modelDir);
 
         foreach (var diag in result.Diagnostics)
         {
@@ -60,6 +86,13 @@ public static class CliApp
 
     private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr)
     {
+        if (args.Any(a => a is "-h" or "--help"))
+        {
+            stdout.WriteLine("使い方: bizspec export <model-dir> [-o <output-file.html>]");
+            stdout.WriteLine("論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。");
+            return 0;
+        }
+
         string? modelDir = null;
         string outputFile = Path.Combine("out", "spec.html");
 
@@ -67,12 +100,22 @@ public static class CliApp
         {
             if (args[i] is "-o" or "--output")
             {
-                if (i + 1 >= args.Length)
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
                 {
                     stderr.WriteLine("オプション -o / --output には出力ファイルパスが必要です。");
                     return 2;
                 }
                 outputFile = args[++i];
+            }
+            else if (args[i].StartsWith("--output=", StringComparison.Ordinal))
+            {
+                var value = args[i]["--output=".Length..];
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    stderr.WriteLine("オプション --output には出力ファイルパスが必要です。");
+                    return 2;
+                }
+                outputFile = value;
             }
             else if (args[i].StartsWith('-'))
             {
@@ -90,7 +133,7 @@ public static class CliApp
             }
         }
 
-        if (modelDir is null)
+        if (string.IsNullOrWhiteSpace(modelDir))
         {
             stderr.WriteLine("使い方: bizspec export <model-dir> [-o <output-file.html>]");
             return 2;
@@ -111,14 +154,29 @@ public static class CliApp
             return 1;
         }
 
-        var exporter = new SingleFileHtmlBuilder();
-        exporter.ExportToFile(result.Model!, outputFile);
-        stdout.WriteLine($"単一 HTML 仕様書を書き出しました: {Path.GetFullPath(outputFile)}");
-        return 0;
+        try
+        {
+            var exporter = new SingleFileHtmlBuilder();
+            exporter.ExportToFile(result.Model!, outputFile);
+            stdout.WriteLine($"単一 HTML 仕様書を書き出しました: {Path.GetFullPath(outputFile)}");
+            return 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            stderr.WriteLine($"単一 HTML 仕様書を書き出せませんでした: {ex.Message}");
+            return 1;
+        }
     }
 
     private static async Task<int> RunServeAsync(string[] args, TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
+        if (args.Any(a => a is "-h" or "--help"))
+        {
+            stdout.WriteLine("使い方: bizspec serve <model-dir> [--port <port>] [--no-open]");
+            stdout.WriteLine("ライブ開発モード（ローカル HTTP サーバー＋YAML 監視＋UI 直接編集）を起動します。");
+            return 0;
+        }
+
         string? modelDir = null;
         int port = 0;
         bool openBrowser = true;
@@ -128,6 +186,15 @@ public static class CliApp
             if (args[i] is "-p" or "--port")
             {
                 if (i + 1 >= args.Length || !int.TryParse(args[++i], out port) || port < 0 || port > 65535)
+                {
+                    stderr.WriteLine("オプション --port には 0〜65535 のポート番号を指定してください。");
+                    return 2;
+                }
+            }
+            else if (args[i].StartsWith("--port=", StringComparison.Ordinal))
+            {
+                var value = args[i]["--port=".Length..];
+                if (!int.TryParse(value, out port) || port < 0 || port > 65535)
                 {
                     stderr.WriteLine("オプション --port には 0〜65535 のポート番号を指定してください。");
                     return 2;
@@ -153,7 +220,7 @@ public static class CliApp
             }
         }
 
-        if (modelDir is null)
+        if (string.IsNullOrWhiteSpace(modelDir))
         {
             stderr.WriteLine("使い方: bizspec serve <model-dir> [--port <port>] [--no-open]");
             return 2;
@@ -165,7 +232,19 @@ public static class CliApp
         }
 
         await using var server = new BizSpecDevServer(modelDir);
-        await server.StartAsync(port, ct);
+        try
+        {
+            await server.StartAsync(port, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return 0;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Net.Sockets.SocketException)
+        {
+            stderr.WriteLine($"開発サーバーを起動できませんでした: {ex.Message}");
+            return 1;
+        }
 
         stdout.WriteLine($"bizspec 開発モード起動: {server.Url}");
         stdout.WriteLine($"監視対象: {Path.GetFullPath(modelDir)} (Ctrl+C で終了)");
@@ -174,7 +253,7 @@ public static class CliApp
         {
             try
             {
-                Process.Start(new ProcessStartInfo(server.Url) { UseShellExecute = true });
+                using var _ = Process.Start(new ProcessStartInfo(server.Url) { UseShellExecute = true });
             }
             catch
             {

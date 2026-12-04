@@ -14,9 +14,9 @@ public sealed class ModelValidator
 
     private readonly ModelLoader _loader = new();
 
-    public ValidationResult LoadAndValidate(string rootDir, IReadOnlyDictionary<string, string>? overrides = null)
+    public ValidationResult LoadAndValidate(string rootDir, IReadOnlyDictionary<string, string>? overrides = null, bool rethrowIoErrors = false)
     {
-        var (model, diagnostics) = _loader.Load(rootDir, overrides);
+        var (model, diagnostics) = _loader.Load(rootDir, overrides, rethrowIoErrors);
         if (model is null)
         {
             return new ValidationResult(null, diagnostics);
@@ -162,11 +162,17 @@ public sealed class ModelValidator
             {
                 Error(diagnostics, task.SourceFile, "actor", $"未定義のアクター '{task.Actor}' を参照しています。");
             }
+            var seenTaskObjects = new HashSet<string>(StringComparer.Ordinal);
             foreach (var objRef in task.Objects)
             {
+                if (!seenTaskObjects.Add(objRef.Object))
+                {
+                    Error(diagnostics, task.SourceFile, $"objects:{objRef.Object}", $"ビジネスオブジェクト '{objRef.Object}' が objects 内で重複しています。");
+                }
                 if (!objects.ContainsKey(objRef.Object))
                 {
                     Error(diagnostics, task.SourceFile, $"objects:{objRef.Object}", $"未定義のビジネスオブジェクト '{objRef.Object}' を参照しています。");
+                    continue;
                 }
                 foreach (var acc in objRef.Access)
                 {
@@ -291,12 +297,17 @@ public sealed class ModelValidator
             {
                 Error(diagnostics, suc.SourceFile, "refines", $"作業 '{task.Id}' の種別 '{task.Kind}' とシステムユースケース種別 '{suc.Kind}' が一致しません。");
             }
-            if (!refinedBy.TryAdd(task.Id, suc.Id))
+            else if (!refinedBy.TryAdd(task.Id, suc.Id))
             {
                 Error(diagnostics, suc.SourceFile, "refines", $"作業 '{task.Id}' は既に '{refinedBy[task.Id]}' によって詳細化されています（1対1規則違反）。");
             }
+            var seenSucObjects = new HashSet<string>(StringComparer.Ordinal);
             foreach (var objUsage in suc.Objects)
             {
+                if (!seenSucObjects.Add(objUsage.Object))
+                {
+                    Error(diagnostics, suc.SourceFile, $"objects:{objUsage.Object}", $"ビジネスオブジェクト '{objUsage.Object}' が objects 内で重複しています。");
+                }
                 if (!objects.ContainsKey(objUsage.Object))
                 {
                     Error(diagnostics, suc.SourceFile, $"objects:{objUsage.Object}", $"未定義のビジネスオブジェクト '{objUsage.Object}' を参照しています。");
@@ -380,12 +391,15 @@ public sealed class ModelValidator
         if (endCount == 0) Error(diagnostics, buc.SourceFile, "nodes", "終点（kind: end）が存在しません。");
 
         var transitions = new Dictionary<string, BusinessTransition>(StringComparer.Ordinal);
+        var validTransitions = new List<BusinessTransition>();
         var outcomeCounts = new Dictionary<(string NodeId, string OutcomeId), int>();
+        var hasDuplicateGraphIds = nodes.Count != buc.Nodes.Count;
 
         foreach (var tr in buc.Transitions)
         {
             if (!transitions.TryAdd(tr.Id, tr))
             {
+                hasDuplicateGraphIds = true;
                 Error(diagnostics, buc.SourceFile, $"transition:{tr.Id}", $"遷移 ID '{tr.Id}' が重複しています。");
                 continue;
             }
@@ -399,6 +413,7 @@ public sealed class ModelValidator
                 Error(diagnostics, buc.SourceFile, $"transition:{tr.Id}", $"未定義の遷移先節点 '{tr.To}' を参照しています。");
                 continue;
             }
+            validTransitions.Add(tr);
             if (toNode.Kind == "start")
             {
                 Error(diagnostics, buc.SourceFile, $"transition:{tr.Id}", "始点へ入る遷移は禁止されています。");
@@ -430,7 +445,7 @@ public sealed class ModelValidator
         }
 
         // Exactly 1 outgoing transition per outcome of each task node (ADR-11)
-        foreach (var node in buc.Nodes.Where(n => n.Kind == "task" && n.Task is not null && tasks.ContainsKey(n.Task)))
+        foreach (var node in nodes.Values.Where(n => n.Kind == "task" && n.Task is not null && tasks.ContainsKey(n.Task)))
         {
             var task = tasks[node.Task!];
             foreach (var oc in task.Outcomes)
@@ -443,16 +458,37 @@ public sealed class ModelValidator
             }
         }
 
-        // Parallel gateway (fork / join) arity checks
-        var inCounts = buc.Transitions
+        // Node arity checks using deduplicated valid transitions
+        var inCounts = validTransitions
             .GroupBy(t => t.To, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        var outCounts = buc.Transitions
+        var outCounts = validTransitions
             .GroupBy(t => t.From, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        foreach (var node in buc.Nodes)
+        foreach (var node in nodes.Values)
         {
-            if (node.Kind == "fork")
+            if (node.Kind == "start")
+            {
+                if (outCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"始点 '{node.Id}' から出る遷移がありません。");
+                }
+            }
+            else if (node.Kind == "end")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"終点 '{node.Id}' に入る遷移がありません。");
+                }
+            }
+            else if (node.Kind == "task")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"作業節点 '{node.Id}' に入る遷移がありません（到達不能です）。");
+                }
+            }
+            else if (node.Kind == "fork")
             {
                 if (inCounts.GetValueOrDefault(node.Id) < 1)
                 {
@@ -489,6 +525,7 @@ public sealed class ModelValidator
             var sim = ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc);
             foreach (var err in sim.Errors)
             {
+                if (hasDuplicateGraphIds && err == "節点または遷移の ID が重複しています。") continue;
                 Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}", err);
             }
         }
@@ -544,10 +581,13 @@ public sealed class ModelValidator
         }
 
         var transitions = new Dictionary<string, ServiceTransition>(StringComparer.Ordinal);
+        var validTransitions = new List<ServiceTransition>();
+        var hasDuplicateGraphIds = nodes.Count != suc.Nodes.Count;
         foreach (var tr in suc.Transitions)
         {
             if (!transitions.TryAdd(tr.Id, tr))
             {
+                hasDuplicateGraphIds = true;
                 Error(diagnostics, suc.SourceFile, $"transition:{tr.Id}", $"処理遷移 ID '{tr.Id}' が重複しています。");
                 continue;
             }
@@ -561,6 +601,7 @@ public sealed class ModelValidator
                 Error(diagnostics, suc.SourceFile, $"transition:{tr.Id}", $"未定義の遷移先節点 '{tr.To}' を参照しています。");
                 continue;
             }
+            validTransitions.Add(tr);
             if (toNode.Kind == "start")
             {
                 Error(diagnostics, suc.SourceFile, $"transition:{tr.Id}", "開始節点へ入る遷移は禁止されています。");
@@ -579,6 +620,64 @@ public sealed class ModelValidator
             }
         }
 
+        // Service node arity checks
+        var inCounts = validTransitions
+            .GroupBy(t => t.To, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var outCounts = validTransitions
+            .GroupBy(t => t.From, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        foreach (var node in nodes.Values)
+        {
+            if (node.Kind == "start")
+            {
+                if (outCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"開始節点 '{node.Id}' から出る遷移がありません。");
+                }
+            }
+            else if (node.Kind == "end")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"終了節点 '{node.Id}' に入る遷移がありません。");
+                }
+            }
+            else if (node.Kind == "action")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"処理節点 '{node.Id}' に入る遷移がありません（到達不能です）。");
+                }
+                if (outCounts.GetValueOrDefault(node.Id) != 1)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"処理節点 '{node.Id}' から出る遷移はちょうど 1 本必要です（分岐には decision 節点を使用してください）。");
+                }
+            }
+            else if (node.Kind == "decision")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 1)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"分岐節点 '{node.Id}' に入る遷移がありません。");
+                }
+                if (outCounts.GetValueOrDefault(node.Id) < 2)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"分岐節点 '{node.Id}' から出る遷移は 2 本以上必要です。");
+                }
+            }
+            else if (node.Kind == "merge")
+            {
+                if (inCounts.GetValueOrDefault(node.Id) < 2)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"合流節点 '{node.Id}' に入る遷移は 2 本以上必要です。");
+                }
+                if (outCounts.GetValueOrDefault(node.Id) != 1)
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"合流節点 '{node.Id}' から出る遷移はちょうど 1 本必要です。");
+                }
+            }
+        }
+
         var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sc in suc.Scenarios)
         {
@@ -594,7 +693,10 @@ public sealed class ModelValidator
             ValidateSystemScenarioSteps(suc.SourceFile, sc, diagnostics);
             var analysis = ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc);
             foreach (var error in analysis.Errors)
+            {
+                if (hasDuplicateGraphIds && error == "節点または遷移の ID が重複しています。") continue;
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", error);
+            }
         }
 
         ValidateExcludedPairs(

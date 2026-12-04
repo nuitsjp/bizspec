@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Core.Validation;
@@ -6,14 +7,20 @@ internal sealed record BusinessFlowSimulationResult(
     IReadOnlyList<string> ExecutedTransitions,
     IReadOnlyList<string> EndNodes,
     IReadOnlyList<(string First, string Second)> CausalPairs,
+    IReadOnlySet<(string WriterTaskId, string ReaderTaskId)> CausalTaskPairs,
     IReadOnlyList<string> Errors);
 
 /// <summary>
 /// ビジネスユースケースのシナリオ path を BPMN トークン意味論で実行し、
-/// 並行分岐（fork）・並行合流（join）を含む経路の妥当性検証と因果的な連続2遷移ペアの抽出を行う。
+/// 並行分岐（fork）・並行合流（join）を含む経路の妥当性検証と因果的な連続2遷移ペア・因果的タスク順序ペアの抽出を行う。
 /// </summary>
 internal static class BusinessFlowSimulator
 {
+    private sealed record FlowToken(string? SourceTid, ImmutableHashSet<string> PrecedingTasks);
+
+    private static readonly ImmutableHashSet<string> EmptyTasks =
+        ImmutableHashSet.Create<string>(StringComparer.Ordinal);
+
     public static BusinessFlowSimulationResult Simulate(
         BusinessUseCase buc,
         BusinessScenario sc,
@@ -22,53 +29,54 @@ internal static class BusinessFlowSimulator
     {
         var errors = new List<string>();
         var causalPairs = new List<(string First, string Second)>();
+        var causalTaskPairs = new HashSet<(string WriterTaskId, string ReaderTaskId)>();
         var executed = new List<string>();
         var endNodes = new List<string>();
 
         if (sc.Path.Count == 0)
         {
-            return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, errors);
+            return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, causalTaskPairs, errors);
         }
 
-        var outgoingByNode = buc.Transitions
+        var outgoingByNode = transitions.Values
             .GroupBy(t => t.From, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-        var incomingByNode = buc.Transitions
+        var incomingByNode = transitions.Values
             .GroupBy(t => t.To, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
-        var nodeTokens = new Dictionary<string, Queue<string?>>(StringComparer.Ordinal);
-        var forkEdgeTokens = new Dictionary<string, Queue<string?>>(StringComparer.Ordinal);
-        var joinEdgeTokens = new Dictionary<string, Queue<string>>(StringComparer.Ordinal);
+        var nodeTokens = new Dictionary<string, Queue<FlowToken>>(StringComparer.Ordinal);
+        var forkEdgeTokens = new Dictionary<string, Queue<FlowToken>>(StringComparer.Ordinal);
+        var joinEdgeTokens = new Dictionary<string, Queue<FlowToken>>(StringComparer.Ordinal);
 
-        void EnqueueNodeToken(string nodeId, string? sourceTid)
+        void EnqueueNodeToken(string nodeId, FlowToken token)
         {
             if (!nodeTokens.TryGetValue(nodeId, out var q))
             {
-                q = new Queue<string?>();
+                q = new Queue<FlowToken>();
                 nodeTokens[nodeId] = q;
             }
-            q.Enqueue(sourceTid);
+            q.Enqueue(token);
         }
 
-        void EnqueueForkToken(string edgeId, string? sourceTid)
+        void EnqueueForkToken(string edgeId, FlowToken token)
         {
             if (!forkEdgeTokens.TryGetValue(edgeId, out var q))
             {
-                q = new Queue<string?>();
+                q = new Queue<FlowToken>();
                 forkEdgeTokens[edgeId] = q;
             }
-            q.Enqueue(sourceTid);
+            q.Enqueue(token);
         }
 
-        void EnqueueJoinToken(string inEdgeId)
+        void EnqueueJoinToken(string inEdgeId, FlowToken token)
         {
             if (!joinEdgeTokens.TryGetValue(inEdgeId, out var q))
             {
-                q = new Queue<string>();
+                q = new Queue<FlowToken>();
                 joinEdgeTokens[inEdgeId] = q;
             }
-            q.Enqueue(inEdgeId);
+            q.Enqueue(token);
         }
 
         var firstTr = transitions[sc.Path[0]];
@@ -81,13 +89,24 @@ internal static class BusinessFlowSimulator
             }
 
             // 最初の遷移元に応じた初期トークンを置いて後続の連続性検証を継続する
+            var initialToken = new FlowToken(null, EmptyTasks);
             if (firstNode.Kind == "fork")
             {
-                EnqueueForkToken(firstTr.Id, null);
+                if (outgoingByNode.TryGetValue(firstFrom, out var forkOuts) && forkOuts.Count > 0)
+                {
+                    foreach (var outTr in forkOuts)
+                    {
+                        EnqueueForkToken(outTr.Id, initialToken);
+                    }
+                }
+                else
+                {
+                    EnqueueForkToken(firstTr.Id, initialToken);
+                }
             }
             else if (firstNode.Kind != "join")
             {
-                EnqueueNodeToken(firstFrom, null);
+                EnqueueNodeToken(firstFrom, initialToken);
             }
         }
 
@@ -102,14 +121,16 @@ internal static class BusinessFlowSimulator
             }
 
             var sourceTids = new List<string>();
+            var precedingTasks = EmptyTasks;
             var fired = false;
 
             if (fromNode.Kind == "fork")
             {
                 if (forkEdgeTokens.TryGetValue(tr.Id, out var q) && q.Count > 0)
                 {
-                    var src = q.Dequeue();
-                    if (src is not null) sourceTids.Add(src);
+                    var tok = q.Dequeue();
+                    if (tok.SourceTid is not null) sourceTids.Add(tok.SourceTid);
+                    precedingTasks = tok.PrecedingTasks;
                     fired = true;
                 }
                 else
@@ -124,32 +145,44 @@ internal static class BusinessFlowSimulator
             else if (fromNode.Kind == "join")
             {
                 var incoming = incomingByNode.TryGetValue(fromNode.Id, out var ins) ? ins : [];
-                var missing = incoming
-                    .Where(inTr => !joinEdgeTokens.TryGetValue(inTr.Id, out var q) || q.Count == 0)
-                    .Select(inTr => inTr.Id)
-                    .ToList();
-
-                if (incoming.Count > 0 && missing.Count == 0)
+                if (incoming.Count == 0)
                 {
-                    foreach (var inTr in incoming)
-                    {
-                        var src = joinEdgeTokens[inTr.Id].Dequeue();
-                        sourceTids.Add(src);
-                    }
-                    fired = true;
+                    hadFiringError = true;
+                    errors.Add($"並行合流 '{fromNode.Id}' に入る遷移が定義されていないため、遷移 '{tr.Id}' を実行できません。");
                 }
                 else
                 {
-                    hadFiringError = true;
-                    errors.Add($"並行合流 '{fromNode.Id}' の入力遷移 '{string.Join("', '", missing)}' が完了していないため、遷移 '{tr.Id}' を実行できません。");
+                    var missing = incoming
+                        .Where(inTr => !joinEdgeTokens.TryGetValue(inTr.Id, out var q) || q.Count == 0)
+                        .Select(inTr => inTr.Id)
+                        .ToList();
+
+                    if (missing.Count == 0)
+                    {
+                        var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+                        foreach (var inTr in incoming)
+                        {
+                            var tok = joinEdgeTokens[inTr.Id].Dequeue();
+                            if (tok.SourceTid is not null) sourceTids.Add(tok.SourceTid);
+                            builder.UnionWith(tok.PrecedingTasks);
+                        }
+                        precedingTasks = builder.ToImmutable();
+                        fired = true;
+                    }
+                    else
+                    {
+                        hadFiringError = true;
+                        errors.Add($"並行合流 '{fromNode.Id}' の入力遷移 '{string.Join("', '", missing)}' が完了していないため、遷移 '{tr.Id}' を実行できません。");
+                    }
                 }
             }
             else
             {
                 if (nodeTokens.TryGetValue(fromNode.Id, out var q) && q.Count > 0)
                 {
-                    var src = q.Dequeue();
-                    if (src is not null) sourceTids.Add(src);
+                    var tok = q.Dequeue();
+                    if (tok.SourceTid is not null) sourceTids.Add(tok.SourceTid);
+                    precedingTasks = tok.PrecedingTasks;
                     fired = true;
                 }
                 else
@@ -171,23 +204,39 @@ internal static class BusinessFlowSimulator
                 causalPairs.Add((srcTid, tr.Id));
             }
 
+            if (fromNode.Kind == "task" && !string.IsNullOrEmpty(fromNode.Task))
+            {
+                precedingTasks = precedingTasks.Add(fromNode.Task);
+            }
+            if (toNode.Kind == "task" && !string.IsNullOrEmpty(toNode.Task))
+            {
+                foreach (var writerTaskId in precedingTasks)
+                {
+                    if (!string.Equals(writerTaskId, toNode.Task, StringComparison.Ordinal))
+                    {
+                        causalTaskPairs.Add((writerTaskId, toNode.Task));
+                    }
+                }
+            }
+
+            var outToken = new FlowToken(tr.Id, precedingTasks);
             if (toNode.Kind == "fork")
             {
                 if (outgoingByNode.TryGetValue(toNode.Id, out var forkOuts))
                 {
                     foreach (var outTr in forkOuts)
                     {
-                        EnqueueForkToken(outTr.Id, tr.Id);
+                        EnqueueForkToken(outTr.Id, outToken);
                     }
                 }
             }
             else if (toNode.Kind == "join")
             {
-                EnqueueJoinToken(tr.Id);
+                EnqueueJoinToken(tr.Id, outToken);
             }
             else
             {
-                EnqueueNodeToken(toNode.Id, tr.Id);
+                EnqueueNodeToken(toNode.Id, outToken);
             }
         }
 
@@ -230,6 +279,6 @@ internal static class BusinessFlowSimulator
             }
         }
 
-        return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, errors);
+        return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, causalTaskPairs, errors);
     }
 }

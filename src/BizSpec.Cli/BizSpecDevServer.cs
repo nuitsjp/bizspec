@@ -19,6 +19,7 @@ namespace BizSpec.Cli;
 
 public sealed class BizSpecDevServer : IAsyncDisposable
 {
+    private const long MaxRequestBodyBytes = 2 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly string _modelDir;
@@ -30,6 +31,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     private readonly Lock _stateLock = new();
     private readonly Lock _reloadLock = new();
     private readonly ConcurrentDictionary<Guid, Channel<string>> _clients = new();
+    private readonly CancellationTokenSource _shutdownCts = new();
 
     private ValidationResult _latest;
     private BizSpecModel? _lastValidModel;
@@ -37,6 +39,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     private FileSystemWatcher? _watcher;
     private Timer? _debounceTimer;
     private volatile bool _disposed;
+    private (string FullPath, string Version, DateTime ExpireUtc)? _lastSelfWrite;
 
     public string Url { get; private set; } = "";
 
@@ -59,9 +62,42 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, port));
+        builder.WebHost.ConfigureKestrel(o =>
+        {
+            o.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
+            o.Listen(IPAddress.Loopback, port);
+        });
 
         var app = builder.Build();
+
+        // DNS Rebinding / CSRF 対策: ローカルループバック Host のみ許可し、書き込み系 POST は Origin と JSON Content-Type を検証する
+        app.Use(async (ctx, next) =>
+        {
+            if (!IsAllowedLoopbackHost(ctx.Request.Host.Host))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsync("ローカルホスト以外の Host ヘッダーは許可されていません。");
+                return;
+            }
+            if (HttpMethods.IsPost(ctx.Request.Method))
+            {
+                var origin = ctx.Request.Headers.Origin.FirstOrDefault();
+                if (!string.IsNullOrEmpty(origin) && !IsAllowedLoopbackOrigin(origin, ctx.Request.Host))
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await ctx.Response.WriteAsJsonAsync(new { ok = false, error = "許可されていない Origin からの書き込み要求です。" }, JsonOptions);
+                    return;
+                }
+                var contentType = ctx.Request.ContentType ?? "";
+                if (!contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+                    await ctx.Response.WriteAsJsonAsync(new { ok = false, error = "Content-Type は application/json を指定してください。" }, JsonOptions);
+                    return;
+                }
+            }
+            await next();
+        });
 
         app.MapGet("/", (HttpContext ctx) =>
         {
@@ -126,8 +162,12 @@ public sealed class BizSpecDevServer : IAsyncDisposable
                     statusCode: editResult.IsConflict ? 409 : 400);
             }
 
-            ReloadAndNotify();
-            return Results.Json(new { ok = true, version = FileRevision.Read(Path.Combine(_modelDir, req.File)) }, JsonOptions);
+            var fullPath = Path.GetFullPath(Path.Combine(_modelDir, req.File.Replace('/', Path.DirectorySeparatorChar)));
+            var newVersion = editResult.NewVersion ?? FileRevision.Missing;
+            RecordSelfWrite(fullPath, newVersion);
+            var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
+            ReloadAndNotify(sourceClient);
+            return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
         });
 
         app.MapPost("/api/layout/class-diagram", async (HttpContext ctx) =>
@@ -156,8 +196,12 @@ public sealed class BizSpecDevServer : IAsyncDisposable
                     statusCode: res.IsConflict ? 409 : 400);
             }
 
-            ReloadAndNotify();
-            return Results.Json(new { ok = true, version = FileRevision.Read(Path.Combine(_modelDir, "layouts/class-diagram.yaml")) }, JsonOptions);
+            var fullPath = Path.GetFullPath(Path.Combine(_modelDir, "layouts", "class-diagram.yaml"));
+            var newVersion = res.NewVersion ?? FileRevision.Missing;
+            RecordSelfWrite(fullPath, newVersion);
+            var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
+            ReloadAndNotify(sourceClient);
+            return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
         });
 
         app.MapGet("/events", async (HttpContext ctx) =>
@@ -167,18 +211,23 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             ctx.Response.ContentType = "text/event-stream; charset=utf-8";
 
             var id = Guid.NewGuid();
-            var ch = Channel.CreateUnbounded<string>();
+            var ch = Channel.CreateBounded<string>(new BoundedChannelOptions(1)
+            {
+                FullMode = BoundedChannelFullMode.DropOldest,
+                SingleReader = true,
+            });
             _clients[id] = ch;
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, _shutdownCts.Token);
 
             try
             {
-                await ctx.Response.WriteAsync(": connected\n\n", ctx.RequestAborted);
-                await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+                await ctx.Response.WriteAsync(": connected\n\n", linkedCts.Token);
+                await ctx.Response.Body.FlushAsync(linkedCts.Token);
 
-                await foreach (var evt in ch.Reader.ReadAllAsync(ctx.RequestAborted))
+                await foreach (var payload in ch.Reader.ReadAllAsync(linkedCts.Token))
                 {
-                    await ctx.Response.WriteAsync($"event: {evt}\ndata: {{}}\n\n", ctx.RequestAborted);
-                    await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+                    await ctx.Response.WriteAsync($"event: reload\ndata: {payload}\n\n", linkedCts.Token);
+                    await ctx.Response.Body.FlushAsync(linkedCts.Token);
                 }
             }
             catch (OperationCanceledException)
@@ -200,40 +249,101 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         StartFileWatcher();
     }
 
+    private static bool IsAllowedLoopbackHost(string host) =>
+        string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(host, "[::1]", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAllowedLoopbackOrigin(string origin, HostString requestHost)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        if (!IsAllowedLoopbackHost(uri.Host)) return false;
+        if (requestHost.Port.HasValue && uri.Port != requestHost.Port.Value) return false;
+        return true;
+    }
+
     private (ValidationResult Result, BizSpecModel? LastValid) GetState()
     {
         lock (_stateLock) return (_latest, _lastValidModel);
     }
 
+    private void RecordSelfWrite(string fullPath, string version)
+    {
+        lock (_stateLock)
+        {
+            _lastSelfWrite = (fullPath, version, DateTime.UtcNow.AddMilliseconds(600));
+        }
+    }
+
+    private bool IsOwnRecentWrite(string? changedPath)
+    {
+        if (string.IsNullOrEmpty(changedPath)) return false;
+        (string FullPath, string Version, DateTime ExpireUtc)? selfWrite;
+        lock (_stateLock)
+        {
+            selfWrite = _lastSelfWrite;
+        }
+        if (selfWrite is null || DateTime.UtcNow > selfWrite.Value.ExpireUtc) return false;
+        if (!string.Equals(Path.GetFullPath(changedPath), selfWrite.Value.FullPath, StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
+        {
+            return FileRevision.Read(selfWrite.Value.FullPath) == selfWrite.Value.Version;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private void StartFileWatcher()
     {
         if (!Directory.Exists(_modelDir)) return;
-        _watcher = new FileSystemWatcher(_modelDir, "*.yaml")
+        _watcher = new FileSystemWatcher(_modelDir, "*")
         {
             IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.CreationTime,
             EnableRaisingEvents = true,
         };
-        FileSystemEventHandler onChange = (_, _) => ScheduleReload();
-        RenamedEventHandler onRename = (_, _) => ScheduleReload();
+        FileSystemEventHandler onChange = (_, e) => OnWatcherEvent(e.FullPath);
+        RenamedEventHandler onRename = (_, e) => OnWatcherEvent(e.FullPath, e.OldFullPath);
         _watcher.Changed += onChange;
         _watcher.Created += onChange;
         _watcher.Deleted += onChange;
         _watcher.Renamed += onRename;
+        _watcher.Error += (_, _) => ScheduleReload();
     }
 
-    private void ScheduleReload()
+    private void OnWatcherEvent(string fullPath, string? oldFullPath = null)
+    {
+        if (!IsRelevantWatcherPath(fullPath) && (oldFullPath is null || !IsRelevantWatcherPath(oldFullPath)))
+            return;
+        if (IsOwnRecentWrite(fullPath))
+            return;
+        ScheduleReload();
+    }
+
+    private static bool IsRelevantWatcherPath(string path)
+    {
+        if (path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return false;
+        if (path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) return true;
+        // ディレクトリー単位の削除・リネーム（拡張子なし）も検知対象にする
+        return string.IsNullOrEmpty(Path.GetExtension(path));
+    }
+
+    private void ScheduleReload(int delayMs = 120)
     {
         if (_disposed) return;
         lock (_stateLock)
         {
             if (_disposed) return;
             _debounceTimer ??= new Timer(_ => ReloadAndNotify(), null, Timeout.Infinite, Timeout.Infinite);
-            _debounceTimer.Change(120, Timeout.Infinite);
+            _debounceTimer.Change(delayMs, Timeout.Infinite);
         }
     }
 
-    public void ReloadAndNotify()
+    public void ReloadAndNotify(string? sourceClient = null)
     {
         if (_disposed) return;
         lock (_reloadLock)
@@ -242,11 +352,16 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             ValidationResult next;
             try
             {
-                next = _validator.LoadAndValidate(_modelDir);
+                next = _validator.LoadAndValidate(_modelDir, rethrowIoErrors: true);
+            }
+            catch (IOException)
+            {
+                // 外部エディター保存中の一時ロック時は旧状態を保持して短時間後に再試行する
+                ScheduleReload(150);
+                return;
             }
             catch
             {
-                // Transient file lock during editor save; wait for next event
                 return;
             }
 
@@ -256,9 +371,12 @@ public sealed class BizSpecDevServer : IAsyncDisposable
                 if (next.IsValid) _lastValidModel = next.Model;
             }
 
+            var payload = string.IsNullOrEmpty(sourceClient)
+                ? "{}"
+                : JsonSerializer.Serialize(new { sourceClient }, JsonOptions);
             foreach (var ch in _clients.Values)
             {
-                ch.Writer.TryWrite("reload");
+                ch.Writer.TryWrite(payload);
             }
         }
     }
@@ -309,12 +427,15 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         // Wait for any in-flight reload to finish before callers delete temporary model directories.
         lock (_reloadLock) { }
 
+        await _shutdownCts.CancelAsync();
         foreach (var ch in _clients.Values) ch.Writer.TryComplete();
         _clients.Clear();
+
         if (_app is not null)
         {
             await _app.StopAsync();
             await _app.DisposeAsync();
         }
+        _shutdownCts.Dispose();
     }
 }

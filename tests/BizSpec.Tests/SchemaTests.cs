@@ -162,4 +162,97 @@ public sealed class SchemaTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    [Fact]
+    public void ParentRequiredErrorIsNotSuppressedByChildErrors()
+    {
+        // schema_version 欠落と未知キーが同時発生しても required エラーが消えないこと
+        var result = YamlSchemaValidator.Validate("bizspec.yaml", "schema_ver: \"0.1\"\nname: sample\n");
+        Assert.Contains(result, d => d.Message.Contains("required") && d.Message.Contains("schema_version"));
+        Assert.Contains(result, d => d.Element == "/schema_ver" && d.Message.Contains("additionalProperties"));
+    }
+
+    [Fact]
+    public void AnyOfFailureStillReportsSiblingUnknownPropertyErrors()
+    {
+        var yaml = "id: proc\nname: Proc\nkind: service\nrefines: proc\nnodes: []\ntransitions: []\nscenarios: [{id: sc, name: S, outcome: ok, path: [t1], steps: [{actor: '', extra: x}]}]\n";
+        var result = YamlSchemaValidator.Validate("systems/orders/use-cases/proc.yaml", yaml);
+        Assert.Contains(result, d => d.Element == "/scenarios/0/steps/0" && d.Message.Contains("anyOf"));
+        Assert.Contains(result, d => d.Element == "/scenarios/0/steps/0/extra" && d.Message.Contains("additionalProperties"));
+    }
+
+    [Theory]
+    [InlineData("nan")]
+    [InlineData("infinity")]
+    [InlineData("0o8")]
+    [InlineData("0o9")]
+    public void ValidYaml12PlainStringsAndIdsAreNotRejectedAsNumbers(string validId)
+    {
+        var yaml = $"actors: [{{id: {validId}, name: {validId}}}]\n";
+        Assert.Empty(YamlSchemaValidator.Validate("business/actors.yaml", yaml));
+    }
+
+    [Fact]
+    public void StrictYamlScalarAndCollectionRulesRejectMalformedTagsAndUnderflowSafe()
+    {
+        // 末尾改行付き !!int は拒否
+        Assert.NotEmpty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
+            "views: { all: { nodes: { a: { x: !!int \"0x10\\n\", y: 0 } } } }\n"));
+        // 未知コレクションタグは拒否
+        Assert.NotEmpty(YamlSchemaValidator.Validate("business/actors.yaml", "actors: !custom []\n"));
+        // 極小正数 1e-50 が decimal アンダーフローで 0 扱いされず exclusiveMinimum: 0 を通ること
+        Assert.Empty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
+            "views: { all: { nodes: { a: { x: 0, y: 0, w: 1e-50 } } } }\n"));
+    }
+
+    [Fact]
+    public void SchemaChecksNodeKindConditionalsUniqueItemsAndWhitespaceViewKeys()
+    {
+        // business-node で kind 欠落時に誤った task: false エラーが出ないこと
+        var missingKindBuc = YamlSchemaValidator.Validate("business/use-cases/order.yaml",
+            "id: order\nname: Order\nnodes: [{id: t1, task: approve}]\ntransitions: []\n");
+        Assert.Contains(missingKindBuc, d => d.Element == "/nodes/0" && d.Message.Contains("required"));
+        Assert.DoesNotContain(missingKindBuc, d => d.Element == "/nodes/0/task");
+
+        // service-node action で空白だけの description は拒否
+        var blankDescSvc = YamlSchemaValidator.Validate("systems/orders/use-cases/proc.yaml",
+            "id: proc\nname: Proc\nkind: service\nrefines: proc\nnodes: [{id: a1, kind: action, name: Run, description: '   '}]\ntransitions: []\n");
+        Assert.Contains(blankDescSvc, d => d.Element == "/nodes/0/description");
+
+        // access / scope の重複は uniqueItems で拒否
+        var dupAccess = YamlSchemaValidator.Validate("business/tasks/approve.yaml",
+            "id: approve\nname: Approve\nkind: user\nactor: clerk\nobjects: [{object: order, access: [read, read]}]\noutcomes: [{id: ok, name: OK}]\n");
+        Assert.Contains(dupAccess, d => d.Message.Contains("uniqueItems"));
+
+        var dupScope = YamlSchemaValidator.Validate("systems/orders/use-cases/approve.yaml",
+            "id: approve\nname: Approve\nkind: user\nrefines: approve\nui: main\nscope: [t1, t1]\nentry: t1\n");
+        Assert.Contains(dupScope, d => d.Message.Contains("uniqueItems"));
+
+        // 空白だけの group ビュー名は拒否
+        Assert.NotEmpty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
+            "views: { \"group:   \": { nodes: { a: { x: 0, y: 0 } } } }\n"));
+    }
+
+    [Fact]
+    public void VsCodeSchemaSettingsPointToExistingLocalOfflineSchemas()
+    {
+        var cur = new DirectoryInfo(AppContext.BaseDirectory);
+        while (cur is not null && !File.Exists(Path.Combine(cur.FullName, ".vscode", "settings.json")))
+        {
+            cur = cur.Parent;
+        }
+        Assert.NotNull(cur);
+
+        var settingsText = File.ReadAllText(Path.Combine(cur!.FullName, ".vscode", "settings.json"));
+        using var doc = System.Text.Json.JsonDocument.Parse(settingsText);
+        var schemasObj = doc.RootElement.GetProperty("yaml.schemas");
+        foreach (var prop in schemasObj.EnumerateObject())
+        {
+            var relPath = prop.Name.TrimStart('.', '/').Replace('/', Path.DirectorySeparatorChar);
+            var fullPath = Path.Combine(cur.FullName, relPath);
+            Assert.True(File.Exists(fullPath), $"Schema referenced in .vscode/settings.json not found: {prop.Name}");
+            var schemaText = File.ReadAllText(fullPath);
+            Assert.DoesNotContain("\"$id\": \"https://", schemaText);
+        }
+    }
 }

@@ -146,6 +146,8 @@ public sealed class ClassDiagramSvgRenderer
         double totalH;
         double bandLeftRef;
         double bandRightRef;
+        double manualMinX = 10.0;
+        double manualMinY = framePad + headerH + 2.0;
 
         if (hasManualLayout)
         {
@@ -177,9 +179,11 @@ public sealed class ClassDiagramSvgRenderer
             }
 
             // バンド矩形（明示指定があればそれを、なければ内包ノードから自動フィット）
+            var mainBandNames = bands.Where(b => !b.IsExternalBand).Select(b => b.Name).ToHashSet(StringComparer.Ordinal);
             foreach (var band in bands)
             {
-                if (viewLayout!.Bands.TryGetValue(band.Name, out var br))
+                var allowBandLookup = !band.IsExternalBand || !mainBandNames.Contains(band.Name);
+                if (allowBandLookup && viewLayout!.Bands.TryGetValue(band.Name, out var br))
                 {
                     band.X = br.X;
                     band.Y = br.Y;
@@ -192,17 +196,21 @@ public sealed class ClassDiagramSvgRenderer
                     var minY = band.Nodes.Min(n => n.Y) - 38;
                     var maxX = band.Nodes.Max(n => n.Right) + 22;
                     var maxY = band.Nodes.Max(n => n.Bottom) + 22;
-                    band.X = Math.Max(framePad + 12, minX);
-                    band.Y = Math.Max(framePad + headerH + 12, minY);
+                    band.X = Math.Min(framePad + 12, minX) == minX ? minX : Math.Max(framePad + 12, minX);
+                    band.Y = Math.Min(framePad + headerH + 12, minY) == minY ? minY : Math.Max(framePad + headerH + 12, minY);
                     band.W = Math.Max(220, maxX - band.X);
                     band.H = Math.Max(100, maxY - band.Y);
                 }
             }
 
+            var contentMinX = included.Values.Count > 0 ? included.Values.Min(n => n.X) : 10.0;
+            var contentMinY = included.Values.Count > 0 ? included.Values.Min(n => n.Y) : framePad + headerH + 2.0;
             var contentMaxX = included.Values.Count > 0 ? included.Values.Max(n => n.Right) : 640;
             var contentMaxY = included.Values.Count > 0 ? included.Values.Max(n => n.Bottom) : 240;
             if (bands.Count > 0)
             {
+                contentMinX = Math.Min(contentMinX, bands.Min(b => b.X));
+                contentMinY = Math.Min(contentMinY, bands.Min(b => b.Y));
                 contentMaxX = Math.Max(contentMaxX, bands.Max(b => b.X + b.W));
                 contentMaxY = Math.Max(contentMaxY, bands.Max(b => b.Y + b.H));
             }
@@ -212,14 +220,38 @@ public sealed class ClassDiagramSvgRenderer
                 {
                     if (pt.Count >= 2)
                     {
+                        contentMinX = Math.Min(contentMinX, pt[0] - 20);
+                        contentMinY = Math.Min(contentMinY, pt[1] - 20);
                         contentMaxX = Math.Max(contentMaxX, pt[0] + 40);
                         contentMaxY = Math.Max(contentMaxY, pt[1] + 24);
                     }
                 }
                 if (el.LabelPos is { Count: 2 })
                 {
+                    contentMinX = Math.Min(contentMinX, el.LabelPos[0] - 50);
+                    contentMinY = Math.Min(contentMinY, el.LabelPos[1] - 20);
                     contentMaxX = Math.Max(contentMaxX, el.LabelPos[0] + 70);
                     contentMaxY = Math.Max(contentMaxY, el.LabelPos[1] + 24);
+                }
+            }
+            foreach (var inh in viewLayout!.Inheritances.Values)
+            {
+                if (inh.Bus.HasValue)
+                {
+                    contentMinY = Math.Min(contentMinY, inh.Bus.Value - 16);
+                    contentMaxY = Math.Max(contentMaxY, inh.Bus.Value + 16);
+                }
+                if (inh.BusX.HasValue)
+                {
+                    contentMinX = Math.Min(contentMinX, inh.BusX.Value - 16);
+                    contentMaxX = Math.Max(contentMaxX, inh.BusX.Value + 16);
+                }
+                if (inh.LabelPos is { Count: 2 })
+                {
+                    contentMinX = Math.Min(contentMinX, inh.LabelPos[0] - 50);
+                    contentMinY = Math.Min(contentMinY, inh.LabelPos[1] - 20);
+                    contentMaxX = Math.Max(contentMaxX, inh.LabelPos[0] + 70);
+                    contentMaxY = Math.Max(contentMaxY, inh.LabelPos[1] + 24);
                 }
             }
 
@@ -227,6 +259,8 @@ public sealed class ClassDiagramSvgRenderer
             bandRightRef = bands.Count > 0 ? bands.Max(b => b.X + b.W) : contentMaxX;
             totalW = Math.Max(720, contentMaxX + framePad + 28);
             totalH = Math.Max(260, contentMaxY + 24 + legendH + framePad);
+            manualMinX = contentMinX;
+            manualMinY = contentMinY;
         }
         else
         {
@@ -321,9 +355,9 @@ public sealed class ClassDiagramSvgRenderer
         var sb = new StringBuilder();
         var titleLabel = string.IsNullOrWhiteSpace(groupFilter) ? $"class {model.Manifest.Name}" : $"class {groupFilter}";
         var layoutViewAttr = includeLayoutHandles ? $" data-cd-view=\"{SvgHelper.Esc(viewKey)}\"" : "";
-        var vbX = 10.0;
-        var vbY = framePad + headerH + 2.0;
-        var vbW = Math.Max(100, totalW - vbX * 2);
+        var vbX = hasManualLayout ? Math.Min(10.0, manualMinX - 16.0) : 10.0;
+        var vbY = hasManualLayout ? Math.Min(framePad + headerH + 2.0, manualMinY - 16.0) : framePad + headerH + 2.0;
+        var vbW = Math.Max(100, totalW - vbX - 10.0);
         var vbH = Math.Max(100, totalH - vbY - framePad + 4.0);
         sb.Append($"<svg class=\"diagram-svg\"{layoutViewAttr} viewBox=\"{SvgHelper.F(vbX)} {SvgHelper.F(vbY)} {SvgHelper.F(vbW)} {SvgHelper.F(vbH)}\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{SvgHelper.Esc(titleLabel)} クラス図\">");
         sb.Append("<defs>");
@@ -411,10 +445,11 @@ public sealed class ClassDiagramSvgRenderer
                 var pairOffset = (idxInPair - (pairList.Count - 1) / 2.0) * 24.0;
 
                 (pts, labelPos) = hasManualLayout
-                    ? RouteSmartManualNodeEdge(edge, pairOffset, inheritParentIds)
+                    ? RouteSmartManualNodeEdge(edge, pairOffset, idxInPair, inheritParentIds)
                     : RouteRelation(
                         edge,
                         pairOffset,
+                        idxInPair,
                         bandLeftRef,
                         bandRightRef,
                         bands,
@@ -454,19 +489,22 @@ public sealed class ClassDiagramSvgRenderer
 
         // 5. 凡例
         var ly = totalH - framePad - legendH + 4;
-        var lx = framePad + 12;
+        var lx = Math.Max(vbX + 4, framePad + 12);
         sb.Append($"<g transform=\"translate({SvgHelper.F(lx)},{SvgHelper.F(ly)})\">");
-        sb.Append($"<rect class=\"flg\" x=\"0\" y=\"0\" width=\"{SvgHelper.F(Math.Min(totalW - framePad * 2 - 24, 650))}\" height=\"26\" rx=\"5\"/>");
+        sb.Append($"<rect class=\"flg\" x=\"0\" y=\"0\" width=\"{SvgHelper.F(Math.Min(Math.Max(totalW - framePad * 2 - 24, 720), 750))}\" height=\"26\" rx=\"5\"/>");
         sb.Append("<polygon class=\"cd-dia-comp\" points=\"12,13 18,9 24,13 18,17\"/>");
         sb.Append("<line class=\"cd-rel\" x1=\"24\" y1=\"13\" x2=\"44\" y2=\"13\"/>");
         sb.Append("<text class=\"flt\" x=\"50\" y=\"17\">持つ（コンポジション）</text>");
-        sb.Append("<polygon class=\"cd-tri\" points=\"204,13 214,8 214,18\"/>");
-        sb.Append("<line class=\"cd-inh\" x1=\"214\" y1=\"13\" x2=\"234\" y2=\"13\"/>");
-        sb.Append("<text class=\"flt\" x=\"240\" y=\"17\">種類・継承</text>");
-        sb.Append("<line class=\"cd-rel\" x1=\"322\" y1=\"13\" x2=\"352\" y2=\"13\"/>");
-        sb.Append("<text class=\"flt\" x=\"358\" y=\"17\">関連</text>");
-        sb.Append("<line class=\"cd-rel cd-rel-cross\" stroke-dasharray=\"5 3\" x1=\"404\" y1=\"13\" x2=\"436\" y2=\"13\"/>");
-        sb.Append("<text class=\"flt\" x=\"442\" y=\"17\">依存・別グループ参照</text>");
+        sb.Append("<polygon class=\"cd-dia-agg\" points=\"196,13 202,9 208,13 202,17\"/>");
+        sb.Append("<line class=\"cd-rel\" x1=\"208\" y1=\"13\" x2=\"228\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"234\" y=\"17\">集約</text>");
+        sb.Append("<polygon class=\"cd-tri\" points=\"274,13 284,8 284,18\"/>");
+        sb.Append("<line class=\"cd-inh\" x1=\"284\" y1=\"13\" x2=\"304\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"310\" y=\"17\">種類・継承</text>");
+        sb.Append("<line class=\"cd-rel\" x1=\"392\" y1=\"13\" x2=\"422\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"428\" y=\"17\">関連</text>");
+        sb.Append("<line class=\"cd-rel cd-rel-cross\" stroke-dasharray=\"5 3\" x1=\"474\" y1=\"13\" x2=\"506\" y2=\"13\"/>");
+        sb.Append("<text class=\"flt\" x=\"512\" y=\"17\">依存・別グループ参照</text>");
         sb.Append("</g>");
 
         sb.Append("</svg>");
@@ -576,14 +614,19 @@ public sealed class ClassDiagramSvgRenderer
         }
         else
         {
-            // 親が下段・同段にある場合の自動フォールバック
+            // 親が下段・同段にある場合の自動フォールバック（親の三角は1回だけ描画）
+            var pTopX = parent.Cx;
+            var pTopY = parent.Y;
+            var busY = Math.Min(pTopY - 24, children.Min(c => c.Bottom) + 18);
+            DrawTriangle(sb, pTopX, pTopY, "top");
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(pTopX)} {SvgHelper.F(pTopY - 12)} L{SvgHelper.F(pTopX)} {SvgHelper.F(busY)}\"/>");
+            var minX = Math.Min(pTopX, children.Min(c => c.Cx));
+            var maxX = Math.Max(pTopX, children.Max(c => c.Cx));
+            sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(minX)} {SvgHelper.F(busY)} L{SvgHelper.F(maxX)} {SvgHelper.F(busY)}\"/>");
             foreach (var child in children)
             {
-                var pTopX = parent.Cx;
-                var pTopY = parent.Y;
-                var midY = (child.Bottom + pTopY) / 2.0;
-                sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(child.Cx)} {SvgHelper.F(child.Bottom)} L{SvgHelper.F(child.Cx)} {SvgHelper.F(midY)} L{SvgHelper.F(pTopX)} {SvgHelper.F(midY)} L{SvgHelper.F(pTopX)} {SvgHelper.F(pTopY - 12)}\"/>");
-                DrawTriangle(sb, pTopX, pTopY, "top");
+                var childY = child.Bottom <= busY ? child.Bottom : child.Y;
+                sb.Append($"<path class=\"cd-inh\" d=\"M{SvgHelper.F(child.Cx)} {SvgHelper.F(childY)} L{SvgHelper.F(child.Cx)} {SvgHelper.F(busY)}\"/>");
             }
         }
 
@@ -681,6 +724,7 @@ public sealed class ClassDiagramSvgRenderer
     private static (List<(double X, double Y)> Pts, (double X, double Y) LabelPos) RouteSmartManualNodeEdge(
         RelEdge edge,
         double pairOffset,
+        int idxInPair,
         HashSet<string> inheritParentIds)
     {
         var a = edge.From;
@@ -691,7 +735,7 @@ public sealed class ClassDiagramSvgRenderer
             var x0 = a.Right;
             var y0 = a.Y + Math.Min(18, a.H * 0.3);
             var y1 = a.Y + Math.Max(a.H - 16, a.H * 0.72);
-            var loopX = a.Right + 26 + Math.Abs(pairOffset);
+            var loopX = a.Right + 26 + idxInPair * 24.0;
             var loopPts = new List<(double, double)> { (x0, y0), (loopX, y0), (loopX, y1), (x0, y1) };
             return (loopPts, (loopX + 20, (y0 + y1) / 2.0));
         }
@@ -828,12 +872,12 @@ public sealed class ClassDiagramSvgRenderer
             foreach (var a in obj.Attributes)
             {
                 var line = string.IsNullOrWhiteSpace(a.Type) ? $"・{a.Name}" : $"・{a.Name} : {a.Type}";
-                attrLines.Add(line);
+                attrLines.AddRange(SvgHelper.WrapText(line, 26));
             }
             foreach (var ax in obj.StateAxes)
             {
                 var st = string.Join(" / ", ax.States.Select(s => s.Name));
-                stateLines.Add($"[{ax.Name}] {st}");
+                stateLines.AddRange(SvgHelper.WrapText($"[{ax.Name}] {st}", 26));
             }
         }
 
@@ -851,7 +895,7 @@ public sealed class ClassDiagramSvgRenderer
             maxTextW = Math.Max(maxTextW, SvgHelper.EstimateTextWidth(l, 10.5));
         }
 
-        var w = Math.Clamp(maxTextW + 24, isExternal ? 132 : 156, 280);
+        var w = Math.Clamp(maxTextW + 24, isExternal ? 132 : 156, 340);
         var headerH = (stereo is not null ? 16 : 0) + headerLines.Count * 17 + 16;
         var attrH = attrLines.Count > 0 ? attrLines.Count * 16 + 12 : 0;
         var stateH = stateLines.Count > 0 ? stateLines.Count * 15 + 12 : 0;
@@ -899,10 +943,37 @@ public sealed class ClassDiagramSvgRenderer
             }
         }
 
+        // Remove cyclic parentEdges via DFS so cyclic composition/aggregation never inflates ranks
+        var adjParent = parentEdges.GroupBy(e => e.ParentId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.ChildId).ToList(), StringComparer.Ordinal);
+        var dfsVisited = new HashSet<string>(StringComparer.Ordinal);
+        var onStack = new HashSet<string>(StringComparer.Ordinal);
+        var dagEdges = new List<(string ParentId, string ChildId)>();
+
+        void PruneCycles(string u)
+        {
+            dfsVisited.Add(u);
+            onStack.Add(u);
+            if (adjParent.TryGetValue(u, out var children))
+            {
+                foreach (var v in children)
+                {
+                    if (onStack.Contains(v)) continue;
+                    dagEdges.Add((u, v));
+                    if (!dfsVisited.Contains(v)) PruneCycles(v);
+                }
+            }
+            onStack.Remove(u);
+        }
+        foreach (var n in band.Nodes)
+        {
+            if (!dfsVisited.Contains(n.Obj.Id)) PruneCycles(n.Obj.Id);
+        }
+
         for (var iter = 0; iter < band.Nodes.Count; iter++)
         {
             var changed = false;
-            foreach (var (pId, cId) in parentEdges)
+            foreach (var (pId, cId) in dagEdges)
             {
                 var p = byId[pId];
                 var c = byId[cId];
@@ -963,6 +1034,7 @@ public sealed class ClassDiagramSvgRenderer
     private static (List<(double X, double Y)> Pts, (double X, double Y) LabelPos) RouteRelation(
         RelEdge edge,
         double pairOffset,
+        int idxInPair,
         double bandLeft,
         double bandRight,
         List<BandLayout> bands,
@@ -981,7 +1053,7 @@ public sealed class ClassDiagramSvgRenderer
             var x0 = a.Right;
             var y0 = a.Y + Math.Min(18, a.H * 0.3);
             var y1 = a.Y + Math.Max(a.H - 16, a.H * 0.72);
-            var loopX = a.Right + 28 + Math.Abs(pairOffset);
+            var loopX = a.Right + 28 + idxInPair * 24.0;
             var pts = new List<(double, double)> { (x0, y0), (loopX, y0), (loopX, y1), (x0, y1) };
             return (pts, (loopX + 18, (y0 + y1) / 2.0));
         }
@@ -1079,7 +1151,9 @@ public sealed class ClassDiagramSvgRenderer
     {
         var w = SvgHelper.EstimateTextWidth(text, 11.5) + 12;
         const double h = 19.0;
-        var cx = Math.Clamp(x, minX + w / 2.0, maxX - w / 2.0);
+        var clampMin = minX + w / 2.0;
+        var clampMax = maxX - w / 2.0;
+        var cx = clampMin <= clampMax ? Math.Clamp(x, clampMin, clampMax) : (minX + maxX) / 2.0;
         var cy = y;
 
         for (var step = 0; step < 12; step++)

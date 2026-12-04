@@ -8,17 +8,34 @@ namespace BizSpec.Core.Loading;
 
 public sealed class ModelLoader
 {
-    private readonly IReadOnlyDictionary<string, string>? _overrides;
-    private readonly Dictionary<string, string> _fileVersions = new(StringComparer.Ordinal);
-
-    public ModelLoader() { }
-    private ModelLoader(IReadOnlyDictionary<string, string>? overrides) => _overrides = overrides;
-    private readonly IDeserializer _deserializer = new DeserializerBuilder()
+    private static readonly IDeserializer Deserializer = new DeserializerBuilder()
         .WithNamingConvention(UnderscoredNamingConvention.Instance)
         .Build();
 
-    public (BizSpecModel? Model, List<Diagnostic> Diagnostics) Load(string rootDir,
-        IReadOnlyDictionary<string, string>? overrides = null) => new ModelLoader(overrides).LoadCore(rootDir);
+    private readonly Dictionary<string, string>? _overrides;
+    private readonly bool _rethrowIoErrors;
+    private readonly Dictionary<string, string> _fileVersions = new(StringComparer.Ordinal);
+
+    public ModelLoader() { }
+
+    private ModelLoader(IReadOnlyDictionary<string, string>? overrides, bool rethrowIoErrors)
+    {
+        if (overrides is not null)
+        {
+            _overrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in overrides)
+            {
+                _overrides[key.Replace('\\', '/')] = value;
+            }
+        }
+        _rethrowIoErrors = rethrowIoErrors;
+    }
+
+    public (BizSpecModel? Model, List<Diagnostic> Diagnostics) Load(
+        string rootDir,
+        IReadOnlyDictionary<string, string>? overrides = null,
+        bool rethrowIoErrors = false) =>
+        new ModelLoader(overrides, rethrowIoErrors).LoadCore(rootDir);
 
     private (BizSpecModel? Model, List<Diagnostic> Diagnostics) LoadCore(string rootDir)
     {
@@ -32,7 +49,7 @@ public sealed class ModelLoader
         }
 
         var manifestPath = Path.Combine(fullRoot, "bizspec.yaml");
-        if (!File.Exists(manifestPath))
+        if (!File.Exists(manifestPath) && !HasOverride("bizspec.yaml"))
         {
             diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "bizspec.yaml", "", "ルートマニフェスト bizspec.yaml が見つかりません。"));
             return (null, diagnostics);
@@ -46,7 +63,7 @@ public sealed class ModelLoader
 
         var actorsPath = Path.Combine(fullRoot, "business", "actors.yaml");
         var actors = new List<Actor>();
-        if (!File.Exists(actorsPath))
+        if (!File.Exists(actorsPath) && !HasOverride("business/actors.yaml"))
         {
             diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "business/actors.yaml", "", "business/actors.yaml が見つかりません。"));
         }
@@ -65,7 +82,7 @@ public sealed class ModelLoader
 
         var objectsPath = Path.Combine(fullRoot, "business", "objects.yaml");
         var objects = new List<BusinessObject>();
-        if (!File.Exists(objectsPath))
+        if (!File.Exists(objectsPath) && !HasOverride("business/objects.yaml"))
         {
             diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "business/objects.yaml", "", "business/objects.yaml が見つかりません。"));
         }
@@ -100,7 +117,7 @@ public sealed class ModelLoader
 
         ClassDiagramLayout? classLayout = null;
         var classLayoutPath = Path.Combine(fullRoot, "layouts", "class-diagram.yaml");
-        if (File.Exists(classLayoutPath))
+        if (File.Exists(classLayoutPath) || HasOverride("layouts/class-diagram.yaml"))
         {
             // レイアウトは論理モデル SSOT から分離された任意のビュー設定のため、
             // 読み込み失敗時は警告に留め、論理モデルの検証・HTML 出力を阻害しない。
@@ -130,6 +147,9 @@ public sealed class ModelLoader
         return (model, diagnostics);
     }
 
+    private bool HasOverride(string relativePosixPath) =>
+        _overrides is not null && _overrides.ContainsKey(relativePosixPath);
+
     private List<SystemDefinition> LoadSystems(string fullRoot, List<Diagnostic> diagnostics)
     {
         var results = new List<SystemDefinition>();
@@ -145,32 +165,35 @@ public sealed class ModelLoader
             var sysManifestPath = Path.Combine(sysDir, "system.yaml");
             var relManifest = ToRelativePosix(fullRoot, sysManifestPath);
 
-            if (!File.Exists(sysManifestPath))
+            SystemDefinition? sys = null;
+            if (!File.Exists(sysManifestPath) && !HasOverride(relManifest))
             {
                 diagnostics.Add(new Diagnostic(
                     DiagnosticSeverity.Error,
                     relManifest,
                     "",
                     $"システム定義ファイル systems/{dirName}/system.yaml が見つかりません。"));
-                continue;
             }
-
-            var sys = DeserializeFile<SystemDefinition>(fullRoot, sysManifestPath, diagnostics);
-            if (sys is null) continue;
-
-            sys.SourceFile = relManifest;
-            if (!string.IsNullOrEmpty(sys.Id) && !string.Equals(sys.Id, dirName, StringComparison.Ordinal))
+            else
             {
-                diagnostics.Add(new Diagnostic(
-                    DiagnosticSeverity.Error,
-                    relManifest,
-                    "id",
-                    $"id '{sys.Id}' がディレクトリー名 '{dirName}' と一致していません。"));
+                sys = DeserializeFile<SystemDefinition>(fullRoot, sysManifestPath, diagnostics);
+                if (sys is not null)
+                {
+                    sys.SourceFile = relManifest;
+                    if (!string.IsNullOrEmpty(sys.Id) && !string.Equals(sys.Id, dirName, StringComparison.Ordinal))
+                    {
+                        diagnostics.Add(new Diagnostic(
+                            DiagnosticSeverity.Error,
+                            relManifest,
+                            "id",
+                            $"id '{sys.Id}' がディレクトリー名 '{dirName}' と一致していません。"));
+                    }
+                }
             }
 
-            var sysId = string.IsNullOrEmpty(sys.Id) ? dirName : sys.Id;
+            var sysId = sys is not null && !string.IsNullOrEmpty(sys.Id) ? sys.Id : dirName;
 
-            sys.UserInterfaces = LoadEntities<UserInterface>(
+            var uis = LoadEntities<UserInterface>(
                 fullRoot,
                 Path.Combine(sysDir, "ui"),
                 u => u.Id,
@@ -181,7 +204,7 @@ public sealed class ModelLoader
                 },
                 diagnostics);
 
-            sys.SystemUseCases = LoadEntities<SystemUseCase>(
+            var sucs = LoadEntities<SystemUseCase>(
                 fullRoot,
                 Path.Combine(sysDir, "use-cases"),
                 s => s.Id,
@@ -192,7 +215,12 @@ public sealed class ModelLoader
                 },
                 diagnostics);
 
-            results.Add(sys);
+            if (sys is not null)
+            {
+                sys.UserInterfaces = uis;
+                sys.SystemUseCases = sucs;
+                results.Add(sys);
+            }
         }
 
         return results;
@@ -243,17 +271,12 @@ public sealed class ModelLoader
         var rel = ToRelativePosix(fullRoot, filePath);
         try
         {
-            var text = _overrides?.GetValueOrDefault(rel) ?? File.ReadAllText(filePath);
+            var text = _overrides?.GetValueOrDefault(rel) ?? BizSpec.Core.Editing.FileRevision.ReadAllTextShared(filePath);
             _fileVersions[rel] = BizSpec.Core.Editing.FileRevision.Hash(text);
             var schemaDiagnostics = YamlSchemaValidator.Validate(rel, text, errorSeverity);
             diagnostics.AddRange(schemaDiagnostics);
             if (schemaDiagnostics.Count > 0) return null;
-            var result = _deserializer.Deserialize<T>(text);
-            if (result is null)
-            {
-                diagnostics.Add(new Diagnostic(errorSeverity, rel, "", "ファイルが空です。"));
-            }
-            return result;
+            return Deserializer.Deserialize<T>(text);
         }
         catch (YamlException ex)
         {
@@ -263,6 +286,10 @@ public sealed class ModelLoader
                 $"line {ex.Start.Line}",
                 $"YAML 構文またはスキーマエラー: {ex.InnerException?.Message ?? ex.Message}"));
             return null;
+        }
+        catch (IOException) when (_rethrowIoErrors)
+        {
+            throw;
         }
         catch (Exception ex)
         {

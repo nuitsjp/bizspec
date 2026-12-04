@@ -7,7 +7,8 @@ public sealed record ScenarioFlowAnalysis(
     IReadOnlyList<(string First, string Second)> CausalPairs,
     IReadOnlyList<string> EndNodes,
     string? Outcome,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors,
+    IReadOnlySet<(string WriterTaskId, string ReaderTaskId)>? CausalTaskPairs = null);
 
 /// <summary>シナリオの経路解釈を検証・網羅率・表示で共有する。図の配置は扱わない。</summary>
 public static class ScenarioFlowAnalyzer
@@ -29,7 +30,7 @@ public static class ScenarioFlowAnalyzer
         if (errors.Count > 0) return new([], [], [], null, errors);
         var result = BusinessFlowSimulator.Simulate(useCase, scenario, nodes, transitions);
         return result.Errors.Count == 0
-            ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors)
+            ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors, result.CausalTaskPairs)
             : new([], [], [], null, result.Errors);
     }
 
@@ -86,8 +87,12 @@ public static class ScenarioFlowAnalyzer
             if (transitions.Count != ui.Transitions.Count) errors.Add("画面遷移の ID が重複しています。");
             var scope = useCase.Scope.ToHashSet(StringComparer.Ordinal);
             foreach (var id in scenario.Path)
-                if (!scope.Contains(id) || !transitions.ContainsKey(id))
+            {
+                if (!transitions.ContainsKey(id))
+                    errors.Add($"path に UI '{ui.Id}' で未定義の画面遷移 '{id}' が含まれています。");
+                else if (!scope.Contains(id))
                     errors.Add($"path の画面遷移 '{id}' が scope に含まれていません。");
+            }
             if (errors.Count > 0) return new(executed, pairs, ends, null, errors);
             if (!string.IsNullOrWhiteSpace(useCase.Entry) && scenario.Path[0] != useCase.Entry)
                 errors.Add($"path が始点画面遷移 '{useCase.Entry}' から始まっていません。");

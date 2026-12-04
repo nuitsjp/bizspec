@@ -71,16 +71,16 @@ public sealed class StateMachineSvgRenderer
             double headerH;
             if (internals.Count == 0)
             {
-                w = Math.Clamp(titleW + 28, 152, 210);
-                h = lines.Count > 1 ? 60 : 48;
+                w = Math.Clamp(titleW + 28, 152, 340);
+                h = Math.Max(48, lines.Count * 16 + 24);
                 headerH = h;
             }
             else
             {
                 var maxInternalW = internals.Max(tr =>
                     TransitionLabelWidth(tr, 10.5) + (isScoped && tr.Id == entryTransitionId ? 44 : 0));
-                w = Math.Clamp(Math.Max(titleW + 28, maxInternalW + 26), 176, 260);
-                headerH = lines.Count > 1 ? 42 : 30;
+                w = Math.Clamp(Math.Max(titleW + 28, maxInternalW + 26), 176, 360);
+                headerH = Math.Max(30, lines.Count * 16 + 14);
                 double bodyH = 10;
                 foreach (var tr in internals)
                 {
@@ -146,12 +146,33 @@ public sealed class StateMachineSvgRenderer
         // 6. Compute horizontal geometry
         var hasComposite = commonInternal.Count > 0 || localTransitions.Count > 0;
         const double compMarginX = 6;
+        // Reserve left padding if left-column adjacent parallel edges place labels to the left
+        var leftAdjExtraPad = 0.0;
+        foreach (var grp in sameColAdj
+            .Where(t => boxes[t.From].Col == 0)
+            .GroupBy(t => string.CompareOrdinal(t.From, t.To) <= 0 ? (t.From, t.To) : (t.To, t.From)))
+        {
+            if (grp.Count() >= 2)
+            {
+                var maxLw = grp.Max(t => TransitionLabelWidth(t, 11.0));
+                var needed = maxLw + 24.0 - leftColW / 2.0;
+                if (needed > leftAdjExtraPad) leftAdjExtraPad = needed;
+            }
+        }
+
         var leftLocalPad = leftLocals.Count > 0
             ? Math.Max(192, leftLocals.Max(t => TransitionLabelWidth(t, 11.0)) + 48)
-            : (hasComposite ? 32.0 : 0.0);
+            : (hasComposite ? Math.Max(32.0, leftAdjExtraPad + 20.0) : 0.0);
         var rightLocalPad = rightLocals.Count > 0
             ? Math.Max(192, rightLocals.Max(t => TransitionLabelWidth(t, 11.0)) + 48)
             : (hasComposite ? 32.0 : 0.0);
+
+        double longTrackExtraRight = 0;
+        if (sameColLong.Count > 0)
+        {
+            var maxLongLabelW = sameColLong.Max(t => TransitionLabelWidth(t, 11.0));
+            longTrackExtraRight = 22.0 + sameColLong.Count * 16.0 + maxLongLabelW + 28.0;
+        }
 
         double centerGap = 0;
         if (hasRightCol)
@@ -163,17 +184,19 @@ public sealed class StateMachineSvgRenderer
                 if (tr.Id == entryTransitionId) needed += 36;
                 if (needed > centerGap) centerGap = needed;
             }
-            foreach (var tr in sameColLong)
+            if (longTrackExtraRight > centerGap)
             {
-                var needed = TransitionLabelWidth(tr, 11.0) + 86;
-                if (needed > centerGap) centerGap = needed;
+                centerGap = longTrackExtraRight + 16.0;
             }
         }
 
         var compX = compMarginX;
-        var leftColX = hasComposite ? compX + leftLocalPad : (isScoped ? 46.0 : 100.0);
+        var baseLeftX = Math.Max(isScoped ? 46.0 : 100.0, leftAdjExtraPad + 24.0);
+        var leftColX = hasComposite ? compX + leftLocalPad : baseLeftX;
         var rightColX = hasRightCol ? leftColX + leftColW + centerGap : leftColX;
-        var minContentRight = hasRightCol ? rightColX + rightColW : leftColX + leftColW;
+        var minContentRight = hasRightCol
+            ? rightColX + rightColW
+            : leftColX + leftColW + longTrackExtraRight;
 
         var minTotalW = minContentRight + (hasComposite ? rightLocalPad + compMarginX : 54);
         var internalCols = commonInternal.Count >= 5 ? 2 : 1;
@@ -298,7 +321,7 @@ public sealed class StateMachineSvgRenderer
         }
 
         var sb = new StringBuilder();
-        var idSuffix = SanitizeId(ui.Id + (entryTransitionId ?? "") + (string.IsNullOrEmpty(markerSuffix) ? "" : "-" + markerSuffix));
+        var idSuffix = SanitizeId(ui.Id) + "__" + SanitizeId(entryTransitionId ?? "all") + (string.IsNullOrEmpty(markerSuffix) ? "" : "__" + SanitizeId(markerSuffix));
         var mIn = $"min-{idSuffix}";
         var mOut = $"mout-{idSuffix}";
         var mUi = $"mui-{idSuffix}";
@@ -494,8 +517,9 @@ public sealed class StateMachineSvgRenderer
 
             if (isScoped && tr.Id == entryTransitionId)
             {
-                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(entryX)}\" cy=\"{SvgHelper.F(trackY)}\" r=\"5.5\"/>");
-                labels.Add(SvgHelper.LabelPill(entryX, trackY - 17, "始点", "ft"));
+                var dimEntry = highlightTransitions is not null && !highlightTransitions.Contains(tr.Id);
+                markers.Add($"<circle class=\"{(dimEntry ? "fa2c is-dimmed" : "fa2c")}\" cx=\"{SvgHelper.F(entryX)}\" cy=\"{SvgHelper.F(trackY)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(entryX, trackY - 17, "始点", dimEntry ? "ft is-dimmed" : "ft"));
             }
 
             labels.Add(SvgHelper.LabelPillLines(lx, trackY, lines, mainCls, effCls));
@@ -618,10 +642,11 @@ public sealed class StateMachineSvgRenderer
 
             if (isScoped && tr.Id == entryTransitionId)
             {
+                var dimEntry = highlightTransitions is not null && !highlightTransitions.Contains(tr.Id);
                 var mx = pts[0].X + (forward ? 18 : -18);
                 var my = pts[0].Y;
-                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(mx)}\" cy=\"{SvgHelper.F(my)}\" r=\"5.5\"/>");
-                labels.Add(SvgHelper.LabelPill(mx, my - 19, "始点", "ft"));
+                markers.Add($"<circle class=\"{(dimEntry ? "fa2c is-dimmed" : "fa2c")}\" cx=\"{SvgHelper.F(mx)}\" cy=\"{SvgHelper.F(my)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(mx, my - 19, "始点", dimEntry ? "ft is-dimmed" : "ft"));
             }
 
             labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
@@ -677,9 +702,10 @@ public sealed class StateMachineSvgRenderer
 
             if (isScoped && tr.Id == entryTransitionId)
             {
+                var dimEntry = highlightTransitions is not null && !highlightTransitions.Contains(tr.Id);
                 var my = y1 + (down ? 14 : -14);
-                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(x)}\" cy=\"{SvgHelper.F(my)}\" r=\"5.5\"/>");
-                labels.Add(SvgHelper.LabelPill(x + 26, my, "始点", "ft"));
+                markers.Add($"<circle class=\"{(dimEntry ? "fa2c is-dimmed" : "fa2c")}\" cx=\"{SvgHelper.F(x)}\" cy=\"{SvgHelper.F(my)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(x + 26, my, "始点", dimEntry ? "ft is-dimmed" : "ft"));
             }
 
             var midY = (y1 + y2) / 2.0;
@@ -717,9 +743,14 @@ public sealed class StateMachineSvgRenderer
             .GroupBy(t => (t.From, t.To))
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        for (var i = 0; i < sameColLong.Count; i++)
+        var orderedLong = sameColLong
+            .Select((tr, idx) => (Transition: tr, TrackIndex: idx))
+            .OrderBy(x => highlightTransitions is not null && highlightTransitions.Contains(x.Transition.Id) ? 1 : 0)
+            .ThenBy(x => x.TrackIndex)
+            .ToList();
+
+        foreach (var (tr, i) in orderedLong)
         {
-            var tr = sameColLong[i];
             var f = boxes[tr.From];
             var t = boxes[tr.To];
             var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
@@ -788,8 +819,9 @@ public sealed class StateMachineSvgRenderer
 
             if (isScoped && tr.Id == entryTransitionId)
             {
-                markers.Add($"<circle class=\"fa2c\" cx=\"{SvgHelper.F(laneBaseX)}\" cy=\"{SvgHelper.F(y1)}\" r=\"5.5\"/>");
-                labels.Add(SvgHelper.LabelPill(laneBaseX, y1 - 17, "始点", "ft"));
+                var dimEntry = highlightTransitions is not null && !highlightTransitions.Contains(tr.Id);
+                markers.Add($"<circle class=\"{(dimEntry ? "fa2c is-dimmed" : "fa2c")}\" cx=\"{SvgHelper.F(laneBaseX)}\" cy=\"{SvgHelper.F(y1)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(laneBaseX, y1 - 17, "始点", dimEntry ? "ft is-dimmed" : "ft"));
             }
 
             labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));

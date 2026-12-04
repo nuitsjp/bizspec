@@ -7,26 +7,76 @@ public static class FileRevision
 {
     public const string Missing = "missing";
     private static readonly Lock WriteLock = new();
-    public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-    public static string Read(string path) => File.Exists(path) ? Hash(File.ReadAllText(path)) : Missing;
 
-    internal static (string? Error, bool IsConflict) Commit(string path, string expectedVersion, string text)
+    public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    public static string Read(string path) => File.Exists(path) ? Hash(ReadAllTextShared(path)) : Missing;
+
+    internal static string ReadAllTextShared(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    internal static bool TryReadText(string path, out string? text, out string? error)
+    {
+        error = null;
+        try
+        {
+            text = File.Exists(path) ? ReadAllTextShared(path) : null;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            text = null;
+            error = $"ファイルを読み込めませんでした: {ex.Message}";
+            return false;
+        }
+    }
+
+    internal static (string? Error, bool IsConflict, string? NewVersion) Commit(string path, string expectedVersion, string text)
     {
         lock (WriteLock)
         {
-            if (Read(path) != expectedVersion) return ("外部でファイルが変更されています。再読み込みして変更内容を確認してください。", true);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(temporary, text, new UTF8Encoding(false));
-                if (Read(path) != expectedVersion) return ("保存中にファイルが変更されました。再読み込みしてください。", true);
+                if (Read(path) != expectedVersion)
+                    return ("外部でファイルが変更されています。再読み込みして変更内容を確認してください。", true, null);
+                var emitBom = HasUtf8Bom(path);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(temporary, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: emitBom));
+                if (Read(path) != expectedVersion)
+                    return ("保存中にファイルが変更されました。再読み込みしてください。", true, null);
                 File.Move(temporary, path, overwrite: true);
-                return (null, false);
+                return (null, false, Hash(text));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { return ($"保存できませんでした: {ex.Message}", false); }
-            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            {
+                return ($"保存できませんでした: {ex.Message}", false, null);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(temporary)) File.Delete(temporary);
+                }
+                catch
+                {
+                    // 一時ファイルの掃除失敗で保存結果や HTTP 応答を壊さない
+                }
+            }
         }
+    }
+
+    private static bool HasUtf8Bom(string path)
+    {
+        if (!File.Exists(path)) return false;
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (fs.Length < 3) return false;
+        Span<byte> bom = stackalloc byte[3];
+        var read = fs.Read(bom);
+        return read == 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF;
     }
 }
