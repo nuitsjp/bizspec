@@ -43,12 +43,12 @@ public static class FileRevision
             try
             {
                 if (Read(path) != expectedVersion)
-                    return ("外部でファイルが変更されています。再読み込みして変更内容を確認してください。", true, null);
+                    return ("ほかの場所で仕様が変更されています。最新の内容に更新するので、確かめてからやり直してください。", true, null);
                 var emitBom = HasUtf8Bom(path);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(temporary, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: emitBom));
                 if (Read(path) != expectedVersion)
-                    return ("保存中にファイルが変更されました。再読み込みしてください。", true, null);
+                    return ("保存の途中で、ほかの場所から仕様が変更されました。最新の内容に更新するので、確かめてからやり直してください。", true, null);
                 File.Move(temporary, path, overwrite: true);
                 return (null, false, Hash(text));
             }

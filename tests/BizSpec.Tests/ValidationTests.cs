@@ -62,7 +62,8 @@ public sealed class ValidationTests : IDisposable
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToList();
         Assert.Equal(refinableTasks, refinedTasks);
-        Assert.Empty(result.Infos);
+        // 情報として示すのは、画面上の操作ではなくエディターなどでの保存で起こる、仕様の編集の画面遷移だけであること
+        Assert.All(result.Infos, d => Assert.StartsWith("transition:tr-edit-", d.Element));
     }
 
     [Fact]

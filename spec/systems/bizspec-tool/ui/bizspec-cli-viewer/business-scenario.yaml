@@ -32,9 +32,9 @@ items:
     attribute: 事前条件
     type: 文字列の一覧
   - id: bpmn-diagram
-    name: 通過経路を強調した BPMN 図
+    name: たどる経路を強調した BPMN 図
     kind: display
-    control: 図（SVG）
+    control: 図
     description: シナリオが通る作業遷移を強調し、通らない遷移を淡く表示する。
   - id: steps
     name: 手順

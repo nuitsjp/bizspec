@@ -53,11 +53,6 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         }
     }
 
-    public ValidationResult LatestValidation
-    {
-        get { lock (_stateLock) return _latest; }
-    }
-
     public async Task StartAsync(int port = 0, CancellationToken ct = default)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -397,7 +392,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         </head>
         <body>
         <h1>構造エラーが検出されました</h1>
-        <p>YAML を修正して保存すると自動で再読み込みされます。</p>
+        <p>仕様の誤りを直して保存すると、自動で表示し直します。</p>
         <ul>{{items}}</ul>
         <script>
         var es = new EventSource('/events');

@@ -53,6 +53,11 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-route=\"/\"", html);
         Assert.DoesNotContain("data-route=\"/business\"", html);
         Assert.Contains("data-route=\"/business/objects\"", html);
+        foreach (var obj in model.Objects)
+        {
+            Assert.Contains($"data-route=\"/business/objects/{obj.Id}\" data-parent-route=\"/business/objects\"", html);
+            Assert.Contains($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"/business/objects/{obj.Id}\" href=\"#/business/objects/{obj.Id}\">", html);
+        }
         Assert.DoesNotContain("data-route=\"/business/tasks\"", html);
         Assert.Contains("<h2>作業一覧</h2>", html);
         foreach (var buc in model.BusinessUseCases)
@@ -80,9 +85,12 @@ public sealed class GenerationTests : IDisposable
                 }
             }
         }
-        Assert.Contains("1. ビジネス", html);
-        Assert.Contains("2. システム", html);
-        Assert.Contains("2.1. bizspec ツール", html);
+        Assert.Contains("data-nav-route=\"/\" href=\"#/\">ビジネス</a>", html);
+        Assert.Contains("data-nav-route=\"/systems\" href=\"#/systems\">システム</a>", html);
+        Assert.Contains("<h1>bizspec ツール</h1>", html);
+        Assert.DoesNotContain("1. ビジネス", html);
+        Assert.DoesNotContain("2. システム", html);
+        Assert.DoesNotContain("2.1. bizspec ツール", html);
         Assert.Contains("<span class=\"diagram-frame-tab-label\">uc bizspec</span>", html);
         Assert.Contains("アクター一覧", html);
         Assert.DoesNotContain("第 1 部", html);
@@ -139,6 +147,7 @@ public sealed class GenerationTests : IDisposable
         // サイドメニューにビジネス・システムシナリオが含まれ、初期状態は2階層目まで展開（1階層目のみ is-open）であること
         Assert.Contains("class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"business\"", html);
         Assert.Contains("class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"systems\"", html);
+        Assert.Contains("class=\"nav-tree\" data-nav-tree=\"objects\"", html);
         Assert.Contains("class=\"nav-tree\" data-nav-tree=\"buc:specification-agreement\"", html);
         Assert.Contains("class=\"nav-subgroup nav-tree\" data-nav-subgroup data-nav-tree=\"sys:bizspec-tool\"", html);
         Assert.Contains("class=\"nav-tree\" data-nav-tree=\"suc:bizspec-tool:design-business-layer\"", html);
@@ -163,7 +172,7 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("stm-it-ev", html);
         Assert.Contains("stm-sub-div", html);
         Assert.Contains("fl-local", html);
-        Assert.Contains(" / 最新図をライブ反映", html);
+        Assert.Contains(" / 直した文言を保存して表示に反映", html);
         Assert.Contains("内部遷移（画面内操作）", html);
         foreach (var buc in model.BusinessUseCases)
         {
@@ -583,7 +592,6 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=tr-go&quot;,&quot;effect&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;attributes&quot;,&quot;0&quot;,&quot;name&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;attributes&quot;,&quot;0&quot;,&quot;type&quot;]\"", devHtml);
-        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;relations&quot;,&quot;0&quot;,&quot;label&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;state_axes&quot;,&quot;id=status&quot;,&quot;name&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;state_axes&quot;,&quot;id=status&quot;,&quot;states&quot;,&quot;id=open&quot;,&quot;name&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=st2&quot;,&quot;guard&quot;]\"", devHtml);
@@ -607,5 +615,98 @@ public sealed class GenerationTests : IDisposable
 
         var after = new ModelValidator().LoadAndValidate(dir);
         Assert.True(after.IsValid, string.Join(Environment.NewLine, after.Errors));
+    }
+
+    [Fact]
+    public void BuildDocument_ObjectPages_ShowAttributeDescriptionsAndListShowsNameAndDescriptionOnly()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business"));
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: object-pages\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: [{ id: u, name: 利用者 }]\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
+            objects:
+              - id: party
+                name: 取引先
+                group: 取引
+                stereotype: abstract
+                attributes:
+                  - { name: 名称, type: 文字列, description: 請求書に印字する正式名称 }
+              - id: customer
+                name: 顧客
+                group: 取引
+                extends: party
+                description: 注文する取引先。
+                attributes:
+                  - { name: 顧客番号, type: 文字列, description: 社内で一意の番号 }
+                  - name: 与信枠
+                relations:
+                  - { to: order, kind: association, multiplicity: "0..*" }
+                state_axes:
+                  - id: status
+                    name: 取引状態
+                    states:
+                      - { id: active, name: 取引中 }
+                      - { id: stopped, name: 取引停止 }
+              - id: order
+                name: 注文
+                group: 受注
+            """);
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+        var html = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: false);
+
+        // サイドメニューのビジネスオブジェクトの下に、一覧と同じ順（グループの順、グループの中は定義の順）でページへのリンクを並べる
+        var navStart = html.IndexOf("data-nav-tree=\"objects\"", StringComparison.Ordinal);
+        Assert.True(navStart >= 0);
+        var nav = html[navStart..html.IndexOf("</div></div>", navStart, StringComparison.Ordinal)];
+        Assert.Equal(
+            ["party", "customer", "order"],
+            System.Text.RegularExpressions.Regex.Matches(nav, "data-nav-route=\"/business/objects/([^\"]+)\"").Select(m => m.Groups[1].Value));
+
+        // 一覧は名前と説明だけにし、名前からページへリンクする
+        var list = PageHtml(html, "/business/objects");
+        Assert.Contains("<th class=\"col-name\">ビジネスオブジェクト</th><th>説明</th></tr>", list);
+        Assert.Contains("<td class=\"col-name\"><a href=\"#/business/objects/customer\">顧客</a></td><td>注文する取引先。</td></tr>", list);
+        Assert.DoesNotContain("社内で一意の番号", list);
+
+        // ページには、継承元、属性の型と説明、状態軸を出す。書いていない値は「—」にする
+        var page = PageHtml(html, "/business/objects/customer");
+        Assert.Contains("<a href=\"#/business/objects\">ビジネスオブジェクト</a>", page);
+        Assert.Contains("<h1>顧客</h1>", page);
+        Assert.Contains("<p class=\"lead\">注文する取引先。</p>", page);
+        Assert.Contains("<dt>グループ</dt><dd>取引</dd><dt>継承元</dt><dd><a href=\"#/business/objects/party\">取引先</a></dd>", page);
+        Assert.Contains("<td class=\"col-name\">顧客番号</td><td>文字列</td><td>社内で一意の番号</td>", page);
+        Assert.Contains("<td class=\"col-name\">与信枠</td><td>—</td><td>—</td>", page);
+        // 関係は、自身と継承・関係で直接つながるビジネスオブジェクトだけのクラス図で示し、相手の箱から相手のページを開ける
+        Assert.Contains("aria-label=\"class 顧客 クラス図\"", page);
+        Assert.Contains("data-nav=\"#/business/objects/order\"", page);
+        Assert.Contains("data-nav=\"#/business/objects/party\"", page);
+        Assert.DoesNotContain("data-nav=\"#/business/objects/customer\"", page);
+        Assert.Contains("data-nav=\"#/business/objects/customer\"", PageHtml(html, "/business/objects/order"));
+        Assert.Contains("<td class=\"col-name\">取引状態</td><td>取引中、取引停止</td>", page);
+        Assert.Contains("<dt>ステレオタイプ</dt><dd>«abstract»</dd>", PageHtml(html, "/business/objects/party"));
+        Assert.Contains("<p class=\"note\">属性はまだ定義されていません。</p>", PageHtml(html, "/business/objects/order"));
+
+        // ライブ UI では、書いていない属性の説明もページから書き込める
+        var dev = PageHtml(new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: true), "/business/objects/customer");
+        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=customer&quot;,&quot;attributes&quot;,&quot;1&quot;,&quot;description&quot;]\" data-empty=\"1\"", dev);
+        var file = Path.Combine(dir, "business", "objects.yaml");
+        var save = new BizSpec.Core.Editing.YamlTextPatcher().ApplyEdit(dir, new BizSpec.Core.Editing.YamlEditRequest(
+            "business/objects.yaml", ["objects", "id=customer", "attributes", "1", "description"], "月末時点の与信の上限額",
+            BizSpec.Core.Editing.FileRevision.Read(file)));
+        Assert.True(save.Success, save.ErrorMessage);
+        var reloaded = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(reloaded.IsValid, string.Join(Environment.NewLine, reloaded.Errors));
+        Assert.Equal("月末時点の与信の上限額", reloaded.Model!.Objects.Single(o => o.Id == "customer").Attributes[1].Description);
+    }
+
+    private static string PageHtml(string html, string route)
+    {
+        var start = html.IndexOf($"data-route=\"{route}\"", StringComparison.Ordinal);
+        Assert.True(start >= 0, route);
+        var end = html.IndexOf("<article class=\"view\"", start, StringComparison.Ordinal);
+        return end < 0 ? html[start..] : html[start..end];
     }
 }

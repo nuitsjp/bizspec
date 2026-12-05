@@ -15,14 +15,11 @@ public sealed class BizSpecModel
 
     public IReadOnlyList<UserInterface> UserInterfaces => Systems.SelectMany(s => s.UserInterfaces).ToList();
     public IReadOnlyList<SystemUseCase> SystemUseCases => Systems.SelectMany(s => s.SystemUseCases).ToList();
-
-    public bool HasSystemLayer => Systems.Count > 0;
 }
 
 public sealed class ClassDiagramLayout
 {
     public Dictionary<string, ClassDiagramViewLayout> Views { get; set; } = new(StringComparer.Ordinal);
-    public string SourceFile { get; set; } = "";
 }
 
 public sealed class ClassDiagramViewLayout

@@ -32,9 +32,9 @@ items:
     attribute: 事前条件
     type: 文字列の一覧
   - id: diagram
-    name: 通過経路を強調した UML 図
+    name: たどる経路を強調した UML 図
     kind: display
-    control: 図（SVG）
+    control: 図
     description: シナリオが通る画面遷移または処理遷移を強調し、通らない遷移を淡く表示する。
   - id: screen-steps
     name: 画面と操作

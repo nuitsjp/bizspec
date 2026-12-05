@@ -9,7 +9,6 @@ namespace BizSpec.Core.Generation;
 public sealed class UseCaseDiagramSvgRenderer
 {
     private sealed record UseCaseEntry(
-        string Id,
         string Name,
         string Href,
         HashSet<string> ActorIds);
@@ -31,7 +30,7 @@ public sealed class UseCaseDiagramSvgRenderer
                     set.Add(task.Actor);
                 }
             }
-            entries.Add(new UseCaseEntry(buc.Id, buc.Name, $"#/business/use-cases/{buc.Id}", set));
+            entries.Add(new UseCaseEntry(buc.Name, $"#/business/use-cases/{buc.Id}", set));
         }
 
         return RenderDiagram(
@@ -56,7 +55,7 @@ public sealed class UseCaseDiagramSvgRenderer
                 set.Add(task.Actor);
                 involvedActorIds.Add(task.Actor);
             }
-            entries.Add(new UseCaseEntry(suc.Id, suc.Name, $"#/systems/{system.Id}/use-cases/{suc.Id}", set));
+            entries.Add(new UseCaseEntry(suc.Name, $"#/systems/{system.Id}/use-cases/{suc.Id}", set));
         }
 
         var actors = model.Actors.Where(a => involvedActorIds.Contains(a.Id)).ToList();

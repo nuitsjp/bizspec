@@ -1,0 +1,136 @@
+id: business-object
+image: business-object.png
+items:
+  - id: breadcrumb
+    name: パンくず
+    kind: display
+    control: リンク列
+    initial: ビジネス / ビジネスオブジェクト
+    items:
+      - id: breadcrumb-objects
+        name: ビジネスオブジェクトへのリンク
+        kind: action
+        control: リンク
+        transitions: [tr-back-objects]
+  - id: object-name
+    name: ビジネスオブジェクト名
+    kind: display
+    control: 見出し
+    object: business-object
+    attribute: 名前・説明
+    type: 文字列
+  - id: object-description
+    name: 説明
+    kind: display
+    object: business-object
+    attribute: 名前・説明
+    type: 文字列
+  - id: facts
+    name: 概要欄
+    kind: display
+    control: 定義リスト
+    description: 書いた項目だけを表示する。どれも書いていなければ表示しない。
+    items:
+      - id: group
+        name: グループ
+        kind: display
+        object: business-object
+        attribute: グループ・ステレオタイプ
+        type: 文字列
+      - id: stereotype
+        name: ステレオタイプ
+        kind: display
+        object: business-object
+        attribute: グループ・ステレオタイプ
+        description: 「«ステレオタイプ»」の形で表示する。
+      - id: parent
+        name: 継承元
+        kind: action
+        control: リンク
+        object: business-object
+        attribute: 名前・説明
+        description: 継承元のビジネスオブジェクトの名前を表示する。選ぶと、継承元のページを開く。
+        transitions: [tr-open-related-object]
+  - id: attribute-table
+    name: 属性
+    kind: display
+    control: 表
+    description: 属性を書いていなければ、表の代わりにメッセージ no-attribute を表示する。継承元で定義した属性は継承元のページに表示する。
+    items:
+      - id: attribute-name
+        name: 属性
+        kind: display
+        object: business-object
+        attribute: 主要属性
+        type: 文字列
+      - id: attribute-type
+        name: 型
+        kind: display
+        object: business-object
+        attribute: 主要属性
+        type: 文字列
+        description: 書いていなければ「—」を表示する。
+      - id: attribute-description
+        name: 説明
+        kind: display
+        object: business-object
+        attribute: 主要属性
+        type: 文字列
+        description: 書いていなければ「—」を表示する。
+  - id: relation-diagram
+    name: 関係
+    kind: display
+    control: 図
+    object: business-object
+    attribute: 名前・説明
+    description: このビジネスオブジェクトと、継承と関係で直接つながるビジネスオブジェクト（継承元、継承先、関係先、関係元）だけをクラス図で表示する。つながるビジネスオブジェクトがなければ表示しない。
+    items:
+      - id: related-object
+        name: つながるビジネスオブジェクト
+        kind: action
+        control: 図のクラス
+        object: business-object
+        attribute: 名前・説明
+        description: 選ぶと、そのビジネスオブジェクトのページを開く。
+        transitions: [tr-open-related-object]
+  - id: state-axis-table
+    name: 状態軸
+    kind: display
+    control: 表
+    description: 状態軸を書いていなければ、表ごと表示しない。
+    items:
+      - id: state-axis-name
+        name: 状態軸
+        kind: display
+        object: state-axis
+        attribute: 名前
+        type: 文字列
+      - id: state-names
+        name: 状態
+        kind: display
+        object: object-state
+        attribute: 名前
+        description: 状態軸に属する状態を「、」で区切って並べる。
+  - id: screen-item-table
+    name: このビジネスオブジェクトを使う画面項目
+    kind: display
+    control: 表
+    description: このビジネスオブジェクトを指す画面項目を、属性ごとにまとめて表示する。継承元で定義した属性を指す画面項目は、継承元のページに表示する。該当がなければ、表ごと表示しない。
+    items:
+      - id: screen-item-attribute
+        name: 属性
+        kind: display
+        type: 文字列
+        description: 画面項目が指す属性の名前。属性を指定せずにビジネスオブジェクトを指す画面項目は、「（属性の指定なし）」の行にまとめる。
+      - id: screen-item-links
+        name: 画面項目
+        kind: action
+        control: リンク
+        object: screen
+        attribute: 名前
+        description: 「画面名「画面項目名」（区分）」の形で表示する。画面名を選ぶと、その画面の画面仕様を開く。
+        transitions: [tr-open-spec-from-object]
+messages:
+  - id: no-attribute
+    text: 属性はまだ定義されていません。
+    condition: 属性を書いていないとき

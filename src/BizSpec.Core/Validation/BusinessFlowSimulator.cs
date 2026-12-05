@@ -22,7 +22,6 @@ internal static class BusinessFlowSimulator
         ImmutableHashSet.Create<string>(StringComparer.Ordinal);
 
     public static BusinessFlowSimulationResult Simulate(
-        BusinessUseCase buc,
         BusinessScenario sc,
         IReadOnlyDictionary<string, BusinessNode> nodes,
         IReadOnlyDictionary<string, BusinessTransition> transitions)

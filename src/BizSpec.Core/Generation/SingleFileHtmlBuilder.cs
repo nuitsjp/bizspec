@@ -53,10 +53,17 @@ public sealed class SingleFileHtmlBuilder
         sb.Append(RenderBusinessOverview(model, actorsById, sucByTaskId, isDevMode));
         sb.Append("</article>");
 
-        // 1. Business -> Business objects (UML class diagram & table)
+        // 1. Business -> Business objects (UML class diagram & table) + one page per object
+        var screenItemRefs = ScreenItemRefsByObject(model, objectsById);
         sb.Append("<article class=\"view\" data-route=\"/business/objects\">");
         sb.Append(RenderBusinessObjects(model, objectsById, isDevMode));
         sb.Append("</article>");
+        foreach (var obj in model.Objects)
+        {
+            sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(ObjectRoute(obj.Id))}\" data-parent-route=\"/business/objects\">");
+            sb.Append(RenderBusinessObjectPage(model, obj, objectsById, screenItemRefs, isDevMode));
+            sb.Append("</article>");
+        }
 
         // 1. Business -> Business use cases + dedicated scenario pages
         foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
@@ -66,14 +73,13 @@ public sealed class SingleFileHtmlBuilder
             sb.Append(RenderBusinessUseCase(model, buc, actorsById, tasksById, objectsById, sucByTaskId, isDevMode));
             sb.Append("</article>");
 
-            var transitionsById = buc.Transitions.ToDictionary(t => t.Id, StringComparer.Ordinal);
             var nodesById = buc.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
             for (var i = 0; i < buc.Scenarios.Count; i++)
             {
                 var sc = buc.Scenarios[i];
                 var scRoute = $"{bucRoute}/scenarios/{sc.Id}";
                 sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(scRoute)}\" data-parent-route=\"{SvgHelper.Esc(bucRoute)}\">");
-                sb.Append(RenderBusinessScenarioPage(model, buc, i, transitionsById, nodesById, isDevMode));
+                sb.Append(RenderBusinessScenarioPage(model, buc, i, nodesById, isDevMode));
                 sb.Append("</article>");
             }
         }
@@ -89,24 +95,23 @@ public sealed class SingleFileHtmlBuilder
             for (var sysIdx = 0; sysIdx < orderedSystems.Count; sysIdx++)
             {
                 var sys = orderedSystems[sysIdx];
-                var sysNumber = $"2.{sysIdx + 1}.";
                 var sysRoute = $"/systems/{sys.Id}";
 
                 sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sysRoute)}\">");
-                sb.Append(RenderSystemOverview(model, sys, sysNumber, tasksById, isDevMode));
+                sb.Append(RenderSystemOverview(model, sys, tasksById, isDevMode));
                 sb.Append("</article>");
 
                 foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
                 {
                     sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sysRoute)}/ui/{SvgHelper.Esc(ui.Id)}\">");
-                    sb.Append(RenderUserInterface(sys, sysNumber, ui, inputCoverage, isDevMode));
+                    sb.Append(RenderUserInterface(sys, ui, inputCoverage, isDevMode));
                     sb.Append("</article>");
 
                     var uiRoute = $"{sysRoute}/ui/{ui.Id}";
                     foreach (var screen in ui.Screens)
                     {
                         sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(ScreenRoute(sys, ui, screen.Id))}\" data-parent-route=\"{SvgHelper.Esc(uiRoute)}\">");
-                        sb.Append(RenderScreenSpecPage(sys, sysNumber, ui, screen, inputCoverage, isDevMode));
+                        sb.Append(RenderScreenSpecPage(sys, ui, screen, inputCoverage, isDevMode));
                         sb.Append("</article>");
                     }
                 }
@@ -115,7 +120,7 @@ public sealed class SingleFileHtmlBuilder
                 {
                     var sucRoute = $"{sysRoute}/use-cases/{suc.Id}";
                     sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sucRoute)}\">");
-                    sb.Append(RenderSystemUseCase(model, sys, sysNumber, suc, tasksById, actorsById, objectsById, isDevMode));
+                    sb.Append(RenderSystemUseCase(model, sys, suc, tasksById, actorsById, objectsById, isDevMode));
                     sb.Append("</article>");
 
                     for (var i = 0; i < suc.Scenarios.Count; i++)
@@ -123,7 +128,7 @@ public sealed class SingleFileHtmlBuilder
                         var sc = suc.Scenarios[i];
                         var scRoute = $"{sucRoute}/scenarios/{sc.Id}";
                         sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(scRoute)}\" data-parent-route=\"{SvgHelper.Esc(sucRoute)}\">");
-                        sb.Append(RenderSystemScenarioPage(model, sys, sysNumber, suc, i, tasksById, isDevMode));
+                        sb.Append(RenderSystemScenarioPage(model, sys, suc, i, tasksById, isDevMode));
                         sb.Append("</article>");
                     }
                 }
@@ -152,7 +157,7 @@ public sealed class SingleFileHtmlBuilder
             sb.Append("<div class=\"dev-tools\">");
             sb.Append("<div class=\"dev-badge\" data-dev-status>● ライブ反映中</div>");
             sb.Append("<button type=\"button\" class=\"edit-toggle\" data-edit-toggle aria-pressed=\"false\">文言編集モード：OFF</button>");
-            sb.Append("<a class=\"export-btn\" href=\"/api/export\" download>単一HTMLを書き出す</a>");
+            sb.Append("<a class=\"export-btn\" href=\"/api/export\" download>仕様書を書き出す</a>");
             sb.Append("</div>");
         }
 
@@ -167,11 +172,30 @@ public sealed class SingleFileHtmlBuilder
         // 1. Business (level 1: open by default -> shows level 2 items)
         sb.Append("<div class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"business\">");
         sb.Append("<div class=\"nav-row\">");
-        sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"true\" aria-label=\"1. ビジネス を開閉\">{toggleChevron}</button>");
-        sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/\" href=\"#/\">1. ビジネス</a>");
+        sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"true\" aria-label=\"ビジネス を開閉\">{toggleChevron}</button>");
+        sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/\" href=\"#/\">ビジネス</a>");
         sb.Append("</div>");
         sb.Append("<div class=\"nav-children nav-branch\">");
-        sb.Append("<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/objects\" href=\"#/business/objects\">ビジネスオブジェクト</a></div>");
+        if (model.Objects.Count > 0)
+        {
+            // ビジネスオブジェクトを開くと、一覧と同じ順に各ビジネスオブジェクトのページへのリンクを表示する
+            sb.Append("<div class=\"nav-tree\" data-nav-tree=\"objects\">");
+            sb.Append("<div class=\"nav-row\">");
+            sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"ビジネスオブジェクト を開閉\">{toggleChevron}</button>");
+            sb.Append("<a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/objects\" href=\"#/business/objects\">ビジネスオブジェクト</a>");
+            sb.Append("</div>");
+            sb.Append("<div class=\"nav-branch nav-scenarios\">");
+            foreach (var obj in ClassDiagramSvgRenderer.GetOrderedGroups(model).SelectMany(g => ObjectsInGroup(model, g)))
+            {
+                var objRoute = ObjectRoute(obj.Id);
+                sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(objRoute)}\" href=\"#{SvgHelper.Esc(objRoute)}\">{SvgHelper.Esc(obj.Name)}</a>");
+            }
+            sb.Append("</div></div>");
+        }
+        else
+        {
+            sb.Append("<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"/business/objects\" href=\"#/business/objects\">ビジネスオブジェクト</a></div>");
+        }
         foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
         {
             var bucRoute = $"/business/use-cases/{buc.Id}";
@@ -202,22 +226,21 @@ public sealed class SingleFileHtmlBuilder
         {
             sb.Append("<div class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"systems\">");
             sb.Append("<div class=\"nav-row\">");
-            sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"true\" aria-label=\"2. システム を開閉\">{toggleChevron}</button>");
-            sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/systems\" href=\"#/systems\">2. システム</a>");
+            sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"true\" aria-label=\"システム を開閉\">{toggleChevron}</button>");
+            sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/systems\" href=\"#/systems\">システム</a>");
             sb.Append("</div>");
             sb.Append("<div class=\"nav-children nav-branch\">");
             for (var i = 0; i < orderedSystems.Count; i++)
             {
                 var sys = orderedSystems[i];
-                var sysNum = $"2.{i + 1}.";
                 var sysRoute = $"/systems/{sys.Id}";
                 var hasSysChildren = sys.UserInterfaces.Count > 0 || sys.SystemUseCases.Count > 0;
                 if (hasSysChildren)
                 {
                     sb.Append($"<div class=\"nav-subgroup nav-tree\" data-nav-subgroup data-nav-tree=\"sys:{SvgHelper.Esc(sys.Id)}\">");
                     sb.Append("<div class=\"nav-row\">");
-                    sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{sysNum} {SvgHelper.Esc(sys.Name)} を開閉\">{toggleChevron}</button>");
-                    sb.Append($"<a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a>");
+                    sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(sys.Name)} を開閉\">{toggleChevron}</button>");
+                    sb.Append($"<a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{SvgHelper.Esc(sys.Name)}</a>");
                     sb.Append("</div>");
                     sb.Append("<div class=\"nav-subchildren nav-branch\">");
                     if (sys.UserInterfaces.Count == 1)
@@ -259,7 +282,7 @@ public sealed class SingleFileHtmlBuilder
                 }
                 else
                 {
-                    sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a></div>");
+                    sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-subchapter\" data-nav-route=\"{SvgHelper.Esc(sysRoute)}\" href=\"#{SvgHelper.Esc(sysRoute)}\">{SvgHelper.Esc(sys.Name)}</a></div>");
                 }
             }
             sb.Append("</div></div>");
@@ -277,7 +300,7 @@ public sealed class SingleFileHtmlBuilder
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append("<h1>1. ビジネス</h1>");
+        sb.Append("<h1>ビジネス</h1>");
         sb.Append("</header>");
 
         sb.Append("<section class=\"section\">");
@@ -343,15 +366,14 @@ public sealed class SingleFileHtmlBuilder
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append("<h1>2. システム</h1>");
+        sb.Append("<h1>システム</h1>");
         sb.Append("</header>");
 
         sb.Append("<section class=\"section\"><h2>システム一覧</h2>");
         sb.Append(RenderTable(
             ["システム", "概要", "担う作業", "構成"],
-            orderedSystems.Select((sys, idx) =>
+            orderedSystems.Select(sys =>
             {
-                var sysNum = $"2.{idx + 1}.";
                 var refinedTaskNames = sys.SystemUseCases
                     .OrderBy(s => s.Id, StringComparer.Ordinal)
                     .Select(s => tasksById.TryGetValue(s.Refines, out var t) ? t.Name : s.Refines)
@@ -359,7 +381,7 @@ public sealed class SingleFileHtmlBuilder
                 var tasksText = refinedTaskNames.Count > 0 ? SvgHelper.Esc(string.Join("、", refinedTaskNames)) : "—";
                 return new[]
                 {
-                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNum} {SvgHelper.Esc(sys.Name)}</a>",
+                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{SvgHelper.Esc(sys.Name)}</a>",
                     Editable(sys.Summary, sys.SourceFile, ["summary"], isDevMode),
                     tasksText,
                     $"<span class=\"nowrap\">UI {sys.UserInterfaces.Count} / UC {sys.SystemUseCases.Count}</span>",
@@ -373,14 +395,13 @@ public sealed class SingleFileHtmlBuilder
     private string RenderSystemOverview(
         BizSpecModel model,
         SystemDefinition sys,
-        string sysNumber,
         Dictionary<string, BusinessTask> tasksById,
         bool isDevMode)
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a></div>");
-        sb.Append($"<h1>{sysNumber} {Editable(sys.Name, sys.SourceFile, ["name"], isDevMode)}</h1>");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/systems\">システム</a></div>");
+        sb.Append($"<h1>{Editable(sys.Name, sys.SourceFile, ["name"], isDevMode)}</h1>");
         if (!string.IsNullOrWhiteSpace(sys.Summary) || isDevMode)
         {
             sb.Append($"<p class=\"lead\">{Editable(sys.Summary, sys.SourceFile, ["summary"], isDevMode)}</p>");
@@ -437,7 +458,7 @@ public sealed class SingleFileHtmlBuilder
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a></div>");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">ビジネス</a></div>");
         sb.Append("<h1>ビジネスオブジェクト</h1>");
         sb.Append("</header>");
 
@@ -493,26 +514,121 @@ public sealed class SingleFileHtmlBuilder
         }
 
         sb.Append("<h2>ビジネスオブジェクト一覧</h2>");
-        var screenItemRefs = ScreenItemRefsByObject(model, objectsById);
         if (groups.Count <= 1)
         {
-            sb.Append(RenderObjectTable(model.Objects, objectsById, screenItemRefs, isDevMode));
+            sb.Append(RenderObjectTable(model.Objects, objectsById, isDevMode));
         }
         else
         {
             foreach (var g in groups)
             {
-                var groupObjs = model.Objects
-                    .Where(o => string.Equals(string.IsNullOrWhiteSpace(o.Group) ? "ビジネスオブジェクト" : o.Group.Trim(), g, StringComparison.Ordinal))
-                    .ToList();
+                var groupObjs = ObjectsInGroup(model, g).ToList();
                 if (groupObjs.Count == 0) continue;
                 sb.Append($"<h3>{SvgHelper.Esc(g)}</h3>");
-                sb.Append(RenderObjectTable(groupObjs, objectsById, screenItemRefs, isDevMode));
+                sb.Append(RenderObjectTable(groupObjs, objectsById, isDevMode));
             }
         }
 
         sb.Append("</section>");
         return sb.ToString();
+    }
+
+    // グループの中は定義の順に並べる。グループを書いていないビジネスオブジェクトは既定のグループに入れる
+    private static IEnumerable<BusinessObject> ObjectsInGroup(BizSpecModel model, string group) =>
+        model.Objects.Where(o => string.Equals(string.IsNullOrWhiteSpace(o.Group) ? "ビジネスオブジェクト" : o.Group.Trim(), group, StringComparison.Ordinal));
+
+    private static string ObjectRoute(string objectId) => $"/business/objects/{objectId}";
+
+    private static string ObjectLink(string objectId, Dictionary<string, BusinessObject> objectsById) =>
+        $"<a href=\"#{SvgHelper.Esc(ObjectRoute(objectId))}\">{SvgHelper.Esc(objectsById.TryGetValue(objectId, out var o) ? o.Name : objectId)}</a>";
+
+    // ビジネスオブジェクトごとのページ。一覧では 1 行に収まらない属性の説明などを表で表示する
+    private string RenderBusinessObjectPage(
+        BizSpecModel model,
+        BusinessObject obj,
+        Dictionary<string, BusinessObject> objectsById,
+        Dictionary<string, List<(string? Attribute, string Html)>> screenItemRefs,
+        bool isDevMode)
+    {
+        string[] EditPath(params string[] rest) => ["objects", $"id={obj.Id}", .. rest];
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">ビジネス</a> / <a href=\"#/business/objects\">ビジネスオブジェクト</a></div>");
+        sb.Append($"<h1>{Editable(obj.Name, obj.SourceFile, EditPath("name"), isDevMode)}</h1>");
+        if (!string.IsNullOrWhiteSpace(obj.Description) || isDevMode)
+        {
+            sb.Append($"<p class=\"lead\">{Editable(obj.Description, obj.SourceFile, EditPath("description"), isDevMode)}</p>");
+        }
+        sb.Append("</header>");
+
+        sb.Append("<section class=\"section\">");
+        var facts = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(obj.Group)) facts.Append($"<dt>グループ</dt><dd>{SvgHelper.Esc(obj.Group.Trim())}</dd>");
+        if (!string.IsNullOrWhiteSpace(obj.Stereotype)) facts.Append($"<dt>ステレオタイプ</dt><dd>«{SvgHelper.Esc(obj.Stereotype)}»</dd>");
+        if (!string.IsNullOrWhiteSpace(obj.Extends)) facts.Append($"<dt>継承元</dt><dd>{ObjectLink(obj.Extends, objectsById)}</dd>");
+        if (facts.Length > 0) sb.Append($"<dl class=\"facts\">{facts}</dl>");
+
+        sb.Append("<h2>属性</h2>");
+        if (obj.Attributes.Count == 0)
+        {
+            sb.Append("<p class=\"note\">属性はまだ定義されていません。</p>");
+        }
+        else
+        {
+            sb.Append(RenderTable(
+                ["属性", "型", "説明"],
+                obj.Attributes.Select((a, idx) => new[]
+                {
+                    Editable(a.Name, obj.SourceFile, EditPath("attributes", idx.ToString(), "name"), isDevMode),
+                    EditableOrDash(a.Type, obj.SourceFile, EditPath("attributes", idx.ToString(), "type"), isDevMode),
+                    EditableOrDash(a.Description, obj.SourceFile, EditPath("attributes", idx.ToString(), "description"), isDevMode),
+                }),
+                firstColName: true));
+        }
+
+        // 継承と関係でつながるビジネスオブジェクトがあれば、それらと自身だけのクラス図で関係を示す
+        if (model.Objects.Any(o => o != obj && ClassDiagramSvgRenderer.IsFocusNeighbor(obj, o)))
+        {
+            sb.Append("<h2>関係</h2>");
+            sb.Append(RenderDiagramCard(
+                $"class {obj.Name}",
+                _classDiagram.Render(model, markerSuffix: $"obj-{obj.Id}", focusObjectId: obj.Id),
+                ""));
+        }
+
+        if (obj.StateAxes.Count > 0)
+        {
+            sb.Append("<h2>状態軸</h2>");
+            sb.Append(RenderTable(
+                ["状態軸", "状態"],
+                obj.StateAxes.Select(ax => new[]
+                {
+                    Editable(ax.Name, obj.SourceFile, EditPath("state_axes", $"id={ax.Id}", "name"), isDevMode),
+                    string.Join("、", ax.States.Select(s =>
+                        Editable(s.Name, obj.SourceFile, EditPath("state_axes", $"id={ax.Id}", "states", $"id={s.Id}", "name"), isDevMode))),
+                }),
+                firstColName: true));
+        }
+
+        if (screenItemRefs.TryGetValue(obj.Id, out var refs))
+        {
+            sb.Append("<h2>このビジネスオブジェクトを使う画面項目</h2>");
+            sb.Append(RenderTable(
+                ["属性", "画面項目"],
+                GroupScreenItemRefs(obj, refs).Select(g => new[] { g.Label, string.Join("<br>", g.Items) }),
+                firstColName: true));
+        }
+
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    // 値がなければ「—」と表示する。ライブ UI の文言編集モードでは、空の値も書き込めるようにする
+    private static string EditableOrDash(string? text, string file, string[] pathSegments, bool isDevMode)
+    {
+        if (!string.IsNullOrWhiteSpace(text)) return Editable(text, file, pathSegments, isDevMode);
+        if (!isDevMode) return "—";
+        return $"<span class=\"view-only\">—</span><span class=\"edit-only\">{Editable("", file, pathSegments, true)}</span>";
     }
 
     // 画面項目が指すビジネスオブジェクトと属性から、画面項目への逆引きを作る。
@@ -553,16 +669,16 @@ public sealed class SingleFileHtmlBuilder
         return result;
     }
 
+    // 一覧は名前と説明だけにする。属性や関係などはビジネスオブジェクトごとのページで表示する
     private static string RenderObjectTable(
         IEnumerable<BusinessObject> items,
         Dictionary<string, BusinessObject> objectsById,
-        Dictionary<string, List<(string? Attribute, string Html)>> screenItemRefs,
         bool isDevMode) =>
         RenderTable(
-            ["ビジネスオブジェクト", "説明", "主要属性・関係", "状態軸"],
+            ["ビジネスオブジェクト", "説明"],
             items.Select(o =>
             {
-                var nameHtml = Editable(o.Name, o.SourceFile, ["objects", $"id={o.Id}", "name"], isDevMode);
+                var nameHtml = ObjectLink(o.Id, objectsById);
                 if (!string.IsNullOrWhiteSpace(o.Stereotype))
                 {
                     nameHtml = $"<span class=\"obj-stereo\">«{SvgHelper.Esc(o.Stereotype)}»</span><br>{nameHtml}";
@@ -571,88 +687,19 @@ public sealed class SingleFileHtmlBuilder
                 {
                     nameHtml,
                     Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
-                    JoinCellParts(FormatObjectStructure(o, objectsById, isDevMode), FormatScreenItemRefs(o, screenItemRefs)),
-                    FormatObjectStates(o, isDevMode),
                 };
             }),
             firstColName: true);
 
-    private static string JoinCellParts(string structure, string refs) =>
-        refs.Length == 0 ? structure : structure == "—" ? refs : structure + refs;
-
-    private static string FormatScreenItemRefs(BusinessObject obj, Dictionary<string, List<(string? Attribute, string Html)>> screenItemRefs)
-    {
-        if (!screenItemRefs.TryGetValue(obj.Id, out var refs)) return "";
-        var lines = refs
+    // 属性の定義順に並べ、属性を指定しない画面項目は最後にまとめる
+    private static IEnumerable<(string Label, IEnumerable<string> Items)> GroupScreenItemRefs(
+        BusinessObject obj,
+        List<(string? Attribute, string Html)> refs) =>
+        refs
             .GroupBy(r => r.Attribute ?? "")
             .OrderBy(g => g.Key.Length == 0 ? 1 : 0)
             .ThenBy(g => obj.Attributes.FindIndex(a => string.Equals(a.Name, g.Key, StringComparison.Ordinal)))
-            .Select(g => $"{(g.Key.Length == 0 ? "（属性の指定なし）" : SvgHelper.Esc(g.Key))}：{string.Join("、", g.Select(r => r.Html))}");
-        return $"<div class=\"outcome-item\"><b>画面項目</b>：<div class=\"obj-rels\">{string.Join("<br>", lines)}</div></div>";
-    }
-
-    private static string FormatObjectStructure(BusinessObject obj, Dictionary<string, BusinessObject> objectsById, bool isDevMode)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(obj.Extends))
-        {
-            var parentName = objectsById.TryGetValue(obj.Extends, out var p) ? p.Name : obj.Extends;
-            parts.Add($"<div class=\"outcome-item\"><b>継承</b>：{SvgHelper.Esc(parentName)}</div>");
-        }
-        if (obj.Attributes.Count > 0)
-        {
-            var attrs = string.Join("、", obj.Attributes.Select((a, idx) =>
-            {
-                var idxStr = idx.ToString();
-                var nameHtml = Editable(a.Name, obj.SourceFile, ["objects", $"id={obj.Id}", "attributes", idxStr, "name"], isDevMode);
-                if (!string.IsNullOrWhiteSpace(a.Type))
-                {
-                    var typeHtml = Editable(a.Type!, obj.SourceFile, ["objects", $"id={obj.Id}", "attributes", idxStr, "type"], isDevMode);
-                    return $"{nameHtml}（{typeHtml}）";
-                }
-                if (isDevMode)
-                {
-                    var emptyTypeHtml = Editable("", obj.SourceFile, ["objects", $"id={obj.Id}", "attributes", idxStr, "type"], true);
-                    return $"{nameHtml}<span class=\"edit-only\">（{emptyTypeHtml}）</span>";
-                }
-                return nameHtml;
-            }));
-            parts.Add($"<div class=\"outcome-item\"><b>属性</b>：{attrs}</div>");
-        }
-        if (obj.Relations.Count > 0)
-        {
-            var rels = string.Join("<br>", obj.Relations.Select((r, idx) =>
-            {
-                var idxStr = idx.ToString();
-                var targetName = objectsById.TryGetValue(r.To, out var t) ? t.Name : r.To;
-                var kindLabel = r.Kind switch
-                {
-                    "composition" => "持つ",
-                    "aggregation" => "集約",
-                    "dependency" => "依存",
-                    _ => "関連",
-                };
-                string labelHtml;
-                if (!string.IsNullOrWhiteSpace(r.Label))
-                {
-                    labelHtml = Editable(r.Label!, obj.SourceFile, ["objects", $"id={obj.Id}", "relations", idxStr, "label"], isDevMode);
-                }
-                else if (isDevMode)
-                {
-                    var emptyLabelHtml = Editable("", obj.SourceFile, ["objects", $"id={obj.Id}", "relations", idxStr, "label"], true);
-                    labelHtml = $"<span class=\"view-only\">{SvgHelper.Esc(kindLabel)}</span><span class=\"edit-only\">{emptyLabelHtml}</span>";
-                }
-                else
-                {
-                    labelHtml = SvgHelper.Esc(kindLabel);
-                }
-                var mul = string.IsNullOrWhiteSpace(r.Multiplicity) ? "" : $" [{r.Multiplicity}]";
-                return $"{labelHtml} → {SvgHelper.Esc(targetName)}{SvgHelper.Esc(mul)}";
-            }));
-            parts.Add($"<div class=\"outcome-item\"><b>関係</b>：<div class=\"obj-rels\">{rels}</div></div>");
-        }
-        return parts.Count > 0 ? string.Join("", parts) : "—";
-    }
+            .Select(g => (g.Key.Length == 0 ? "（属性の指定なし）" : SvgHelper.Esc(g.Key), g.Select(r => r.Html)));
 
     private string RenderBusinessUseCase(
         BizSpecModel model,
@@ -665,7 +712,7 @@ public sealed class SingleFileHtmlBuilder
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">1. ビジネス</a> / ビジネスユースケース</div>");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">ビジネス</a> / ビジネスユースケース</div>");
         sb.Append($"<h1>{Editable(buc.Name, buc.SourceFile, ["name"], isDevMode)}</h1>");
         sb.Append("</header>");
 
@@ -831,7 +878,6 @@ public sealed class SingleFileHtmlBuilder
         BizSpecModel model,
         BusinessUseCase buc,
         int index,
-        Dictionary<string, BusinessTransition> transitionsById,
         Dictionary<string, BusinessNode> nodesById,
         bool isDevMode)
     {
@@ -879,11 +925,11 @@ public sealed class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private string RenderUserInterface(SystemDefinition sys, string sysNumber, UserInterface ui, InputValidationCoverageReport inputCoverage, bool isDevMode)
+    private string RenderUserInterface(SystemDefinition sys, UserInterface ui, InputValidationCoverageReport inputCoverage, bool isDevMode)
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / 画面遷移</div>");
+        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{SvgHelper.Esc(sys.Name)}</a> / 画面遷移</div>");
         sb.Append($"<h1>{Editable(ui.Name, ui.SourceFile, ["name"], isDevMode)}</h1>");
         if (!string.IsNullOrWhiteSpace(ui.Description) || isDevMode)
         {
@@ -991,7 +1037,6 @@ public sealed class SingleFileHtmlBuilder
 
     private static string RenderScreenSpecPage(
         SystemDefinition sys,
-        string sysNumber,
         UserInterface ui,
         Screen screen,
         InputValidationCoverageReport inputCoverage,
@@ -1002,7 +1047,7 @@ public sealed class SingleFileHtmlBuilder
         var uiRoute = $"/systems/{sys.Id}/ui/{ui.Id}";
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / <a href=\"#{SvgHelper.Esc(uiRoute)}\">{SvgHelper.Esc(ui.Name)}</a> / 画面仕様</div>");
+        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{SvgHelper.Esc(sys.Name)}</a> / <a href=\"#{SvgHelper.Esc(uiRoute)}\">{SvgHelper.Esc(ui.Name)}</a> / 画面仕様</div>");
         sb.Append($"<h1>{Editable(screen.Name, ui.SourceFile, ["screens", $"id={screen.Id}", "name"], isDevMode)}</h1>");
         if (!string.IsNullOrWhiteSpace(screen.Description) || isDevMode)
         {
@@ -1261,7 +1306,6 @@ public sealed class SingleFileHtmlBuilder
     private string RenderSystemUseCase(
         BizSpecModel model,
         SystemDefinition sys,
-        string sysNumber,
         SystemUseCase suc,
         Dictionary<string, BusinessTask> tasksById,
         Dictionary<string, Actor> actorsById,
@@ -1278,7 +1322,7 @@ public sealed class SingleFileHtmlBuilder
         var kindLabel = suc.Kind == "service" ? "サービスユースケース" : "ユーザーユースケース";
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
-        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / {kindLabel}</div>");
+        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{SvgHelper.Esc(sys.Name)}</a> / {kindLabel}</div>");
         sb.Append($"<h1>{Editable(suc.Name, suc.SourceFile, ["name"], isDevMode)}</h1>");
         sb.Append("</header>");
 
@@ -1404,7 +1448,6 @@ public sealed class SingleFileHtmlBuilder
     private string RenderSystemScenarioPage(
         BizSpecModel model,
         SystemDefinition sys,
-        string sysNumber,
         SystemUseCase suc,
         int index,
         Dictionary<string, BusinessTask> tasksById,
@@ -1442,7 +1485,7 @@ public sealed class SingleFileHtmlBuilder
 
         sb.Append("<header class=\"hero\">");
         sb.Append("<div class=\"sc-page-head\">");
-        sb.Append($"<div><div class=\"eyebrow\">{sysNumber} {SvgHelper.Esc(sys.Name)} / システムシナリオ</div><h1>{Editable(sc.Name, suc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
+        sb.Append($"<div><div class=\"eyebrow\">{SvgHelper.Esc(sys.Name)} / システムシナリオ</div><h1>{Editable(sc.Name, suc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
         sb.Append($"<span class=\"end-badge\">作業結果：{SvgHelper.Esc(ocName)}</span>");
         sb.Append("</div>");
         sb.Append("</header>");
@@ -1736,7 +1779,7 @@ public sealed class SingleFileHtmlBuilder
         var layoutControls = string.IsNullOrEmpty(layoutViewKey)
             ? ""
             : """
-              <button type="button" class="layout-btn" data-layout-toggle aria-pressed="false" title="クラス箱をドラッグして配置を編集">レイアウト編集：OFF</button>
+              <button type="button" class="layout-btn" data-layout-toggle aria-pressed="false" title="クラスをドラッグして配置を整える">レイアウト編集：OFF</button>
               <button type="button" class="layout-btn layout-save" data-layout-save hidden>配置を保存</button>
               <button type="button" class="layout-btn" data-layout-reset hidden title="手動配置を解除して自動レイアウトへ戻す">自動配置に戻す</button>
               <span class="toolbar-sep"></span>
@@ -1921,9 +1964,6 @@ public sealed class SingleFileHtmlBuilder
               function isEditingActive(){
                 return !!document.querySelector('.inline-editor, .is-layout-edit');
               }
-              function isLayoutEditingActive(){
-                return !!document.querySelector('.is-layout-edit');
-              }
               function fileVersion(file){
                 var holder = document.querySelector('[data-file-versions]');
                 var versions = holder ? JSON.parse(holder.getAttribute('data-file-versions')) : {};
@@ -1968,7 +2008,7 @@ public sealed class SingleFileHtmlBuilder
               }
               function flushPendingReload(){
                 if (pendingReload && !isEditingActive()){
-                  refreshSnapshot(true, function(){ showToast('外部の YAML 変更を反映しました'); });
+                  refreshSnapshot(true, function(){ showToast('仕様の変更を反映しました'); });
                 }
               }
               function refreshSnapshot(force, onUpdated){
@@ -2104,7 +2144,7 @@ public sealed class SingleFileHtmlBuilder
                     editing = !editing;
                     if (!editing) resetOffsets();
                     syncLayoutUI();
-                    showToast(editing ? 'レイアウト編集 ON：クラス箱をドラッグして配置し「配置を保存」を押してください' : 'レイアウト編集 OFF');
+                    showToast(editing ? 'レイアウト編集 ON：クラスをドラッグして配置し「配置を保存」を押してください' : 'レイアウト編集 OFF');
                     if (!editing) flushPendingReload();
                   });
 
@@ -2187,7 +2227,7 @@ public sealed class SingleFileHtmlBuilder
                           editing = false;
                           resetOffsets();
                           syncLayoutUI();
-                          showToast('layouts/class-diagram.yaml へ配置を保存しました');
+                          showToast('クラス図の配置を保存しました');
                           refreshSnapshot(true);
                         }
                       }).catch(function(err){
@@ -2298,7 +2338,7 @@ public sealed class SingleFileHtmlBuilder
                       }).then(function(r){ return r.json(); }).then(function(res){
                         if (!res.ok){
                           save.disabled = false;
-                          alert('YAML 書き戻しエラー: ' + (res.error || '不明なエラー'));
+                          alert('文言を保存できませんでした: ' + (res.error || '不明なエラー'));
                           if (res.conflict){
                             restore(original, true);
                             refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
@@ -2308,7 +2348,7 @@ public sealed class SingleFileHtmlBuilder
                         } else {
                           setFileVersion(file, res.version);
                           restore(next, true);
-                          showToast('YAML へ書き戻しました: ' + file);
+                          showToast('文言を保存しました');
                           if (isEditingActive()){
                             pendingReload = true;
                           } else {
@@ -2349,10 +2389,10 @@ public sealed class SingleFileHtmlBuilder
                 } catch (_err) {}
                 if (isEditingActive()){
                   pendingReload = true;
-                  showToast('外部で YAML が変更されました（編集終了後に反映されます）');
+                  showToast('仕様が変更されました（文言の編集を終えると反映します）');
                   return;
                 }
-                refreshSnapshot(false, function(){ showToast('YAML の変更を反映しました'); });
+                refreshSnapshot(false, function(){ showToast('仕様の変更を反映しました'); });
               });
               """
             : "function bindDevEditing(){}";
@@ -2366,7 +2406,7 @@ public sealed class SingleFileHtmlBuilder
         <title>{{{SvgHelper.Esc(title)}}} — bizspec</title>
         <style>
         :root{
-          --bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--line:#cbd5e1;
+          --bg:#f8fafc;--ink:#0f172a;--muted:#475569;--line:#cbd5e1;
           --accent:#0f766e;--accent-soft:#f0fdfa;--warn:#d97706;--warn-soft:#fffbeb;
           --err:#dc2626;--err-soft:#fef2f2;--hi:#2563eb;--hi-soft:#eff6ff;
         }
@@ -2392,7 +2432,6 @@ public sealed class SingleFileHtmlBuilder
         .nav-search:focus{outline:none;border-color:var(--accent);background:#fff}
         .nav-group{margin-bottom:10px}
         .nav-group + .nav-group{margin-top:6px;border-top:1px solid #e2e8f0;padding-top:8px}
-        .nav-heading{font-size:11px;font-weight:700;color:var(--muted);padding:4px 8px;letter-spacing:.03em}
         .nav-row{display:flex;align-items:center;gap:2px}
         .nav-toggle{flex:0 0 24px;width:24px;height:24px;border:none;background:transparent;color:#475569;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:5px}
         .nav-toggle:hover{background:#e2e8f0;color:var(--ink)}
@@ -2503,7 +2542,6 @@ public sealed class SingleFileHtmlBuilder
         .diagram-controls button:hover{background:var(--accent-soft);border-color:var(--accent)}
         .diagram-zoom{min-width:42px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
         .diagram-status{display:inline-flex;align-items:center;gap:6px;font-size:12px}
-        .status-hint{color:var(--muted)}
         .cov-badge{font-weight:700;padding:2px 8px;border-radius:99px;font-size:11.5px;white-space:nowrap}
         .cov-ok{background:#dcfce7;color:#166534}
         .cov-warn{background:var(--warn-soft);color:var(--warn);border:1px solid #fcd34d}
@@ -2533,7 +2571,6 @@ public sealed class SingleFileHtmlBuilder
         .fl{fill:none;stroke:#1e293b;stroke-width:1.7}
         .fl-local{stroke:#475569;stroke-width:1.5}
         .fl-loop{stroke:#64748b;stroke-width:1.3;stroke-opacity:.65;stroke-dasharray:5 3}
-        .fl-sub{stroke-opacity:.68}
         .fl2{fill:none;stroke:#0f766e;stroke-width:2.2}
         .fo{fill:none;stroke:#cbd5e1;stroke-width:1.3}
         .fl-uncovered{stroke:#d97706 !important;stroke-width:2.4 !important;stroke-opacity:1 !important}
@@ -2551,9 +2588,6 @@ public sealed class SingleFileHtmlBuilder
         .ft-hi{fill:#1d4ed8 !important;font-weight:700 !important}
         .ft-loop{fill:#64748b;font-weight:500}
         .fs{font-size:10.5px;fill:#94a3b8}
-        .ffr{fill:#fff;stroke:#64748b;stroke-width:1.3}
-        .fft{fill:#f1f5f9;stroke:#64748b;stroke-width:1.3}
-        .ffn{font-size:12px;font-weight:700;fill:#1e293b}
         .flg{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1}
         .flt{font-size:11.5px;fill:#334155}
         .stm-comp{fill:#ffffff;stroke:#475569;stroke-width:1.5}
@@ -2579,6 +2613,8 @@ public sealed class SingleFileHtmlBuilder
         .uc-actor-line{fill:#fff;stroke:#1e293b;stroke-width:1.8;stroke-linecap:round}
         .uc-oval{fill:#fff;stroke:#0f766e;stroke-width:1.8}
         .uc-link{cursor:pointer}
+        .cd-link{cursor:pointer}
+        .cd-link:hover .cd-rect,.cd-link:focus .cd-rect{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
         .uc-link:hover .uc-oval{fill:var(--accent-soft);stroke-width:2.4}
         /* Class diagram styles */
         .cd-band{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.2}
@@ -2615,7 +2651,6 @@ public sealed class SingleFileHtmlBuilder
         .tab-btn:hover{border-color:var(--accent);color:var(--accent)}
         .tab-btn.is-active{background:var(--accent);border-color:var(--accent);color:#fff}
         .obj-stereo{font-size:11px;color:var(--muted);font-weight:600}
-        .obj-rels{padding-left:8px;margin-top:2px;font-size:12.5px;color:#334155}
         @media (max-width:860px){.app-shell{grid-template-columns:1fr}.sidebar{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}.facts{grid-template-columns:1fr}.col-name{min-width:120px}}
         </style>
         </head>
@@ -2661,11 +2696,13 @@ public sealed class SingleFileHtmlBuilder
             if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
           }
 
+          // 選んだ項目が見えるように外側の階層だけを開く。項目自身の下の階層は開閉ボタンでだけ開く
           function expandAncestors(el){
             var cur = el ? el.parentElement : null;
             while (cur){
               if (cur.matches && cur.matches('[data-nav-tree]')){
-                setTreeOpen(cur, true);
+                var ownRow = cur.querySelector(':scope > .nav-row');
+                if (!(ownRow && ownRow.contains(el))) setTreeOpen(cur, true);
               }
               cur = cur.parentElement;
             }
@@ -2718,6 +2755,16 @@ public sealed class SingleFileHtmlBuilder
                 e.stopPropagation();
                 var tree = btn.closest('[data-nav-tree]');
                 if (!tree) return;
+                setTreeOpen(tree, !tree.classList.contains('is-open'));
+              });
+            });
+
+            // 表示中のページの項目をもう一度選ぶと、その下の階層を開閉する
+            root.querySelectorAll('[data-nav-tree] > .nav-row > .nav-link').forEach(function(a){
+              a.addEventListener('click', function(e){
+                if (a.getAttribute('data-nav-route') !== currentRoute()) return;
+                e.preventDefault();
+                var tree = a.closest('[data-nav-tree]');
                 setTreeOpen(tree, !tree.classList.contains('is-open'));
               });
             });

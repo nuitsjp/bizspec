@@ -281,10 +281,11 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains("<th>通るシナリオ</th>", formPage);
         Assert.Contains("<a href=\"#/systems/oms/use-cases/enter-order/scenarios/retry\">入力エラーから確定</a></td>", formPage);
 
-        // ビジネスオブジェクトの属性から画面項目を引ける。継承元の属性は継承元に集める
-        var objectsPage = PageHtml(html, "/business/objects");
-        Assert.Contains("金額：<a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「金額」（入力）", objectsPage);
-        Assert.Contains("登録日：<a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「商品」（表示）", objectsPage);
+        // ビジネスオブジェクトのページに、属性ごとに画面項目を出す。継承元の属性は継承元のページに出す
+        var orderPage = PageHtml(html, "/business/objects/order");
+        Assert.Contains("<td class=\"col-name\">金額</td><td><a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「金額」（入力）", orderPage);
+        Assert.DoesNotContain("「商品」", orderPage);
+        Assert.Contains("<td class=\"col-name\">登録日</td><td><a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「商品」（表示）", PageHtml(html, "/business/objects/record"));
 
         var dev = new SingleFileHtmlBuilder().BuildDocument(result.Model, isDevMode: true);
         var valuePath = "[&quot;scenarios&quot;,&quot;id=retry&quot;,&quot;inputs&quot;,&quot;1&quot;,&quot;values&quot;,&quot;0&quot;,&quot;value&quot;]";

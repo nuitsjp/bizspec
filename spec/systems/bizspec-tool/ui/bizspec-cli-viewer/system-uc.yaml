@@ -5,7 +5,7 @@ items:
     name: パンくず
     kind: display
     control: リンク列
-    initial: 2. システム / （システム名） / システムユースケース
+    initial: システム / （システム名） / システムユースケース
   - id: use-case-name
     name: システムユースケース名
     kind: display
@@ -61,7 +61,7 @@ items:
   - id: diagram
     name: 範囲付きステートマシン図またはアクティビティ図
     kind: display
-    control: 図（SVG）
+    control: 図
     description: ユーザーユースケースでは範囲と始点を色分けしたステートマシン図、サービスユースケースではアクティビティ図を表示する。網羅状況のバッジを持つ。
   - id: scenario-list
     name: シナリオ一覧

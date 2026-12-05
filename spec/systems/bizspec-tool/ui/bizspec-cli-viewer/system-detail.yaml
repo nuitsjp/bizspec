@@ -5,7 +5,7 @@ items:
     name: パンくず
     kind: display
     control: リンク列
-    initial: 2. システム
+    initial: システム
   - id: system-name
     name: システム名
     kind: display
@@ -13,7 +13,6 @@ items:
     object: system
     attribute: 名前
     type: 文字列
-    description: 「2.1.」のようなシステムの番号を前に付ける。
   - id: system-summary
     name: 概要
     kind: display
@@ -23,7 +22,7 @@ items:
   - id: use-case-diagram
     name: システムユースケース図
     kind: display
-    control: 図（SVG）
+    control: 図
     description: アクターとシステムユースケースの関係を UML のユースケース図で表示する。システムユースケースがないときは表示しない。
     items:
       - id: use-case-ellipse

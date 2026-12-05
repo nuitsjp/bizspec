@@ -5,7 +5,7 @@ items:
     name: パンくず
     kind: display
     control: リンク列
-    initial: 1. ビジネス / ビジネスユースケース
+    initial: ビジネス / ビジネスユースケース
   - id: use-case-name
     name: ビジネスユースケース名
     kind: display
@@ -45,7 +45,7 @@ items:
   - id: bpmn-diagram
     name: BPMN 図
     kind: display
-    control: 図（SVG）
+    control: 図
     object: business-use-case
     description: 作業をレーンに置き、確認済みの経路を色で示す。網羅状況のバッジと、拡大・縮小・リセット・全画面の操作を持つ。
   - id: scenario-list

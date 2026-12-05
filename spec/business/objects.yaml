@@ -3,7 +3,7 @@ objects:
   - id: logical-model
     name: 論理モデル
     group: モデル全体・成果物
-    description: 対象業務と対象システムの静的構造・動的シナリオを記述した、分割 YAML ファイル群からなる SSOT。
+    description: 対象業務と対象システムの静的構造と動的シナリオを記述した SSOT。
     attributes:
       - name: スキーマ版
       - name: 対象名
@@ -41,7 +41,7 @@ objects:
   - id: diagram-layout
     name: レイアウト定義
     group: モデル全体・成果物
-    description: 論理モデルから分離して持つ任意のビュー配置定義（layouts/class-diagram.yaml）。未指定時は自動レイアウトを使う。
+    description: 論理モデルとは別に持つ、クラス図の配置の定義。任意で、ないときは自動レイアウトを使う。
     attributes:
       - name: ビュー定義
       - name: ノード座標
@@ -55,7 +55,7 @@ objects:
   - id: spec-docs
     name: 配布用仕様書（単一HTML）
     group: モデル全体・成果物
-    description: 検証済みの論理モデルから書き出される、仕様書・BPMN/UML 図・シナリオ経路ハイライトをまとめた自己完結 HTML。
+    description: 関係者が読むための仕様書。業務とシステムの仕様、図、シナリオがたどる経路をまとめた 1 つの HTML ファイルで、ブラウザーだけで読める。
     relations:
       - to: logical-model
         kind: dependency
@@ -69,7 +69,7 @@ objects:
   - id: coverage-report
     name: 網羅状況
     group: モデル全体・成果物
-    description: 論理モデルの静的構造とシナリオから決定論的に算出される、確認済み経路数と未網羅遷移の一覧。
+    description: シナリオで確かめた経路の数と、まだ確かめていない遷移の一覧。論理モデルから毎回同じ結果を求める。
     relations:
       - to: logical-model
         kind: dependency
@@ -428,7 +428,7 @@ objects:
   - id: screen-spec
     name: 画面仕様
     group: システムレイヤー
-    description: 1画面1ファイルで記述する詳細設計の水準の仕様。画面項目とメッセージを持ち、画面イメージを1つ指せる。
+    description: 画面ごとに1つ記述する、詳細設計の水準の仕様。画面項目とメッセージを持ち、画面イメージを1つ指せる。
     attributes:
       - name: 画面イメージ
     relations:

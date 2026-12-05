@@ -3,170 +3,226 @@ kind: user
 refines: design-business-layer
 ui: bizspec-cli-viewer
 name: ビジネスレイヤーの設計
-summary: ライブ UI でビジネス仕様・クラス図・BPMN 図を即時反映しながら分割 YAML とレイアウト定義を編集し、文言編集モードと網羅状況確認を反復して仕上げる。
-trigger: 開発者がライブ UI を起動してビジネスレイヤーの設計または修正に着手した。
+summary: 業務の担い手、作業、業務の流れ、業務で扱う情報、シナリオを書き、すぐ反映される図と網羅状況で抜けがないことを確かめながら、業務の仕様を仕上げる。
+trigger: 開発者が業務の仕様を新しく書くか、受けた指摘に沿って直し始めた。
 preconditions:
   - 対象業務の要件または修正指摘が把握されている
-  - bizspec serve でライブ UI が起動している
+  - ライブ UI が起動している
 objects:
   - object: logical-model
-    usage: ビジネスレイヤーの分割 YAML を手編集・AI コーディングエージェントまたは文言編集モードから更新する。
+    usage: 業務の担い手、作業、業務の流れ、業務で扱う情報、シナリオを、エディターや AI コーディングエージェント、または画面上の文言編集で書く。
   - object: diagram-layout
-    usage: ビジネスオブジェクト画面のレイアウト編集モードでクラス箱をドラッグ配置し、layouts/class-diagram.yaml へ保存する。
+    usage: クラス図のクラスを読みやすい位置へ動かし、その配置を保存する。
   - object: coverage-report
-    usage: ライブ UI 上でシナリオ経路ハイライトと未網羅遷移の色分けを確認する。
+    usage: シナリオで確かめた経路と、まだ確かめていない流れを図で見る。
 
-scope: [tr-yaml-reload, tr-nav-objects, tr-layout-edit, tr-switch-tab, tr-layout-mode, tr-sibling-bsc, tr-open-spec-from-objects, tr-nav-buc, tr-open-buc, tr-open-bsc, tr-back-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-yaml-error, tr-yaml-fix]
-entry: tr-yaml-reload
+scope: [tr-nav-biz-top, tr-edit-biz-top, tr-open-buc, tr-edit-buc, tr-open-bsc, tr-edit-bsc, tr-sibling-bsc, tr-back-buc, tr-nav-buc, tr-nav-objects, tr-edit-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-nav-object, tr-open-object, tr-edit-object, tr-open-related-object, tr-back-objects, tr-open-spec-from-object, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-spec-error, tr-spec-fix]
+entry: tr-nav-biz-top
 
 excluded_pairs:
   - first: tr-back-buc
     second: tr-open-bsc
-    reason: ビジネスユースケース画面へ戻った後に別シナリオを開く2周目の往復は、1周目の画面遷移確認と同等のため個別シナリオ化しない。
+    reason: ビジネスユースケースの画面へ戻ってから別のシナリオを開く2周目の操作は、1周目と同じ確かめ方のため個別シナリオ化しない。
 
 scenarios:
   - id: design-business-happy
-    name: YAML編集から設計完了
-    purpose: 構造エラーや手戻りなくビジネスレイヤーを記述し、ライブ UI 上で BPMN 図とシナリオ通過経路を確認して完了できることを確かめる。
+    name: 業務の流れを書いて設計完了
+    purpose: 業務の担い手と作業、業務の流れ、シナリオを順に書き、図で流れを確かめて、業務の設計を終えられることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-open-buc, tr-open-bsc, tr-back-buc]
+    path: [tr-nav-biz-top, tr-edit-biz-top, tr-open-buc, tr-edit-buc, tr-open-bsc, tr-back-buc]
     steps:
-      - actor: ビジネスレイヤーの分割 YAML（アクター・ビジネスオブジェクト・作業・ビジネスユースケース・シナリオ）を編集して保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して構造検証を行い、最新のビジネス仕様・ユースケース図・BPMN 図と確認済み経路数をライブ UI へ自動反映する。
-      - actor: ビジネスユースケース図の楕円または一覧からビジネスユースケースを開く。
-        system: ビジネスユースケースの概要・前提・BPMN 図（確認済み経路付き）・シナリオ一覧を表示する。
-      - actor: シナリオ一覧から各ビジネスシナリオを開く。
-        system: 選択されたシナリオの通過経路を強調した BPMN 図と手順・期待結果を表示する。
-      - actor: 業務フローと網羅状況を確認し、ビジネスユースケース画面へ戻って設計を完了する。
-        system: ビジネスユースケース画面を表示する。
-    expected: ビジネスレイヤーが検証済みかつ目視確認済みとなり、作業結果「設計完了」で終わる。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と、ビジネスユースケース・アクター・作業の一覧を表示する。
+      - actor: 業務の担い手（アクター）、作業、ビジネスユースケースを書いて保存する。
+        system: 書いた内容をユースケース図と一覧に反映する。
+      - actor: ユースケース図か一覧から、ビジネスユースケースを開く。
+        system: 概要、前提、業務の流れを表す BPMN 図、シナリオ一覧を表示する。
+      - actor: 作業のつながりと作業結果ごとの行き先、その流れをたどるシナリオを書いて保存する。
+        system: 書いた内容を BPMN 図とシナリオ一覧に反映し、シナリオで確かめた経路の数を更新する。
+      - actor: シナリオ一覧からシナリオを開く。
+        system: シナリオがたどる経路を BPMN 図で強調し、手順と期待結果を表示する。
+      - actor: 流れとシナリオに抜けがないことを確かめ、ビジネスユースケースの画面へ戻って設計を終える。
+        system: ビジネスユースケースの画面を表示する。
+    expected: 業務の流れとシナリオを書き終え、図で確かめた状態で、作業結果「設計完了」で終わる。
 
   - id: design-business-read-scenarios
-    name: シナリオを順に読む
-    purpose: ビジネスシナリオの画面で前後のシナリオへ移り、同じビジネスユースケースのシナリオを順に確かめられることを確かめる。
+    name: シナリオを読み比べて直す
+    purpose: 同じビジネスユースケースのシナリオを順に読み比べ、気づいた手順の誤りをその場で直せることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-open-buc, tr-open-bsc, tr-sibling-bsc, tr-back-buc]
+    path: [tr-nav-biz-top, tr-open-buc, tr-open-bsc, tr-sibling-bsc, tr-edit-bsc, tr-back-buc]
     steps:
-      - actor: ビジネスシナリオの YAML を編集して保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
       - actor: ビジネスユースケースを開き、シナリオ一覧から最初のシナリオを開く。
-        system: 通過経路を強調した BPMN 図と手順・期待結果を表示する。
-      - actor: 「次のシナリオ」を選ぶ。
+        system: シナリオがたどる経路を BPMN 図で強調し、手順と期待結果を表示する。
+      - actor: 「次のシナリオ」を押す。
         system: 同じビジネスユースケースの次のシナリオを表示する。
-      - actor: ビジネスユースケース画面へ戻る。
-        system: ビジネスユースケース画面を表示する。
-    expected: 同じビジネスユースケースのシナリオを順に確認でき、作業結果「設計完了」で終わる。
+      - actor: 読み比べて気づいた手順や期待結果の誤りを直して保存する。
+        system: 直した手順と期待結果、たどる経路を表示に反映する。
+      - actor: ビジネスユースケースの画面へ戻る。
+        system: ビジネスユースケースの画面を表示する。
+    expected: シナリオの誤りを直し終え、作業結果「設計完了」で終わる。
 
   - id: design-business-object-screens
-    name: 属性を使う画面の確認
-    purpose: ビジネスオブジェクトの一覧で属性を使う画面項目を確かめ、その画面の画面仕様へ移れることを確かめる。
+    name: 属性を使う画面を調べる
+    purpose: ビジネスオブジェクトの属性を変える前に、その属性を使う画面を調べて、画面の仕様を開けることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-nav-objects, tr-open-spec-from-objects]
+    path: [tr-nav-biz-top, tr-nav-objects, tr-open-object, tr-open-spec-from-object]
     steps:
-      - actor: ビジネスオブジェクトの YAML を編集して保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
       - actor: サイドメニューから「ビジネスオブジェクト」を開く。
-        system: ビジネスオブジェクト一覧に、属性ごとにそれを使う画面項目を表示する。
-      - actor: 属性を変える前に、その属性を使う画面項目から画面を選ぶ。
-        system: 選んだ画面の画面仕様を表示する。
-    expected: 属性を変えたときに影響する画面が目視確認済みとなり、作業結果「設計完了」で終わる。
+        system: クラス図とビジネスオブジェクトの一覧を表示する。
+      - actor: 一覧から、変えたい属性を持つビジネスオブジェクトを選ぶ。
+        system: そのビジネスオブジェクトの属性と、属性ごとにそれを使う画面項目を表示する。
+      - actor: 変えたい属性を使う画面項目から、画面を選ぶ。
+        system: その画面の画面仕様を表示する。
+    expected: 属性を変えたときに影響する画面が分かり、作業結果「設計完了」で終わる。
+
+  - id: design-business-attribute-notes
+    name: 属性の説明を書き足す
+    purpose: ビジネスオブジェクトのページで属性の型や説明を書き足し、関係先と食い違いがないことを見直せることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+      - ライブ UI が起動している
+    outcome: completed
+    path: [tr-nav-biz-top, tr-nav-object, tr-edit-object, tr-open-related-object]
+    steps:
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
+      - actor: サイドメニューの「ビジネスオブジェクト」の開閉ボタンで下の階層を開き、説明を書き足すビジネスオブジェクトを選ぶ。
+        system: そのビジネスオブジェクトの説明、属性、関係、状態軸を表示する。
+      - actor: 属性の型や説明を書き足して保存する。
+        system: 書き足した型と説明を属性の表に反映する。
+      - actor: 関係のクラス図から関係先を選び、書き足した説明と食い違いがないことを確かめる。
+        system: 関係先のビジネスオブジェクトのページを表示する。
+    expected: 属性の型と説明がビジネスオブジェクトのページに表示され、作業結果「設計完了」で終わる。
+
+  - id: design-business-object-pages
+    name: 属性を読み比べる
+    purpose: 一覧とビジネスオブジェクトのページを行き来して、複数のビジネスオブジェクトの属性を読み比べられることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+      - ライブ UI が起動している
+    outcome: completed
+    path: [tr-nav-biz-top, tr-nav-objects, tr-open-object, tr-back-objects, tr-open-object]
+    steps:
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
+      - actor: サイドメニューから「ビジネスオブジェクト」を開く。
+        system: クラス図とビジネスオブジェクトの一覧を表示する。
+      - actor: 一覧からビジネスオブジェクトを選ぶ。
+        system: そのビジネスオブジェクトの説明、属性、関係、状態軸と、それを使う画面項目を表示する。
+      - actor: 属性を確かめ、パンくずから「ビジネスオブジェクト」を選ぶ。
+        system: クラス図とビジネスオブジェクトの一覧を表示する。
+      - actor: 一覧から、読み比べたい別のビジネスオブジェクトを選ぶ。
+        system: そのビジネスオブジェクトの説明、属性、関係、状態軸と、それを使う画面項目を表示する。
+    expected: 読み比べた属性の違いが分かり、作業結果「設計完了」で終わる。
 
   - id: design-business-layout-edit
-    name: クラス図の配置調整と保存
-    purpose: サイドメニューからビジネスオブジェクト画面を直接開き、レイアウト編集モードでクラス箱をドラッグ配置して layouts/class-diagram.yaml へ保存できることを確かめる。
+    name: 扱う情報を書いて図を整える
+    purpose: 業務で扱う情報の属性や関係を書き、クラス図のクラスを読みやすい位置へ動かして、その配置を保存できることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-nav-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-layout-mode]
+    path: [tr-nav-biz-top, tr-nav-objects, tr-edit-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-layout-mode]
     inputs:
       - transition: tr-layout-edit
         values:
           - item: class-box-position
             value: "x: 430, y: 100"
     steps:
-      - actor: ビジネスオブジェクトの YAML を編集して保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して構造検証し、最新モデルをライブ UI へ自動反映する。
-      - actor: サイドメニューから「ビジネスオブジェクト」を直接開き、配置を直すグループのタブを選ぶ。
-        system: UML クラス図とビジネスオブジェクト一覧を表示し、選んだグループのクラス図に切り替える。
-      - actor: 図ヘッダーの「レイアウト編集：OFF」を ON に切り替え、クラス箱をドラッグ配置して「配置を保存」を押し、確認後に OFF へ戻す。
-        system: 調整後のノード座標を layouts/class-diagram.yaml へ書き戻してクラス図を再描画し、OFF 切替で通常の閲覧状態へ戻る。
-    expected: 調整したクラス図配置が layouts/class-diagram.yaml へ保存された状態で、作業結果「設計完了」で終わる。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
+      - actor: サイドメニューから「ビジネスオブジェクト」を開く。
+        system: クラス図とビジネスオブジェクトの一覧を表示する。
+      - actor: ビジネスオブジェクトの属性、関係、状態を書き足して保存する。
+        system: 書いた内容をクラス図と一覧に反映する。
+      - actor: 配置を整えたいグループのタブを選ぶ。
+        system: そのグループのクラス図を表示する。
+      - actor: 「レイアウト編集：OFF」を押して ON にし、クラスを読みやすい位置へドラッグして「配置を保存」を押したあと、OFF に戻す。
+        system: 動かした配置を保存してクラス図に反映し、OFF にするとクラスを動かせない状態に戻す。
+    expected: 書き足したビジネスオブジェクトと整えたクラス図の配置が保存され、作業結果「設計完了」で終わる。
 
   - id: design-business-inline-edit
-    name: UIからの文言書き戻し
-    purpose: サイドバーの文言編集モードを ON にして軽微な文言の誤りを直接編集し、コメントや書式を保ったまま該当 YAML へ書き戻せることを確かめる。
+    name: 画面上で文言を直す
+    purpose: 仕様を読んでいて文言の誤りに気づいたとき、エディターを開かずに画面上で直して保存できることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-nav-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off]
+    path: [tr-nav-biz-top, tr-nav-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off]
     steps:
-      - actor: ビジネスレイヤーの YAML を編集して保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して構造検証し、最新のビジネス仕様と BPMN 図をライブ UI へ自動反映する。
-      - actor: サイドメニューからビジネスユースケース画面を直接開く。
-        system: ビジネスユースケース仕様と BPMN 図を表示する。
-      - actor: サイドバーの「文言編集モード：OFF」を押して ON に切り替える。
-        system: 編集可能な文言に点線下線を表示し、インライン編集を受け付ける状態へ切り替える。
-      - actor: 仕様書上の概要や手順の文言をクリックして修正し、「保存」を押す。
-        system: 該当 YAML ファイルの対象箇所だけを最小差分で書き戻し、モデルを再読み込みしてライブ UI を即時更新する。
-      - actor: 修正後の文言を確認し、「文言編集モード：ON」を押して OFF へ戻す。
-        system: 開いている編集欄を閉じて通常の閲覧状態へ戻る。
-    expected: UI 上の文言修正が該当 YAML へ直接反映された状態で、作業結果「設計完了」で終わる。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
+      - actor: サイドメニューからビジネスユースケースを開く。
+        system: ビジネスユースケースの仕様と BPMN 図を表示する。
+      - actor: サイドバーの「文言編集モード：OFF」を押して ON にする。
+        system: 直せる文言に点線の下線を引く。
+      - actor: 誤りのある概要や手順の文言を選んで直し、「保存」を押す。
+        system: 直した文言だけを保存し、表示に反映する。
+      - actor: 直った文言を確かめ、「文言編集モード：ON」を押して OFF に戻す。
+        system: 編集欄を閉じ、読むだけの表示に戻す。
+    expected: 直した文言が保存され、作業結果「設計完了」で終わる。
 
   - id: design-business-fix-error
-    name: 構造エラーの修正
-    purpose: YAML 保存時に構文違反や参照切れ・作業結果遷移の過不足があるとき、画面上部の構造エラー一覧バナーを見て修正し、最新図へ復帰できることを確かめる。
+    name: 構造エラーを直す
+    purpose: 業務の流れを書き誤って保存したとき、どこがなぜ誤りかを画面で知り、直して最新の図に戻れることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-yaml-error, tr-yaml-fix]
+    path: [tr-nav-biz-top, tr-open-buc, tr-spec-error, tr-spec-fix]
     steps:
-      - actor: ビジネスレイヤーの初期 YAML を保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して構造検証し、最新のビジネス仕様と BPMN 図をライブ UI へ自動反映する。
-      - actor: 追記・修正時に構文違反や参照切れを含む YAML を保存する（手編集または AI コーディングエージェント）。
-        system: 保存を検知して構造検証を実行し、直前の図を保ったまま画面上部に構造エラー一覧バナー（対象ファイル・要素・理由）を表示する。
-      - actor: エラー一覧で対象ファイルと原因を確認し、YAML を修正して保存する（手編集または AI コーディングエージェント）。
-        system: エラー解消を検知してエラーバナーを消し、最新のビジネス仕様と BPMN 図をライブ UI へ再描画する。
-    expected: 構造エラー解消後にライブ UI が最新モデルへ復帰し、作業結果「設計完了」で終わる。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
+      - actor: 一覧からビジネスユースケースを開く。
+        system: ビジネスユースケースの仕様と BPMN 図を表示する。
+      - actor: 業務の流れを書き換え、存在しない作業へつながる流れを含めたまま保存する。
+        system: 直前の図を残したまま、画面の上部に構造エラーの一覧（場所と理由）を表示する。
+      - actor: 一覧で誤りの場所と理由を確かめ、流れを直して保存する。
+        system: 構造エラーの一覧を閉じ、直した内容を仕様と BPMN 図に反映する。
+    expected: 直した業務の流れが図に反映され、作業結果「設計完了」で終わる。
 
   - id: design-business-iterate
-    name: 未網羅の補完と再反映
-    purpose: ライブ UI 上の BPMN 図や未網羅遷移の色分けを見て構造やシナリオを編集し直し、再反映を確認して仕上げられることを確かめる。
+    name: 未確認の流れへシナリオを足す
+    purpose: まだシナリオで確かめていない流れを BPMN 図で見つけ、その流れをたどるシナリオを書き足せることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-nav-buc, tr-yaml-reload]
+    path: [tr-nav-biz-top, tr-nav-buc, tr-edit-buc]
     steps:
-      - actor: ビジネスレイヤーの初期モデルを編集して保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して構造検証し、ライブ UI を自動更新する。
-      - actor: サイドメニューからビジネスユースケース画面を直接開く。
-        system: BPMN 図と未網羅遷移の色分け、および確認済み経路数を表示する。
-      - actor: 未網羅遷移や流れの抜けを確認し、YAML とシナリオを追加・修正して保存する（手編集または AI コーディングエージェント）。
-        system: 更新を検知して再検証し、再計算した BPMN 図と更新後の確認済み経路数をライブ UI へ自動反映する。
-    expected: 反復修正が反映されたビジネスモデルが揃い、作業結果「設計完了」で終わる。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
+      - actor: サイドメニューからビジネスユースケースを開く。
+        system: まだシナリオで確かめていない流れを BPMN 図で色分けし、確かめた経路の数を表示する。
+      - actor: 色分けされた流れをたどるシナリオを書き足して保存する。
+        system: 書き足したシナリオに合わせて、色分けと確かめた経路の数を更新する。
+    expected: まだ確かめていなかった流れをシナリオで確かめ、作業結果「設計完了」で終わる。
 
   - id: design-business-cancel
     name: 設計の途中中止
-    purpose: 編集途中で作業を取りやめたとき、変更を破棄して中止できることを確かめる。
+    purpose: 書いている途中で設計を取りやめたとき、書きかけの内容を捨てて中止できることを確かめる。
     preconditions:
       - 対象業務の要件検討に着手している
-      - bizspec serve でライブ UI が起動している
+      - ライブ UI が起動している
     outcome: cancelled
-    path: [tr-yaml-reload]
+    path: [tr-nav-biz-top, tr-edit-biz-top]
     steps:
-      - actor: ビジネスレイヤーの YAML を途中まで編集して保存する（手編集または AI コーディングエージェント）。
-        system: ファイル保存を検知して途中状態のモデルをライブ UI へ反映する。
-      - actor: 作成を途中で中止するため、作業ディレクトリーの未確定変更を取りやめる。
+      - actor: サイドメニューから「ビジネス」を開く。
+        system: ビジネスユースケース図と一覧を表示する。
+      - actor: アクターや作業を途中まで書いて保存する。
+        system: 書いた内容をユースケース図と一覧に反映する。
+      - actor: 設計を取りやめ、書きかけの内容を捨てる。
     expected: 作業結果「中止」で終わる。

@@ -53,6 +53,14 @@ public sealed class ClassDiagramSvgRenderer
     public static string ResolveViewKey(string? groupFilter) =>
         string.IsNullOrWhiteSpace(groupFilter) ? AllViewKey : GroupViewKey(groupFilter);
 
+    // 注目するビジネスオブジェクト自身と、継承元・継承先・関係先・関係元
+    public static bool IsFocusNeighbor(BusinessObject focus, BusinessObject o) =>
+        o == focus
+        || o.Id == focus.Extends
+        || o.Extends == focus.Id
+        || focus.Relations.Any(r => r.To == o.Id)
+        || o.Relations.Any(r => r.To == focus.Id);
+
     public static IReadOnlyList<string> GetOrderedGroups(BizSpecModel model)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -69,24 +77,29 @@ public sealed class ClassDiagramSvgRenderer
         BizSpecModel model,
         string? groupFilter = null,
         string? markerSuffix = null,
-        bool includeLayoutHandles = false)
+        bool includeLayoutHandles = false,
+        string? focusObjectId = null)
     {
         var allById = model.Objects
             .GroupBy(o => o.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        // 注目するビジネスオブジェクトを指定したときは、それと直接の継承・関係でつながるものだけを自動レイアウトで描く
+        var focus = focusObjectId is null ? null : allById[focusObjectId];
 
         string GroupOf(BusinessObject o) => string.IsNullOrWhiteSpace(o.Group) ? "ビジネスオブジェクト" : o.Group.Trim();
 
         var viewKey = ResolveViewKey(groupFilter);
         ClassDiagramViewLayout? viewLayout = null;
-        model.ClassDiagramLayout?.Views.TryGetValue(viewKey, out viewLayout);
+        if (focus is null) model.ClassDiagramLayout?.Views.TryGetValue(viewKey, out viewLayout);
         var hasManualLayout = viewLayout is not null && viewLayout.Nodes.Count > 0;
 
         // 表示対象ノードを構築
         var included = new Dictionary<string, BoxNode>(StringComparer.Ordinal);
-        var primaryObjects = string.IsNullOrWhiteSpace(groupFilter)
-            ? model.Objects.ToList()
-            : model.Objects.Where(o => string.Equals(GroupOf(o), groupFilter, StringComparison.Ordinal)).ToList();
+        var primaryObjects = focus is not null
+            ? model.Objects.Where(o => IsFocusNeighbor(focus, o)).OrderBy(o => o == focus ? 0 : 1).ToList()
+            : string.IsNullOrWhiteSpace(groupFilter)
+                ? model.Objects.ToList()
+                : model.Objects.Where(o => string.Equals(GroupOf(o), groupFilter, StringComparison.Ordinal)).ToList();
 
         for (var i = 0; i < primaryObjects.Count; i++)
         {
@@ -273,6 +286,22 @@ public sealed class ClassDiagramSvgRenderer
             const double bandGapY = 58;
             const double sideChannelPad = 132;
 
+            // 隣り合うボックスを関係線でつなぐときは、関係ラベルが収まるだけ間を空ける
+            double GapBetween(BoxNode a, BoxNode b)
+            {
+                var labels = a.Obj.Relations.Where(rel => rel.To == b.Obj.Id)
+                    .Concat(b.Obj.Relations.Where(rel => rel.To == a.Obj.Id))
+                    .Select(BuildRelationLabel)
+                    .Where(t => t.Length > 0)
+                    .ToList();
+                return labels.Count == 0
+                    ? colGapX
+                    : Math.Max(colGapX, labels.Max(t => SvgHelper.EstimateTextWidth(t, 11.5)) + 36);
+            }
+
+            double RowWidth(List<BoxNode> row) =>
+                row.Sum(n => n.W) + row.Zip(row.Skip(1), GapBetween).Sum();
+
             var maxBandW = 680.0;
             var bandRows = new Dictionary<BandLayout, List<List<BoxNode>>>();
 
@@ -286,7 +315,7 @@ public sealed class ClassDiagramSvgRenderer
                 for (var r = 0; r < rows.Count; r++)
                 {
                     var row = rows[r];
-                    var rw = row.Sum(n => n.W) + Math.Max(0, row.Count - 1) * colGapX;
+                    var rw = RowWidth(row);
                     if (rw > widestRow) widestRow = rw;
                     var rh = row.Max(n => n.H);
                     totalRowsH += rh;
@@ -311,15 +340,16 @@ public sealed class ClassDiagramSvgRenderer
                 for (var r = 0; r < rows.Count; r++)
                 {
                     var row = rows[r];
-                    var rowW = row.Sum(n => n.W) + Math.Max(0, row.Count - 1) * colGapX;
+                    var rowW = RowWidth(row);
                     var startX = band.X + (band.W - rowW) / 2.0;
                     var rowMaxH = row.Max(n => n.H);
                     var cx = startX;
-                    foreach (var n in row)
+                    for (var i = 0; i < row.Count; i++)
                     {
+                        var n = row[i];
                         n.X = cx;
                         n.Y = curY + (rowMaxH - n.H) / 2.0;
-                        cx += n.W + colGapX;
+                        if (i + 1 < row.Count) cx += n.W + GapBetween(n, row[i + 1]);
                     }
                     curY += rowMaxH + rowGapY;
                 }
@@ -340,6 +370,7 @@ public sealed class ClassDiagramSvgRenderer
             foreach (var rel in node.Obj.Relations)
             {
                 if (!included.TryGetValue(rel.To, out var target)) continue;
+                if (focus is not null && node.Obj != focus && target.Obj != focus) continue;
                 var isCross = !string.Equals(node.GroupName, target.GroupName, StringComparison.Ordinal);
                 relEdges.Add(new RelEdge(node, target, rel, isCross));
             }
@@ -353,7 +384,7 @@ public sealed class ClassDiagramSvgRenderer
         var aggId = $"{mfx}-agg";
 
         var sb = new StringBuilder();
-        var titleLabel = string.IsNullOrWhiteSpace(groupFilter) ? $"class {model.Manifest.Name}" : $"class {groupFilter}";
+        var titleLabel = focus is not null ? $"class {focus.Name}" : string.IsNullOrWhiteSpace(groupFilter) ? $"class {model.Manifest.Name}" : $"class {groupFilter}";
         var layoutViewAttr = includeLayoutHandles ? $" data-cd-view=\"{SvgHelper.Esc(viewKey)}\"" : "";
         var vbX = hasManualLayout ? Math.Min(10.0, manualMinX - 16.0) : 10.0;
         var vbY = hasManualLayout ? Math.Min(framePad + headerH + 2.0, manualMinY - 16.0) : framePad + headerH + 2.0;
@@ -381,6 +412,7 @@ public sealed class ClassDiagramSvgRenderer
         var inheritParentIds = new HashSet<string>(StringComparer.Ordinal);
         var inheritGroups = included.Values
             .Where(n => !n.IsExternal && !string.IsNullOrWhiteSpace(n.Obj.Extends) && included.ContainsKey(n.Obj.Extends!))
+            .Where(n => focus is null || n.Obj == focus || n.Obj.Extends == focus.Id)
             .GroupBy(n => n.Obj.Extends!, StringComparer.Ordinal)
             .OrderBy(g => g.Key, StringComparer.Ordinal);
 
@@ -478,7 +510,7 @@ public sealed class ClassDiagramSvgRenderer
         // 3. クラスボックスを描画
         foreach (var node in included.Values)
         {
-            RenderClassBox(sb, node, includeLayoutHandles);
+            RenderClassBox(sb, node, includeLayoutHandles, focus is not null && node.Obj != focus);
         }
 
         // 4. ラベルピルを最前面に描画
@@ -1210,13 +1242,18 @@ public sealed class ClassDiagramSvgRenderer
         return false;
     }
 
-    private static void RenderClassBox(StringBuilder sb, BoxNode node, bool includeLayoutHandles)
+    private static void RenderClassBox(StringBuilder sb, BoxNode node, bool includeLayoutHandles, bool linkToPage = false)
     {
         var boxCls = node.IsExternal ? "cd-box cd-box-ext" : "cd-box";
         var handleAttrs = includeLayoutHandles
-            ? $" data-node-id=\"{SvgHelper.Esc(node.Obj.Id)}\" data-x=\"{SvgHelper.F(node.X)}\" data-y=\"{SvgHelper.F(node.Y)}\" data-w=\"{SvgHelper.F(node.W)}\" data-h=\"{SvgHelper.F(node.H)}\""
+            ? $" data-node-id=\"{SvgHelper.Esc(node.Obj.Id)}\" data-x=\"{SvgHelper.F(node.X)}\" data-y=\"{SvgHelper.F(node.Y)}\""
             : "";
-        sb.Append($"<g class=\"{boxCls}\"{handleAttrs}>");
+        // 注目するビジネスオブジェクトの図では、つながる相手の箱からその相手のページを開ける
+        var linkAttrs = linkToPage
+            ? $" data-nav=\"#/business/objects/{SvgHelper.Esc(node.Obj.Id)}\" role=\"link\" tabindex=\"0\" aria-label=\"{SvgHelper.Esc(node.Obj.Name)} を開く\""
+            : "";
+        if (linkToPage) boxCls += " cd-link";
+        sb.Append($"<g class=\"{boxCls}\"{handleAttrs}{linkAttrs}>");
         sb.Append($"<rect class=\"cd-rect\" x=\"{SvgHelper.F(node.X)}\" y=\"{SvgHelper.F(node.Y)}\" width=\"{SvgHelper.F(node.W)}\" height=\"{SvgHelper.F(node.H)}\" rx=\"4\"/>");
 
         var curY = node.Y + 14;

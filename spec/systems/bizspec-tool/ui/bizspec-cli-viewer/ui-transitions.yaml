@@ -5,7 +5,7 @@ items:
     name: パンくず
     kind: display
     control: リンク列
-    initial: 2. システム / （システム名） / 画面遷移
+    initial: システム / （システム名） / 画面遷移
     items:
       - id: breadcrumb-system
         name: システムへのリンク
@@ -30,7 +30,7 @@ items:
   - id: state-machine
     name: ステートマシン図
     kind: display
-    control: 図（SVG）
+    control: 図
     description: 画面を状態、画面遷移を遷移として表示する。全画面共通の操作は、全画面を囲む複合状態の上部にまとめる。
   - id: common-transitions
     name: 内部遷移・ダイレクト遷移（全画面共通）

@@ -122,10 +122,6 @@ public sealed class ModelLoader
             // レイアウトは論理モデル SSOT から分離された任意のビュー設定のため、
             // 読み込み失敗時は警告に留め、論理モデルの検証・HTML 出力を阻害しない。
             classLayout = DeserializeFile<ClassDiagramLayout>(fullRoot, classLayoutPath, diagnostics, DiagnosticSeverity.Warning);
-            if (classLayout is not null)
-            {
-                classLayout.SourceFile = "layouts/class-diagram.yaml";
-            }
         }
 
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) || manifest is null)

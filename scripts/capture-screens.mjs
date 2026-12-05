@@ -15,6 +15,7 @@ const session = "-s=bizspec-screens";
 const routes = {
   "business-top": "/",
   "business-objects": "/business/objects",
+  "business-object": "/business/objects/business-object",
   "business-uc": "/business/use-cases/specification-agreement",
   "business-scenario": "/business/use-cases/specification-agreement/scenarios/happy-path",
   "systems-top": "/systems",

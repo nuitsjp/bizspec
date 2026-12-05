@@ -6,11 +6,11 @@ items:
     kind: display
     control: 見出し
     type: 文字列
-    initial: 1. ビジネス
+    initial: ビジネス
   - id: use-case-diagram
     name: ビジネスユースケース図
     kind: display
-    control: 図（SVG）
+    control: 図
     description: アクターとビジネスユースケースの関係を UML のユースケース図で表示する。拡大・縮小・リセット・全画面の操作を持つ。
     items:
       - id: use-case-ellipse
@@ -40,7 +40,7 @@ items:
         object: business-use-case
         attribute: 概要
         type: 文字列
-        description: 文言編集モードでは YAML へ書き戻せる。
+        description: 文言編集モードでは画面上で直して保存できる。
       - id: use-case-coverage
         name: 網羅状況
         kind: display

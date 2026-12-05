@@ -2,9 +2,9 @@ id: share-docs
 name: 仕様書と図の共有
 kind: user
 actor: developer
-summary: 検証済みの論理モデルとレイアウト定義から bizspec で配布用の単一 HTML（BPMN/UML 図・網羅状況を含む）を書き出す。出力した配布用仕様書を確認のうえ関係者へ渡し、レビューを依頼する。
+summary: 関係者がブラウザーだけで読める仕様書（図と網羅状況を含む）を書き出す。表示を確かめてから関係者へ渡し、レビューを依頼する。
 preconditions:
-  - 論理モデルが構造検証に合格し、対象範囲の網羅状況が確認済みである
+  - 仕様に構造エラーがなく、網羅状況を確かめ終えている
 objects:
   - object: logical-model
     access: [read]
@@ -18,5 +18,5 @@ outcomes:
   - id: shared
     name: 共有済み
     postconditions:
-      - 最新の論理モデルに対応する配布用仕様書（単一 HTML）が書き出されている
-      - 配布用仕様書（単一 HTML）が関係者の閲覧可能な状態になっている
+      - 最新の仕様を載せた仕様書が書き出されている
+      - 関係者が仕様書を読める状態になっている

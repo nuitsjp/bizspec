@@ -6,7 +6,7 @@ items:
     kind: display
     control: 見出し
     type: 文字列
-    initial: 2. システム
+    initial: システム
   - id: system-list
     name: システム一覧
     kind: display

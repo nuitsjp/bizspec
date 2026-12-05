@@ -21,7 +21,6 @@ public sealed record TransitionPairEntry(
     int? ExclusionIndex);
 
 public sealed record OutcomeCoverageEntry(
-    string OutcomeId,
     string OutcomeName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
@@ -48,17 +47,13 @@ public sealed record ObjectDefUseEntry(
     string WriterTaskName,
     string ReaderTaskId,
     string ReaderTaskName,
-    string BusinessUseCaseId,
     string BusinessUseCaseName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
 
 public sealed record ObjectStateReachEntry(
-    string ObjectId,
     string ObjectName,
-    string AxisId,
     string AxisName,
-    string StateId,
     string StateName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
@@ -233,7 +228,7 @@ public static class CoverageEvaluator
                         matched.Add(sc.Name);
                     }
                 }
-                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Id, oc.Name, matched.Count > 0, matched));
+                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched));
             }
         }
 
@@ -467,13 +462,12 @@ public static class CoverageEvaluator
                     var taskPair = (wTask.Id, rTask.Id);
                     if (coveredByTaskPair.TryGetValue(taskPair, out var hit))
                     {
-                        var bucId = hit.Bucs[0].Id;
                         var bucName = string.Join("、", hit.Bucs.Select(b => b.Name));
                         defUseEntries.Add(new ObjectDefUseEntry(
                             objId, objName,
                             wTask.Id, wTask.Name,
                             rTask.Id, rTask.Name,
-                            bucId, bucName,
+                            bucName,
                             true,
                             hit.Scenarios.Select(s => s.Label).ToList()));
                     }
@@ -483,7 +477,6 @@ public static class CoverageEvaluator
                             .Where(b => b.TaskIds.Contains(wTask.Id) && b.TaskIds.Contains(rTask.Id))
                             .Select(b => b.Buc)
                             .ToList();
-                        var bucId = sharedBucs.Count > 0 ? sharedBucs[0].Id : "";
                         var bucName = sharedBucs.Count > 0
                             ? string.Join("、", sharedBucs.Select(b => b.Name))
                             : "（BUC未統合）";
@@ -491,7 +484,7 @@ public static class CoverageEvaluator
                             objId, objName,
                             wTask.Id, wTask.Name,
                             rTask.Id, rTask.Name,
-                            bucId, bucName,
+                            bucName,
                             false,
                             []));
                     }
@@ -563,9 +556,9 @@ public static class CoverageEvaluator
                         ? list.Select(x => x.Label).ToList()
                         : (IReadOnlyList<string>)[];
                     stateEntries.Add(new ObjectStateReachEntry(
-                        obj.Id, obj.Name,
-                        axis.Id, axis.Name,
-                        st.Id, st.Name,
+                        obj.Name,
+                        axis.Name,
+                        st.Name,
                         coveredBy.Count > 0,
                         coveredBy));
                 }

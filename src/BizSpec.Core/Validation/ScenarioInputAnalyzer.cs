@@ -7,7 +7,6 @@ public sealed record ResolvedScenarioInput(
     int Step,
     int InputIndex,
     int ValueIndex,
-    ScreenTransition Transition,
     string ScreenId,
     ScreenItem Item,
     ScenarioInputValue Value,
@@ -39,7 +38,6 @@ public static class ScenarioInputAnalyzer
         var errors = new List<string>();
         if (scenario.Inputs.Count == 0) return new(resolved, errors);
 
-        var transitions = ui.Transitions.GroupBy(t => t.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var specs = ui.ScreenSpecs.GroupBy(s => s.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var screensAtStep = ScreensAtSteps(scenario, ui);
         if (screensAtStep is null)
@@ -123,7 +121,7 @@ public static class ScenarioInputAnalyzer
                         continue;
                     }
                 }
-                resolved.Add(new(position, i, v, transitions[input.Transition], screenId, item, value, violates));
+                resolved.Add(new(position, i, v, screenId, item, value, violates));
             }
         }
         return new(resolved, errors);
