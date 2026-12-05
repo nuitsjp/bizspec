@@ -1,0 +1,110 @@
+id: system-uc
+image: system-uc.png
+items:
+  - id: breadcrumb
+    name: パンくず
+    kind: display
+    control: リンク列
+    initial: システム / （システム名） / システムユースケース
+  - id: use-case-name
+    name: システムユースケース名
+    kind: display
+    control: 見出し
+    object: system-use-case
+    attribute: 名前
+    type: 文字列
+  - id: facts
+    name: 概要欄
+    kind: display
+    control: 定義リスト
+    items:
+      - id: refined-task
+        name: 詳細化する作業
+        kind: display
+        object: task
+        attribute: 名前
+        items:
+          - id: source-use-case
+            name: 使用元ビジネスユースケース
+            kind: action
+            control: リンク
+            object: business-use-case
+            attribute: 名前
+            transitions: [tr-back-buc-from-suc]
+      - id: actor
+        name: 担い手
+        kind: display
+        object: actor
+        attribute: 名前
+      - id: ui
+        name: 画面遷移
+        kind: display
+        object: user-interface
+        attribute: 名前
+        description: ユーザーユースケースだけに表示する。
+      - id: summary
+        name: 概要
+        kind: display
+        object: system-use-case
+        attribute: 概要
+      - id: trigger
+        name: きっかけ
+        kind: display
+        object: system-use-case
+        attribute: きっかけ
+      - id: preconditions
+        name: 事前条件
+        kind: display
+        object: system-use-case
+        attribute: 事前条件
+        type: 文字列の一覧
+  - id: diagram
+    name: 範囲付きステートマシン図またはアクティビティ図
+    kind: display
+    control: 図
+    description: ユーザーユースケースでは範囲と始点を色分けしたステートマシン図、サービスユースケースではアクティビティ図を表示する。網羅状況のバッジを持つ。
+  - id: scenario-list
+    name: シナリオ一覧
+    kind: display
+    control: 表
+    items:
+      - id: scenario-name
+        name: シナリオ
+        kind: action
+        control: リンク
+        object: system-use-case-scenario
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-ssc]
+      - id: scenario-purpose
+        name: 目的
+        kind: display
+        object: system-use-case-scenario
+        attribute: 目的
+      - id: scenario-outcome
+        name: 終わり方（作業結果）
+        kind: display
+        object: task-outcome
+        attribute: 名前
+  - id: coverage-details
+    name: 網羅状況の詳細
+    kind: display
+    control: 折りたたみ
+    object: coverage-report
+    initial: 閉じた状態
+    description: 連続する2遷移の組ごとに、経由する画面、前後の遷移、状態、確認シナリオまたは対象外の理由を表示する。作業結果の網羅も表示する。
+  - id: object-details
+    name: 扱う情報の詳細
+    kind: display
+    control: 折りたたみ
+    initial: 閉じた状態
+    items:
+      - id: object-name
+        name: ビジネスオブジェクト
+        kind: display
+        object: business-object
+        attribute: 名前・説明
+      - id: object-usage
+        name: 使い方
+        kind: display
+        type: 文字列

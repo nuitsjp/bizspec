@@ -130,11 +130,16 @@ public sealed class ModelValidator
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         foreach (var obj in model.Objects)
         {
+            var attrNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (var attr in obj.Attributes)
             {
                 if (string.IsNullOrWhiteSpace(attr.Name))
                 {
                     Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.attributes", "属性名が空です。");
+                }
+                else if (!attrNames.Add(attr.Name))
+                {
+                    Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.attributes", $"属性名 '{attr.Name}' が重複しています。");
                 }
             }
 
@@ -384,6 +389,7 @@ public sealed class ModelValidator
                 }
             }
             uiTransitions[ui.Id] = transMap;
+            ValidateScreenSpecs(ui, screenIds, transMap, objectsById, diagnostics);
         }
 
         // 6. System use cases
@@ -457,6 +463,18 @@ public sealed class ModelValidator
                     $"task:{task.Id}",
                     $"対応するシステムユースケースが未定義の{ (task.Kind == "service" ? "サービス" : "ユーザー") }作業です。"));
             }
+        }
+
+        // 8. 対象外とした入力チェックに違反する入力値がシナリオにあれば、対象外の宣言を外せることを示す（ADR-49）
+        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)) return;
+        foreach (var entry in CoverageEvaluator.EvaluateInputValidationCoverage(model).Entries.Where(e => e.Validation.Excluded is not null && e.ConfirmedBy.Count > 0))
+        {
+            var spec = entry.Ui.ScreenSpecs.First(s => string.Equals(s.Id, entry.Screen.Id, StringComparison.Ordinal));
+            diagnostics.Add(new Diagnostic(
+                DiagnosticSeverity.Info,
+                spec.SourceFile,
+                $"item:{entry.Item.Id}",
+                $"対象外とした入力チェック '{entry.Validation.Id}' はシナリオ '{entry.ConfirmedBy[0].Scenario.Id}' で確かめているため、excluded を削除できます。"));
         }
     }
 
@@ -938,6 +956,8 @@ public sealed class ModelValidator
             if (analysis.Errors.Count == 0)
             {
                 foreach (var pair in analysis.CausalPairs) coveredPairs.Add(pair);
+                foreach (var error in ScenarioInputAnalyzer.Analyze(sc, ui).Errors)
+                    Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", error);
             }
             foreach (var error in analysis.Errors)
                 Error(diagnostics, suc.SourceFile, $"scenario:{sc.Id}", error);
@@ -1021,6 +1041,119 @@ public sealed class ModelValidator
                 Error(diagnostics, sourceFile, $"scenario:{sc.Id}", $"手順 {i + 1} の actor と system が両方空です。");
             }
         }
+    }
+
+    private static void ValidateScreenSpecs(
+        UserInterface ui,
+        HashSet<string> screenIds,
+        Dictionary<string, ScreenTransition> transitions,
+        Dictionary<string, BusinessObject> objectsById,
+        List<Diagnostic> diagnostics)
+    {
+        var specIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var spec in ui.ScreenSpecs)
+        {
+            var file = spec.SourceFile;
+            if (!specIds.Add(spec.Id))
+            {
+                Error(diagnostics, file, "id", $"画面 '{spec.Id}' の画面仕様が重複しています。");
+                continue;
+            }
+            if (!screenIds.Contains(spec.Id))
+            {
+                Error(diagnostics, file, "id", $"画面仕様 '{spec.Id}' に対応する画面がユーザーインターフェース '{ui.Id}' にありません。");
+            }
+
+            var messageIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var message in spec.Messages)
+            {
+                if (!messageIds.Add(message.Id))
+                {
+                    Error(diagnostics, file, $"message:{message.Id}", $"メッセージ ID '{message.Id}' が重複しています。");
+                }
+            }
+
+            var itemIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in FlattenItems(spec.Items))
+            {
+                var element = $"item:{item.Id}";
+                if (!itemIds.Add(item.Id))
+                {
+                    Error(diagnostics, file, element, $"画面項目 ID '{item.Id}' が重複しています。");
+                }
+                if (!string.IsNullOrEmpty(item.Object))
+                {
+                    if (!objectsById.TryGetValue(item.Object, out var obj))
+                    {
+                        Error(diagnostics, file, element, $"未定義のビジネスオブジェクト '{item.Object}' を参照しています。");
+                    }
+                    else if (!string.IsNullOrEmpty(item.Attribute) && !AttributeNames(obj, objectsById).Contains(item.Attribute))
+                    {
+                        Error(diagnostics, file, element, $"ビジネスオブジェクト '{item.Object}' に属性 '{item.Attribute}' がありません。");
+                    }
+                }
+                var validationIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var validation in item.Validations)
+                {
+                    if (!validationIds.Add(validation.Id))
+                    {
+                        Error(diagnostics, file, element, $"入力チェック ID '{validation.Id}' が重複しています。");
+                    }
+                    if (!string.IsNullOrEmpty(validation.Message) && !messageIds.Contains(validation.Message))
+                    {
+                        Error(diagnostics, file, element, $"未定義のメッセージ '{validation.Message}' を参照しています。");
+                    }
+                }
+                foreach (var trId in item.Transitions)
+                {
+                    if (!transitions.TryGetValue(trId, out var tr))
+                    {
+                        Error(diagnostics, file, element, $"ユーザーインターフェース '{ui.Id}' に未定義の画面遷移 '{trId}' を参照しています。");
+                    }
+                    else if (tr.From != "*" && !string.Equals(tr.From, spec.Id, StringComparison.Ordinal))
+                    {
+                        Error(diagnostics, file, element, $"画面遷移 '{trId}' の遷移元は画面 '{spec.Id}' ではありません。");
+                    }
+                }
+                if (item.Kind == "action" && item.Transitions.Count == 0)
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Info, file, element,
+                        $"操作の画面項目 '{item.Id}' が画面遷移を指していません。"));
+                }
+            }
+
+            // 画面から出る画面遷移ごとに、それを起こす操作の画面項目があるかを示す（書き漏れの手がかり）
+            var operated = FlattenItems(spec.Items).SelectMany(i => i.Transitions).ToHashSet(StringComparer.Ordinal);
+            foreach (var tr in ui.Transitions.Where(t => string.Equals(t.From, spec.Id, StringComparison.Ordinal) && !operated.Contains(t.Id)))
+            {
+                diagnostics.Add(new Diagnostic(DiagnosticSeverity.Info, file, $"transition:{tr.Id}",
+                    $"画面 '{spec.Id}' から出る画面遷移 '{tr.Id}' を起こす操作の画面項目がありません。"));
+            }
+        }
+    }
+
+    public static IEnumerable<ScreenItem> FlattenItems(IEnumerable<ScreenItem> items)
+    {
+        foreach (var item in items)
+        {
+            yield return item;
+            foreach (var child in FlattenItems(item.Items))
+            {
+                yield return child;
+            }
+        }
+    }
+
+    private static HashSet<string> AttributeNames(BusinessObject obj, Dictionary<string, BusinessObject> objectsById)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        for (var cur = obj; cur is not null && visited.Add(cur.Id);
+             cur = !string.IsNullOrEmpty(cur.Extends) && objectsById.TryGetValue(cur.Extends, out var parent) ? parent : null)
+        {
+            names.UnionWith(cur.Attributes.Select(a => a.Name));
+        }
+        return names;
     }
 
     private static void Error(List<Diagnostic> diagnostics, string file, string element, string message) =>

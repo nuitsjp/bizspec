@@ -51,7 +51,6 @@ table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--rule); }
 th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
 td:first-child { white-space: nowrap; font-weight: 600; }
-td.ref { white-space: nowrap; color: var(--muted); font-size: 13px; }
 
 .ex { border-top: 1px solid var(--rule); padding-top: 22px; display: flex; flex-direction: column; gap: 18px; }
 .ex h3 { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
@@ -61,10 +60,9 @@ td.ref { white-space: nowrap; color: var(--muted); font-size: 13px; }
 .flow { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; overflow-x: auto; padding: 8px; }
 .flow svg { min-width: 940px; max-width: 1100px; }
 .fb { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.3; } .fl { fill: none; stroke: var(--ink); stroke-width: 1.3; }
-.fk { fill: var(--ink); } .fm { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.fk { fill: var(--ink); }
 .fn { fill: var(--ink); font-size: 13px; font-weight: 600; } .fs { fill: var(--muted); font-size: 10.5px; } .ft { fill: var(--new); font-size: 11px; font-weight: 500; }
-.ex table td:first-child { font-weight: 500; } .tid { color: var(--new); font-weight: 600; white-space: nowrap; }
-.cov { font-size: 14px; }
+.ex table td:first-child { font-weight: 500; }
 
 .pl { fill: none; stroke: var(--ink); stroke-width: 1.3; } .ll { fill: var(--muted); font-size: 12px; font-weight: 600; }
 .fe { fill: var(--sheet); stroke: var(--ink); stroke-width: 3.2; } .fg { fill: none; stroke: var(--ink); stroke-width: 3; } .fa { fill: var(--ink); }
@@ -81,13 +79,20 @@ ul.plain li, ol.steps li { margin: 2px 0; }
 .step-table .step-col { width: calc(50% - 21px); }
 .step-empty { color: var(--muted); }
 
-.fo { fill: none; stroke: var(--muted); stroke-width: 1.1; } .fam { fill: var(--muted); }
+.fo { fill: none; stroke: var(--muted); stroke-width: 1.1; }
 .fbo { fill: var(--sheet); stroke: var(--muted); stroke-width: 1.1; } .fno { fill: var(--muted); font-size: 13px; font-weight: 600; }
 .fl2 { fill: none; stroke: var(--new); stroke-width: 2.2; } .fa2c { fill: var(--new); }
 .fmo { fill: none; stroke: var(--ink); stroke-width: 1.6; } .fmi { fill: none; stroke: var(--new); stroke-width: 1.8; } .fmm { fill: none; stroke: var(--muted); stroke-width: 1.6; }
 .ffr { fill: none; stroke: var(--ink); stroke-width: 1.2; } .fft { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; } .ffn { fill: var(--ink); font-size: 12px; font-weight: 600; }
 .flg { fill: var(--sheet); stroke: var(--rule); stroke-width: 1; } .flt { fill: var(--ink); font-size: 11.5px; }
 .fna { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.wire { padding: 12px; overflow-x: auto; } .wire svg { min-width: 480px; max-width: 600px; }
+.ww { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; } .wh { fill: var(--band); stroke: var(--ink); stroke-width: 1.2; }
+.wi { fill: var(--sheet); stroke: var(--muted); stroke-width: 1; } .wg { fill: none; stroke: var(--muted); stroke-width: 1; }
+.wbp { fill: var(--ink); } .wbs { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; }
+.wl { fill: var(--ink); font-size: 12.5px; } .wv { fill: var(--muted); font-size: 12.5px; } .wtt { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.wbt { fill: var(--sheet); font-size: 12.5px; font-weight: 600; } .wst { fill: var(--ink); font-size: 12.5px; font-weight: 600; }
+.wn { fill: var(--new); } .wnt { fill: var(--sheet); font-size: 10.5px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -110,7 +115,7 @@ ul.plain li, ol.steps li { margin: 2px 0; }
     <div class="scroll">
 <!--SVG-->
     </div>
-    <figcaption>左が論理モデル、右が実装ビューです。ビジネスレイヤーは節点と作業遷移で静的モデルを表し、並行分岐と合流はトークン実行モデルで全枝の完了を検証します（ADR-41）。システムレイヤーはシステム単位でユーザーインターフェースとシステムユースケースを持ちます（ADR-34）。ユーザーインターフェースは画面と画面遷移を持ち、全画面共通の内部遷移も含みます（ADR-39）。ユーザーユースケースはその一部を範囲として指し、サービスユースケースは処理と処理遷移を持ちます。網羅率は単一遷移・連続する2遷移（理由付き対象外宣言）と横断指標で評価します（ADR-40）。実装ビューの要素は破線の矢印で論理モデルの概念を指し、ビジネスオブジェクトの構造はUMLのクラス図で表します（ADR-36）。</figcaption>
+    <figcaption>左が論理モデル、右が実装ビューです。ビジネスレイヤーは節点と作業遷移で静的モデルを表し、並行分岐と合流はトークン実行モデルで全枝の完了を検証します（ADR-41）。システムレイヤーはシステム単位でユーザーインターフェースとシステムユースケースを持ちます（ADR-34）。ユーザーインターフェースは画面と画面遷移を持ち、全画面共通の内部遷移も含みます（ADR-39）。画面は画面仕様を持てます（ADR-43）。画面仕様は画面項目とメッセージを持ち、画面イメージを1つ指せます（ADR-44）。ユーザーユースケースのシナリオは入力値を持てます。入力値は入力先の画面項目を指し、その値で確かめる入力チェックを指せます（ADR-45）。ユーザーユースケースはその一部を範囲として指し、サービスユースケースは処理と処理遷移を持ちます。網羅率は単一遷移・連続する2遷移（理由付き対象外宣言）と横断指標で評価します（ADR-40）。実装ビューの要素は破線の矢印で論理モデルの概念を指し、ビジネスオブジェクトの構造はUMLのクラス図で表します（ADR-36）。画面仕様はUMLでは表さず、表と画面イメージで示します。</figcaption>
   </figure>
 <!--EX-->
 <!--SYSEX-->

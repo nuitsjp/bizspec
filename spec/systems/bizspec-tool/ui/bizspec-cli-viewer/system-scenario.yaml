@@ -1,0 +1,115 @@
+id: system-scenario
+image: system-scenario.png
+items:
+  - id: back-link
+    name: システムユースケースに戻る
+    kind: action
+    control: リンク
+    transitions: [tr-back-suc]
+  - id: sibling-links
+    name: 前のシナリオ・次のシナリオ
+    kind: action
+    control: リンク
+    description: 同じシステムユースケースの前後のシナリオを開く。最初と最後のシナリオでは片方だけを表示する。
+    transitions: [tr-sibling-ssc]
+  - id: scenario-name
+    name: シナリオ名
+    kind: display
+    control: 見出し
+    object: system-use-case-scenario
+    attribute: 名前
+    type: 文字列
+  - id: purpose
+    name: 目的
+    kind: display
+    object: system-use-case-scenario
+    attribute: 目的
+    type: 文字列
+  - id: preconditions
+    name: 事前条件
+    kind: display
+    object: system-use-case-scenario
+    attribute: 事前条件
+    type: 文字列の一覧
+  - id: diagram
+    name: たどる経路を強調した UML 図
+    kind: display
+    control: 図
+    description: シナリオが通る画面遷移または処理遷移を強調し、通らない遷移を淡く表示する。
+  - id: screen-steps
+    name: 画面と操作
+    kind: display
+    control: 表
+    object: system-use-case-scenario
+    description: ユーザーユースケースのシナリオだけに表示する。シナリオが通る画面遷移ごとに1行を並べる。
+    items:
+      - id: step-no
+        name: "#"
+        kind: display
+        type: 整数
+      - id: step-screen
+        name: 画面
+        kind: action
+        control: リンク
+        object: screen
+        attribute: 名前
+        description: その画面遷移を起こす時点の画面。まだ画面が決まっていないときは「任意の画面」と表示する。
+        transitions: [tr-open-spec-from-ssc]
+      - id: step-inputs
+        name: 入力値
+        kind: display
+        object: scenario-input
+        attribute: 値
+        description: 「画面項目名：値」の形で並べる。空の値は「（未入力）」と表示する。入力チェックに違反する値には、違反する入力チェックと表示するメッセージを添える。文言編集モードで値を書き換えられる。
+      - id: step-operation
+        name: 操作の画面項目
+        kind: display
+        object: screen-item
+        description: その時点の画面の画面仕様で、その画面遷移を指す操作の画面項目の名前を並べる。
+      - id: step-event
+        name: アクターの操作・イベント
+        kind: display
+        object: screen-transition
+        attribute: イベント
+      - id: step-target
+        name: 遷移先
+        kind: action
+        control: リンク
+        object: screen
+        attribute: 名前
+        description: 遷移先が同じ画面のときは「現在画面を維持」と表示する。
+        transitions: [tr-open-spec-from-ssc]
+  - id: steps
+    name: 手順
+    kind: display
+    control: 表
+    object: system-use-case-scenario
+    attribute: 手順
+    items:
+      - id: step-number
+        name: "#"
+        kind: display
+        type: 整数
+        initial: "1"
+      - id: step-actor
+        name: アクター
+        kind: display
+        type: 文字列
+        description: 空のときは「—」を表示する。
+      - id: step-system
+        name: システム
+        kind: display
+        type: 文字列
+        description: 空のときは「—」を表示する。
+  - id: expected
+    name: 期待結果
+    kind: display
+    object: system-use-case-scenario
+    attribute: 期待結果
+    type: 文字列
+  - id: outcome
+    name: 終わり方
+    kind: display
+    object: task-outcome
+    attribute: 名前
+    type: 文字列

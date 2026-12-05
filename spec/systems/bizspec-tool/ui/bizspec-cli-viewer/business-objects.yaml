@@ -1,0 +1,92 @@
+id: business-objects
+image: business-objects.png
+items:
+  - id: page-title
+    name: 見出し
+    kind: display
+    control: 見出し
+    type: 文字列
+    initial: ビジネスオブジェクト
+  - id: view-tabs
+    name: 表示範囲タブ
+    kind: action
+    control: タブ
+    initial: 全体
+    description: 全体のクラス図とグループ別のクラス図を切り替える。グループが2つ以上あるときだけ表示する。
+    transitions: [tr-switch-tab]
+  - id: class-diagram
+    name: クラス図
+    kind: display
+    control: 図
+    object: diagram-layout
+    description: ビジネスオブジェクトの属性・継承・関係を UML のクラス図で表示する。レイアウト定義がないビューは自動レイアウトで描く。
+    items:
+      - id: layout-edit-toggle
+        name: レイアウト編集
+        kind: action
+        control: トグルボタン
+        initial: OFF
+        description: ON にするとクラスをドラッグできる。ライブ UI だけに表示し、書き出した仕様書には出さない。
+        transitions: [tr-layout-mode]
+      - id: class-box-position
+        name: クラスの配置
+        kind: input
+        control: ドラッグ操作
+        object: diagram-layout
+        attribute: ノード座標
+        type: 座標（x, y）
+        required: false
+        initial: レイアウト定義の座標、なければ自動レイアウトの座標
+        validations:
+          - id: numeric
+            rule: 座標とサイズが数値であること。不正な値は保存しない。
+            message: layout-save-error
+            excluded: 画面からはドラッグでしか配置を変えられず、数値でない座標は入らない。数値でない座標を保存しないことは、bizspec 自体の自動テストで確かめる。
+      - id: layout-save
+        name: 配置を保存
+        kind: action
+        control: ボタン
+        description: レイアウト編集が ON のときだけ表示する。クラス図の配置をレイアウト定義へ保存する。
+        transitions: [tr-layout-edit]
+      - id: layout-reset
+        name: 自動配置に戻す
+        kind: action
+        control: ボタン
+        description: 確認のうえ、表示中のビューの手動配置を削除する。
+        transitions: [tr-layout-edit]
+  - id: object-list
+    name: ビジネスオブジェクト一覧
+    kind: display
+    control: 表（グループごと）
+    description: 名前と説明だけを表示する。属性、関係、状態軸は各ビジネスオブジェクトのページに表示する。
+    items:
+      - id: object-name
+        name: ビジネスオブジェクト
+        kind: action
+        control: リンク
+        object: business-object
+        attribute: 名前・説明
+        description: ステレオタイプがあれば、名前の上に「«ステレオタイプ»」の形で表示する。名前を選ぶと、そのビジネスオブジェクトのページを開く。
+        transitions: [tr-open-object]
+      - id: object-description
+        name: 説明
+        kind: display
+        object: business-object
+        attribute: 名前・説明
+        type: 文字列
+messages:
+  - id: layout-edit-on
+    text: レイアウト編集 ON：クラスをドラッグして配置し「配置を保存」を押してください
+    condition: レイアウト編集を ON にしたとき
+  - id: layout-saved
+    text: クラス図の配置を保存しました
+    condition: 配置を保存したとき
+  - id: layout-reset-confirm
+    text: 「（ビュー名）」の手動配置を削除して自動レイアウトへ戻しますか？
+    condition: 自動配置に戻すを押したとき
+  - id: layout-reset-done
+    text: 自動レイアウトへ戻しました
+    condition: 手動配置を削除したとき
+  - id: layout-save-error
+    text: レイアウト保存エラー：（エラー内容）
+    condition: 保存を拒否したとき（不正な座標、外部編集との競合など）

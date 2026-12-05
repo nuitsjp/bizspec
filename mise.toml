@@ -19,6 +19,7 @@ run = [
   "dotnet test bizspec.slnx --no-build --configuration Release --verbosity normal",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate spec",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export spec -o out/spec.html",
+  "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export-tests spec -o out/test-cases.csv",
 ]
 
 [tasks."spec:validate"]
@@ -32,6 +33,21 @@ run = "dotnet run --project src/BizSpec.Cli -- serve spec"
 [tasks."spec:export"]
 description = "配布用の単一 HTML 仕様書（out/spec.html）を書き出す"
 run = "dotnet run --project src/BizSpec.Cli -- export spec -o out/spec.html"
+
+[tasks."spec:tests"]
+description = "システムシナリオを抽象テストケースの CSV（out/test-cases.csv）に書き出す"
+run = "dotnet run --project src/BizSpec.Cli -- export-tests spec -o out/test-cases.csv"
+
+[tasks."npm:install"]
+description = "package-lock.json に固定した Node.js のツール（playwright-cli）を導入する"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci"
+
+[tasks."spec:screens"]
+description = "自己モデルの画面イメージ（spec/systems/bizspec-tool/ui/bizspec-cli-viewer/*.png）をライブ UI から撮り直す"
+depends = ["build", "npm:install"]
+run = "node scripts/capture-screens.mjs"
 
 [tasks."docs:overview"]
 description = "概念モデルの概要ページ（bizspec-concept-overview.html）を再生成する"

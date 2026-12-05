@@ -122,10 +122,6 @@ public sealed class ModelLoader
             // レイアウトは論理モデル SSOT から分離された任意のビュー設定のため、
             // 読み込み失敗時は警告に留め、論理モデルの検証・HTML 出力を阻害しない。
             classLayout = DeserializeFile<ClassDiagramLayout>(fullRoot, classLayoutPath, diagnostics, DiagnosticSeverity.Warning);
-            if (classLayout is not null)
-            {
-                classLayout.SourceFile = "layouts/class-diagram.yaml";
-            }
         }
 
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) || manifest is null)
@@ -204,6 +200,8 @@ public sealed class ModelLoader
                 },
                 diagnostics);
 
+            LoadScreenSpecs(fullRoot, Path.Combine(sysDir, "ui"), uis, diagnostics);
+
             var sucs = LoadEntities<SystemUseCase>(
                 fullRoot,
                 Path.Combine(sysDir, "use-cases"),
@@ -224,6 +222,69 @@ public sealed class ModelLoader
         }
 
         return results;
+    }
+
+    private void LoadScreenSpecs(string fullRoot, string uiDir, List<UserInterface> uis, List<Diagnostic> diagnostics)
+    {
+        if (!Directory.Exists(uiDir)) return;
+        foreach (var specDir in Directory.GetDirectories(uiDir, "*", SearchOption.TopDirectoryOnly)
+                     .OrderBy(d => Path.GetFileName(d), StringComparer.Ordinal))
+        {
+            var specs = LoadEntities<ScreenSpec>(fullRoot, specDir, s => s.Id, (s, rel) => s.SourceFile = rel, diagnostics);
+            var uiId = Path.GetFileName(specDir);
+            var owner = uis.FirstOrDefault(u => string.Equals(u.Id, uiId, StringComparison.Ordinal));
+            if (owner is null)
+            {
+                // ユーザーインターフェースのファイルはあるがスキーマ違反で読めなかったときは、そのエラーだけを示す。
+                // 大文字と小文字を区別しないファイルシステムでも名前の違いを見逃さないよう、実際のファイル名と比べる
+                var uiFileExists = Directory.GetFiles(uiDir, "*.yaml", SearchOption.TopDirectoryOnly)
+                    .Any(f => string.Equals(Path.GetFileName(f), uiId + ".yaml", StringComparison.Ordinal));
+                if (specs.Count > 0 && !uiFileExists)
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Error,
+                        ToRelativePosix(fullRoot, specDir),
+                        "",
+                        $"画面仕様のディレクトリー '{uiId}' に対応するユーザーインターフェース '{uiId}.yaml' がありません。"));
+                }
+                continue;
+            }
+            foreach (var spec in specs)
+            {
+                LoadScreenImage(specDir, spec, diagnostics);
+            }
+            owner.ScreenSpecs = specs;
+        }
+    }
+
+    private void LoadScreenImage(string specDir, ScreenSpec spec, List<Diagnostic> diagnostics)
+    {
+        if (string.IsNullOrEmpty(spec.Image)) return;
+        var path = Path.Combine(specDir, spec.Image);
+        var mediaType = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            _ => "image/svg+xml",
+        };
+        try
+        {
+            spec.ImageData = new ScreenImage(mediaType, File.ReadAllBytes(path));
+        }
+        catch (IOException) when (_rethrowIoErrors && File.Exists(path))
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticSeverity.Error,
+                spec.SourceFile,
+                "image",
+                File.Exists(path) ? $"画面イメージ '{spec.Image}' を読み込めません: {ex.Message}" : $"画面イメージ '{spec.Image}' が見つかりません。"));
+        }
     }
 
     private List<T> LoadEntities<T>(

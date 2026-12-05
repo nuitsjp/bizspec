@@ -21,7 +21,6 @@ public sealed record TransitionPairEntry(
     int? ExclusionIndex);
 
 public sealed record OutcomeCoverageEntry(
-    string OutcomeId,
     string OutcomeName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
@@ -48,17 +47,13 @@ public sealed record ObjectDefUseEntry(
     string WriterTaskName,
     string ReaderTaskId,
     string ReaderTaskName,
-    string BusinessUseCaseId,
     string BusinessUseCaseName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
 
 public sealed record ObjectStateReachEntry(
-    string ObjectId,
     string ObjectName,
-    string AxisId,
     string AxisName,
-    string StateId,
     string StateName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
@@ -71,6 +66,31 @@ public sealed record BusinessCrossCoverageReport(
     public int TotalDefUse => DefUsePairs.Count;
     public int CoveredStates => ObjectStates.Count(s => s.Covered);
     public int TotalStates => ObjectStates.Count;
+}
+
+/// <summary>
+/// 画面仕様の入力チェック1件と、違反する入力値でそれを確かめるシナリオ（ADR-47）。
+/// 確認シナリオがあれば確認済み、なくて理由付きで対象外にしていれば対象外（ADR-49）、どちらでもなければ未確認とする。
+/// </summary>
+public sealed record InputValidationEntry(
+    SystemDefinition System,
+    UserInterface Ui,
+    Screen Screen,
+    ScreenItem Item,
+    ItemValidation Validation,
+    IReadOnlyList<(SystemUseCase UseCase, SystemScenario Scenario)> ConfirmedBy)
+{
+    public PairCoverageStatus Status =>
+        ConfirmedBy.Count > 0 ? PairCoverageStatus.Covered
+        : Validation.Excluded is not null ? PairCoverageStatus.Excluded
+        : PairCoverageStatus.Uncovered;
+}
+
+public sealed record InputValidationCoverageReport(IReadOnlyList<InputValidationEntry> Entries)
+{
+    public int Covered => Entries.Count(e => e.Status == PairCoverageStatus.Covered);
+    public int Excluded => Entries.Count(e => e.Status == PairCoverageStatus.Excluded);
+    public int EffectiveTotal => Entries.Count(e => e.Status != PairCoverageStatus.Excluded);
 }
 
 public sealed record ProductCoverageSummary(
@@ -208,7 +228,7 @@ public static class CoverageEvaluator
                         matched.Add(sc.Name);
                     }
                 }
-                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Id, oc.Name, matched.Count > 0, matched));
+                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched));
             }
         }
 
@@ -442,13 +462,12 @@ public static class CoverageEvaluator
                     var taskPair = (wTask.Id, rTask.Id);
                     if (coveredByTaskPair.TryGetValue(taskPair, out var hit))
                     {
-                        var bucId = hit.Bucs[0].Id;
                         var bucName = string.Join("、", hit.Bucs.Select(b => b.Name));
                         defUseEntries.Add(new ObjectDefUseEntry(
                             objId, objName,
                             wTask.Id, wTask.Name,
                             rTask.Id, rTask.Name,
-                            bucId, bucName,
+                            bucName,
                             true,
                             hit.Scenarios.Select(s => s.Label).ToList()));
                     }
@@ -458,7 +477,6 @@ public static class CoverageEvaluator
                             .Where(b => b.TaskIds.Contains(wTask.Id) && b.TaskIds.Contains(rTask.Id))
                             .Select(b => b.Buc)
                             .ToList();
-                        var bucId = sharedBucs.Count > 0 ? sharedBucs[0].Id : "";
                         var bucName = sharedBucs.Count > 0
                             ? string.Join("、", sharedBucs.Select(b => b.Name))
                             : "（BUC未統合）";
@@ -466,7 +484,7 @@ public static class CoverageEvaluator
                             objId, objName,
                             wTask.Id, wTask.Name,
                             rTask.Id, rTask.Name,
-                            bucId, bucName,
+                            bucName,
                             false,
                             []));
                     }
@@ -538,9 +556,9 @@ public static class CoverageEvaluator
                         ? list.Select(x => x.Label).ToList()
                         : (IReadOnlyList<string>)[];
                     stateEntries.Add(new ObjectStateReachEntry(
-                        obj.Id, obj.Name,
-                        axis.Id, axis.Name,
-                        st.Id, st.Name,
+                        obj.Name,
+                        axis.Name,
+                        st.Name,
                         coveredBy.Count > 0,
                         coveredBy));
                 }
@@ -644,6 +662,49 @@ public static class CoverageEvaluator
             pairStatus.Values.Count(s => s == PairCoverageStatus.Covered),
             pairStatus.Values.Count(s => s == PairCoverageStatus.Excluded),
             pairStatus.Values.Count(s => s == PairCoverageStatus.Uncovered));
+    }
+
+    /// <summary>
+    /// 画面仕様の入力チェックごとに、違反する入力値（violates）でそれを確かめるシナリオを集める（ADR-47）。
+    /// 並びはシステム、ユーザーインターフェースの画面、画面項目の記述順とする。
+    /// </summary>
+    public static InputValidationCoverageReport EvaluateInputValidationCoverage(BizSpecModel model)
+    {
+        var entries = new List<InputValidationEntry>();
+        foreach (var sys in model.Systems)
+        {
+            foreach (var ui in sys.UserInterfaces)
+            {
+                var confirmations = new Dictionary<(string Screen, string Item, string Validation), List<(SystemUseCase, SystemScenario)>>();
+                foreach (var suc in sys.SystemUseCases.Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal)).OrderBy(u => u.Id, StringComparer.Ordinal))
+                {
+                    foreach (var sc in suc.Scenarios)
+                    {
+                        foreach (var input in ScenarioInputAnalyzer.Analyze(sc, ui).Inputs)
+                        {
+                            if (input.Violates is null) continue;
+                            var key = (input.ScreenId, input.Item.Id, input.Violates.Id);
+                            if (!confirmations.TryGetValue(key, out var list)) confirmations[key] = list = [];
+                            if (!list.Any(x => ReferenceEquals(x.Item2, sc))) list.Add((suc, sc));
+                        }
+                    }
+                }
+                var specs = ToSafeDictionary(ui.ScreenSpecs, s => s.Id);
+                foreach (var screen in ui.Screens)
+                {
+                    if (!specs.TryGetValue(screen.Id, out var spec)) continue;
+                    foreach (var item in ModelValidator.FlattenItems(spec.Items))
+                    {
+                        foreach (var v in item.Validations)
+                        {
+                            entries.Add(new(sys, ui, screen, item, v,
+                                confirmations.TryGetValue((screen.Id, item.Id, v.Id), out var by) ? by : []));
+                        }
+                    }
+                }
+            }
+        }
+        return new(entries);
     }
 
     private static Dictionary<string, T> ToSafeDictionary<T>(IEnumerable<T> items, Func<T, string> keySelector) =>

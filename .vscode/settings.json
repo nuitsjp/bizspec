@@ -7,6 +7,7 @@
     "./schemas/business-use-case.schema.json": ["**/business/use-cases/*.yaml"],
     "./schemas/system.schema.json": ["**/systems/*/system.yaml"],
     "./schemas/ui.schema.json": ["**/systems/*/ui/*.yaml"],
+    "./schemas/screen.schema.json": ["**/systems/*/ui/*/*.yaml"],
     "./schemas/system-use-case.schema.json": ["**/systems/*/use-cases/*.yaml"],
     "./schemas/class-diagram.schema.json": ["**/layouts/class-diagram.yaml"]
   }

@@ -50,7 +50,7 @@ public sealed class ClassDiagramLayoutPatcher
         }
         var version = original is null ? FileRevision.Missing : FileRevision.Hash(original);
         if (req.ExpectedVersion is null || req.ExpectedVersion != version)
-            return new LayoutWriteResult(false, "外部で配置ファイルが変更されています。再読み込みして変更内容を確認してください。", IsConflict: true);
+            return new LayoutWriteResult(false, "ほかの場所でクラス図の配置が変更されています。最新の内容に更新するので、確かめてから配置し直してください。", IsConflict: true);
         if (original is not null)
         {
             var existingErrors = YamlSchemaValidator.Validate("layouts/class-diagram.yaml", original)

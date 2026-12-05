@@ -28,7 +28,7 @@ public static class ScenarioFlowAnalyzer
                 errors.Add($"遷移 '{id}' の節点が定義されていません。");
         }
         if (errors.Count > 0) return new([], [], [], null, errors);
-        var result = BusinessFlowSimulator.Simulate(useCase, scenario, nodes, transitions);
+        var result = BusinessFlowSimulator.Simulate(scenario, nodes, transitions);
         return result.Errors.Count == 0
             ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors, result.CausalTaskPairs)
             : new([], [], [], null, result.Errors);

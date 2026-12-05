@@ -53,11 +53,6 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         }
     }
 
-    public ValidationResult LatestValidation
-    {
-        get { lock (_stateLock) return _latest; }
-    }
-
     public async Task StartAsync(int port = 0, CancellationToken ct = default)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -330,6 +325,8 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     {
         if (path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return false;
         if (path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) return true;
+        // 画面仕様が指す画面イメージ（ADR-44）
+        if (Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".svg") return true;
         // ディレクトリー単位の削除・リネーム（拡張子なし）も検知対象にする
         return string.IsNullOrEmpty(Path.GetExtension(path));
     }
@@ -395,7 +392,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         </head>
         <body>
         <h1>構造エラーが検出されました</h1>
-        <p>YAML を修正して保存すると自動で再読み込みされます。</p>
+        <p>仕様の誤りを直して保存すると、自動で表示し直します。</p>
         <ul>{{items}}</ul>
         <script>
         var es = new EventSource('/events');

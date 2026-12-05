@@ -2,15 +2,12 @@ id: refine-system-layer
 name: システムレイヤーの詳細化
 kind: user
 actor: developer
-summary: bizspec ライブ UI を使い、ビジネスレイヤーの BPMN 図と未詳細化一覧を見ながら分割 YAML のシステムレイヤー（システム・UI・ユーザーUC・サービスUC・シナリオ）を設計する。リアルタイムに UML 図へ反映しつつ、UI からの文言書き戻しと網羅確認を反復して仕上げる。
+summary: 業務の作業ごとに、それを支えるシステムの画面と画面遷移、画面仕様、システムユースケース、シナリオを書く。書いた内容がすぐ反映されるライブ UI の図と網羅状況で抜けがないことを確かめながら、システムの仕様を仕上げる。
 preconditions:
   - ビジネスレイヤーの設計が完了し、詳細化すべきユーザー作業・サービス作業が把握されている
 objects:
   - object: logical-model
     access: [read, update]
-    precondition_states:
-      - axis: validation
-        state: validated
   - object: coverage-report
     access: [read]
 outcomes:
@@ -18,13 +15,6 @@ outcomes:
     name: 詳細化完了
     postconditions:
       - 対象範囲のシステムレイヤーが構造検証に合格し、ライブ UI 上で UML 図と網羅状況の確認が終わっている
-    state_changes:
-      - object: logical-model
-        axis: validation
-        state: validated
-      - object: coverage-report
-        axis: evaluation
-        state: all-covered
   - id: revisit-business
     name: ビジネス見直し
     postconditions:

@@ -14,7 +14,6 @@ internal abstract class YamlSourceNode
     public string? Anchor { get; init; }
     public string? Tag { get; init; }
     public int AnchorTokenStart { get; init; } = -1;
-    public int AnchorTokenEnd { get; init; } = -1;
 }
 
 internal sealed class YamlSourceScalar : YamlSourceNode
@@ -37,14 +36,12 @@ internal sealed class YamlSourceSequence : YamlSourceNode
 
 internal sealed class YamlSourceAlias : YamlSourceNode
 {
-    public required string AliasName { get; init; }
     public required YamlSourceNode Target { get; init; }
 }
 
 internal sealed class YamlSourceDocument
 {
     public required YamlSourceNode Root { get; init; }
-    public required Dictionary<string, YamlSourceNode> Anchors { get; init; }
     public required List<YamlSourceAlias> Aliases { get; init; }
 }
 
@@ -97,7 +94,6 @@ internal static class YamlSourceTree
         return new YamlSourceDocument
         {
             Root = root,
-            Anchors = anchors,
             Aliases = aliases,
         };
     }
@@ -120,7 +116,6 @@ internal static class YamlSourceTree
                 StartIndex = (int)aliasEv.Start.Index,
                 EndIndex = (int)aliasEv.End.Index,
                 StartColumn = (int)aliasEv.Start.Column,
-                AliasName = aliasName,
                 Target = target,
             };
             aliases.Add(aliasNode);
@@ -131,7 +126,7 @@ internal static class YamlSourceTree
         {
             var anchor = scalarEv.Anchor.IsEmpty ? null : scalarEv.Anchor.Value;
             var tag = scalarEv.Tag.IsEmpty ? null : scalarEv.Tag.Value;
-            var (ancStart, ancEnd) = LocateAnchorToken(yamlText, (int)scalarEv.Start.Index, anchor);
+            var ancStart = LocateAnchorToken(yamlText, (int)scalarEv.Start.Index, anchor);
             var node = new YamlSourceScalar
             {
                 StartIndex = (int)scalarEv.Start.Index,
@@ -140,7 +135,6 @@ internal static class YamlSourceTree
                 Anchor = anchor,
                 Tag = tag,
                 AnchorTokenStart = ancStart,
-                AnchorTokenEnd = ancEnd,
                 Value = scalarEv.Value,
                 Style = scalarEv.Style,
             };
@@ -152,7 +146,7 @@ internal static class YamlSourceTree
         {
             var anchor = mapEv.Anchor.IsEmpty ? null : mapEv.Anchor.Value;
             var tag = mapEv.Tag.IsEmpty ? null : mapEv.Tag.Value;
-            var (ancStart, ancEnd) = LocateAnchorToken(yamlText, (int)mapEv.Start.Index, anchor);
+            var ancStart = LocateAnchorToken(yamlText, (int)mapEv.Start.Index, anchor);
             var map = new YamlSourceMapping
             {
                 StartIndex = (int)mapEv.Start.Index,
@@ -161,7 +155,6 @@ internal static class YamlSourceTree
                 Anchor = anchor,
                 Tag = tag,
                 AnchorTokenStart = ancStart,
-                AnchorTokenEnd = ancEnd,
                 Style = mapEv.Style,
             };
             if (anchor is not null) anchors[anchor] = map;
@@ -186,7 +179,7 @@ internal static class YamlSourceTree
         {
             var anchor = seqEv.Anchor.IsEmpty ? null : seqEv.Anchor.Value;
             var tag = seqEv.Tag.IsEmpty ? null : seqEv.Tag.Value;
-            var (ancStart, ancEnd) = LocateAnchorToken(yamlText, (int)seqEv.Start.Index, anchor);
+            var ancStart = LocateAnchorToken(yamlText, (int)seqEv.Start.Index, anchor);
             var seq = new YamlSourceSequence
             {
                 StartIndex = (int)seqEv.Start.Index,
@@ -195,7 +188,6 @@ internal static class YamlSourceTree
                 Anchor = anchor,
                 Tag = tag,
                 AnchorTokenStart = ancStart,
-                AnchorTokenEnd = ancEnd,
                 Style = seqEv.Style,
             };
             if (anchor is not null) anchors[anchor] = seq;
@@ -215,9 +207,9 @@ internal static class YamlSourceTree
         throw new InvalidOperationException($"想定外の YAML イベントです: {ev.GetType().Name}");
     }
 
-    private static (int Start, int End) LocateAnchorToken(string yamlText, int nodeStart, string? anchor)
+    private static int LocateAnchorToken(string yamlText, int nodeStart, string? anchor)
     {
-        if (string.IsNullOrEmpty(anchor)) return (-1, -1);
+        if (string.IsNullOrEmpty(anchor)) return -1;
         var token = "&" + anchor;
         var limit = Math.Clamp(nodeStart, 0, yamlText.Length);
 
@@ -226,7 +218,7 @@ internal static class YamlSourceTree
             && string.Compare(yamlText, limit, token, 0, token.Length, StringComparison.Ordinal) == 0
             && (limit + token.Length == yamlText.Length || IsYamlTokenDelimiter(yamlText[limit + token.Length])))
         {
-            return (limit, limit + token.Length);
+            return limit;
         }
 
         var searchStart = Math.Max(0, limit - 256);
@@ -239,10 +231,10 @@ internal static class YamlSourceTree
             var okBefore = idx == 0 || IsYamlTokenDelimiter(yamlText[idx - 1]) || yamlText[idx - 1] is ':' or '[' or '{' or ',' or '-';
             var okAfter = after == yamlText.Length || IsYamlTokenDelimiter(yamlText[after]);
             if (okBefore && okAfter)
-                return (idx, after);
+                return idx;
             pos = idx;
         }
-        return (-1, -1);
+        return -1;
     }
 
     private static bool IsYamlTokenDelimiter(char c) =>
