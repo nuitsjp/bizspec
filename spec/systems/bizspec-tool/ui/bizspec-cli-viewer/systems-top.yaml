@@ -1,0 +1,40 @@
+id: systems-top
+image: systems-top.png
+items:
+  - id: page-title
+    name: 見出し
+    kind: display
+    control: 見出し
+    type: 文字列
+    initial: 2. システム
+  - id: system-list
+    name: システム一覧
+    kind: display
+    control: 表
+    description: システムを ID の順に並べる。
+    items:
+      - id: system-name
+        name: システム
+        kind: action
+        control: リンク
+        object: system
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-sys-detail]
+      - id: system-summary
+        name: 概要
+        kind: display
+        object: system
+        attribute: 概要
+        type: 文字列
+      - id: system-tasks
+        name: 担う作業
+        kind: display
+        object: task
+        attribute: 名前
+        description: システムユースケースが詳細化する作業の名前を並べる。
+      - id: system-composition
+        name: 構成
+        kind: display
+        type: 文字列
+        description: ユーザーインターフェースとシステムユースケースの件数を表示する。

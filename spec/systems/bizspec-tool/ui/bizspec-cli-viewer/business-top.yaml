@@ -1,0 +1,117 @@
+id: business-top
+image: business-top.png
+items:
+  - id: page-title
+    name: 見出し
+    kind: display
+    control: 見出し
+    type: 文字列
+    initial: 1. ビジネス
+  - id: use-case-diagram
+    name: ビジネスユースケース図
+    kind: display
+    control: 図（SVG）
+    description: アクターとビジネスユースケースの関係を UML のユースケース図で表示する。拡大・縮小・リセット・全画面の操作を持つ。
+    items:
+      - id: use-case-ellipse
+        name: ビジネスユースケースの楕円
+        kind: action
+        control: 図形リンク
+        object: business-use-case
+        attribute: 名前
+        transitions: [tr-open-buc]
+  - id: use-case-list
+    name: ビジネスユースケース一覧
+    kind: display
+    control: 表
+    description: ビジネスユースケースを ID の順に並べる。
+    items:
+      - id: use-case-name
+        name: ビジネスユースケース
+        kind: action
+        control: リンク
+        object: business-use-case
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-buc]
+      - id: use-case-summary
+        name: 概要
+        kind: display
+        object: business-use-case
+        attribute: 概要
+        type: 文字列
+        description: 文言編集モードでは YAML へ書き戻せる。
+      - id: use-case-coverage
+        name: 網羅状況
+        kind: display
+        object: coverage-report
+        type: 文字列
+        description: 遷移、連続する2遷移、対象外の件数とシナリオ数を表示する。
+  - id: actor-list
+    name: アクター一覧
+    kind: display
+    control: 表
+    items:
+      - id: actor-name
+        name: アクター
+        kind: display
+        object: actor
+        attribute: 名前
+        type: 文字列
+      - id: actor-role
+        name: 役割
+        kind: display
+        object: actor
+        attribute: 役割
+        type: 文字列
+  - id: task-list
+    name: 作業一覧
+    kind: display
+    control: 表
+    items:
+      - id: task-name
+        name: 作業
+        kind: display
+        object: task
+        attribute: 名前
+        type: 文字列
+      - id: task-kind
+        name: 種類
+        kind: display
+        type: 区分
+        description: ユーザー作業、サービス作業、マニュアル作業のいずれか。
+      - id: task-actor
+        name: 担い手
+        kind: display
+        object: actor
+        attribute: 名前
+        type: 文字列
+      - id: task-summary
+        name: 概要
+        kind: display
+        object: task
+        attribute: 概要
+        type: 文字列
+      - id: task-refinement
+        name: システム詳細化
+        kind: display
+        object: system-use-case
+        attribute: 名前
+        description: 詳細化するシステムユースケースを表示する。マニュアル作業は対象外と表示する。
+  - id: cross-coverage
+    name: ビジネスレイヤー横断の網羅状況
+    kind: display
+    control: 折りたたみ
+    object: coverage-report
+    initial: 閉じた状態
+    items:
+      - id: change-reference-pairs
+        name: ビジネスオブジェクトの変更 → 参照ペア
+        kind: display
+        control: 表
+        description: オブジェクト、変更作業と参照作業、ビジネスユースケース、状態、確認シナリオを表示する。
+      - id: state-reach
+        name: ビジネスオブジェクトの状態到達
+        kind: display
+        control: 表
+        description: オブジェクト、状態軸、状態、到達の有無、確認シナリオを表示する。

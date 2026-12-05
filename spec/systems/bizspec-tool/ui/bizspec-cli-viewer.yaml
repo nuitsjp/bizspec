@@ -24,7 +24,10 @@ screens:
     description: 選択したシステムのシステムユースケース図・システムユースケース一覧・ユーザーインターフェース一覧を表示する画面。
   - id: ui-transitions
     name: 画面遷移
-    description: 対象システムの画面遷移ステートマシン図、内部遷移・ダイレクト遷移一覧、および画面一覧を表示する画面。
+    description: 対象システムの画面遷移ステートマシン図、内部遷移・ダイレクト遷移一覧、および画面一覧を表示する画面。画面一覧から各画面の画面仕様を開ける。
+  - id: screen-spec
+    name: 画面仕様
+    description: 選択した画面の画面イメージ・画面項目・操作・入ってくる画面遷移・メッセージ・その画面を使うユーザーユースケースを表示する画面。
   - id: system-uc
     name: システムユースケース
     description: 詳細化元の作業情報・範囲付きステートマシン図（またはアクティビティ図）・シナリオ一覧を表示する画面。
@@ -50,11 +53,17 @@ transitions:
   - { id: tr-nav-systems,       from: "*",              event: メニュー「2. システム」を選択,      effect: システム一覧を表示,             to: systems-top }
   - { id: tr-nav-sys-detail,    from: "*",              event: メニューからシステムを選択,         effect: 個別システムを表示,             to: system-detail }
   - { id: tr-nav-ui,            from: "*",              event: メニュー「画面遷移」を選択,         effect: 画面遷移を表示,                 to: ui-transitions }
+  - { id: tr-nav-screen-spec,   from: "*",              event: メニューの画面遷移の下から画面を選択, effect: 画面仕様を表示,               to: screen-spec }
   - { id: tr-nav-suc,           from: "*",              event: メニューからシステムUCを選択,       effect: システムUC画面を表示,           to: system-uc }
   - { id: tr-nav-ssc,           from: "*",              event: メニューからシステムシナリオを選択, effect: システムシナリオを表示,         to: system-scenario }
 
   # 画面内コンテンツからの文脈遷移・画面固有操作
   - { id: tr-layout-edit,       from: business-objects, event: 配置をドラッグ調整し保存,           effect: レイアウト定義を保存し再描画,   to: business-objects }
+  - { id: tr-open-spec-from-objects, from: business-objects, event: 一覧の画面項目から画面を選択, effect: 画面仕様を表示,             to: screen-spec }
+  - { id: tr-switch-tab,        from: business-objects, event: クラス図のタブを選択,               effect: 選んだ範囲のクラス図を表示,     to: business-objects }
+  - { id: tr-layout-mode,       from: business-objects, event: レイアウト編集のON/OFFを切り替え,   effect: クラス箱のドラッグを有効化・無効化, to: business-objects }
+  - { id: tr-sibling-bsc,       from: business-scenario,event: 前のシナリオ・次のシナリオを選択,   effect: 同じビジネスUCの前後のシナリオを表示, to: business-scenario }
+  - { id: tr-sibling-ssc,       from: system-scenario,  event: 前のシナリオ・次のシナリオを選択,   effect: 同じシステムUCの前後のシナリオを表示, to: system-scenario }
   - { id: tr-open-buc,          from: business-top,     event: 楕円・一覧からBUCを選択,            effect: ビジネスUC画面を表示,           to: business-uc }
   - { id: tr-open-bsc,          from: business-uc,      event: 一覧からシナリオを選択,             effect: ビジネスシナリオを表示,         to: business-scenario }
   - { id: tr-back-buc,          from: business-scenario,event: 戻るリンクを押す,                   effect: ビジネスUC画面を表示,           to: business-uc }
@@ -65,3 +74,10 @@ transitions:
   - { id: tr-open-ssc,          from: system-uc,        event: 一覧からシナリオを選択,             effect: システムシナリオを表示,         to: system-scenario }
   - { id: tr-back-suc,          from: system-scenario,  event: 戻るリンクを押す,                   effect: システムUC画面を表示,           to: system-uc }
   - { id: tr-back-buc-from-suc, from: system-uc,        event: 使用元ビジネスUCリンクを押す,       effect: ビジネスUC画面を表示,           to: business-uc }
+  - { id: tr-open-screen-spec,  from: ui-transitions,   event: 画面一覧から画面を選択,             effect: 画面仕様を表示,                 to: screen-spec }
+  - { id: tr-open-other-screen, from: screen-spec,      event: 遷移先・遷移元の画面を選択,         effect: 選んだ画面の画面仕様を表示,     to: screen-spec }
+  - { id: tr-back-ui-from-spec, from: screen-spec,      event: パンくずから画面遷移を選択,         effect: 画面遷移を表示,                 to: ui-transitions }
+  - { id: tr-open-suc-from-spec, from: screen-spec,     event: この画面を使うユーザーUCを選択,     effect: システムUC画面を表示,           to: system-uc }
+  - { id: tr-open-ssc-from-spec, from: screen-spec,     event: 入力チェックの確認シナリオを選択,   effect: システムシナリオを表示,         to: system-scenario }
+  - { id: tr-open-spec-from-ssc, from: system-scenario, event: 画面と操作の表から画面を選択,       effect: 画面仕様を表示,                 to: screen-spec }
+  - { id: tr-open-ssc-from-ui,  from: ui-transitions,   event: 入力チェックの確認状況からシナリオを選択, effect: システムシナリオを表示,   to: system-scenario }

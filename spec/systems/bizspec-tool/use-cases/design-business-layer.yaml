@@ -16,7 +16,7 @@ objects:
   - object: coverage-report
     usage: ライブ UI 上でシナリオ経路ハイライトと未網羅遷移の色分けを確認する。
 
-scope: [tr-yaml-reload, tr-nav-objects, tr-layout-edit, tr-nav-buc, tr-open-buc, tr-open-bsc, tr-back-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-yaml-error, tr-yaml-fix]
+scope: [tr-yaml-reload, tr-nav-objects, tr-layout-edit, tr-switch-tab, tr-layout-mode, tr-sibling-bsc, tr-open-spec-from-objects, tr-nav-buc, tr-open-buc, tr-open-bsc, tr-back-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-yaml-error, tr-yaml-fix]
 entry: tr-yaml-reload
 
 excluded_pairs:
@@ -44,6 +44,42 @@ scenarios:
         system: ビジネスユースケース画面を表示する。
     expected: ビジネスレイヤーが検証済みかつ目視確認済みとなり、作業結果「設計完了」で終わる。
 
+  - id: design-business-read-scenarios
+    name: シナリオを順に読む
+    purpose: ビジネスシナリオの画面で前後のシナリオへ移り、同じビジネスユースケースのシナリオを順に確かめられることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-open-buc, tr-open-bsc, tr-sibling-bsc, tr-back-buc]
+    steps:
+      - actor: ビジネスシナリオの YAML を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: ビジネスユースケースを開き、シナリオ一覧から最初のシナリオを開く。
+        system: 通過経路を強調した BPMN 図と手順・期待結果を表示する。
+      - actor: 「次のシナリオ」を選ぶ。
+        system: 同じビジネスユースケースの次のシナリオを表示する。
+      - actor: ビジネスユースケース画面へ戻る。
+        system: ビジネスユースケース画面を表示する。
+    expected: 同じビジネスユースケースのシナリオを順に確認でき、作業結果「設計完了」で終わる。
+
+  - id: design-business-object-screens
+    name: 属性を使う画面の確認
+    purpose: ビジネスオブジェクトの一覧で属性を使う画面項目を確かめ、その画面の画面仕様へ移れることを確かめる。
+    preconditions:
+      - 対象業務の要件が把握されている
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-objects, tr-open-spec-from-objects]
+    steps:
+      - actor: ビジネスオブジェクトの YAML を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューから「ビジネスオブジェクト」を開く。
+        system: ビジネスオブジェクト一覧に、属性ごとにそれを使う画面項目を表示する。
+      - actor: 属性を変える前に、その属性を使う画面項目から画面を選ぶ。
+        system: 選んだ画面の画面仕様を表示する。
+    expected: 属性を変えたときに影響する画面が目視確認済みとなり、作業結果「設計完了」で終わる。
+
   - id: design-business-layout-edit
     name: クラス図の配置調整と保存
     purpose: サイドメニューからビジネスオブジェクト画面を直接開き、レイアウト編集モードでクラス箱をドラッグ配置して layouts/class-diagram.yaml へ保存できることを確かめる。
@@ -51,12 +87,17 @@ scenarios:
       - 対象業務の要件が把握されている
       - bizspec serve でライブ UI が起動している
     outcome: completed
-    path: [tr-yaml-reload, tr-nav-objects, tr-layout-edit]
+    path: [tr-yaml-reload, tr-nav-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-layout-mode]
+    inputs:
+      - transition: tr-layout-edit
+        values:
+          - item: class-box-position
+            value: "x: 430, y: 100"
     steps:
       - actor: ビジネスオブジェクトの YAML を編集して保存する（手編集または AI コーディングエージェント）。
         system: ファイル保存を検知して構造検証し、最新モデルをライブ UI へ自動反映する。
-      - actor: サイドメニューから「ビジネスオブジェクト」を直接開く。
-        system: UML クラス図（全体・グループ別タブ）とビジネスオブジェクト一覧を表示する。
+      - actor: サイドメニューから「ビジネスオブジェクト」を直接開き、配置を直すグループのタブを選ぶ。
+        system: UML クラス図とビジネスオブジェクト一覧を表示し、選んだグループのクラス図に切り替える。
       - actor: 図ヘッダーの「レイアウト編集：OFF」を ON に切り替え、クラス箱をドラッグ配置して「配置を保存」を押し、確認後に OFF へ戻す。
         system: 調整後のノード座標を layouts/class-diagram.yaml へ書き戻してクラス図を再描画し、OFF 切替で通常の閲覧状態へ戻る。
     expected: 調整したクラス図配置が layouts/class-diagram.yaml へ保存された状態で、作業結果「設計完了」で終わる。

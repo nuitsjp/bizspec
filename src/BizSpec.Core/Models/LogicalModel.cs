@@ -1,3 +1,5 @@
+using YamlDotNet.Serialization;
+
 namespace BizSpec.Core.Models;
 
 public sealed class BizSpecModel
@@ -251,8 +253,57 @@ public sealed class UserInterface
     public string InitialScreen { get; set; } = "";
     public List<Screen> Screens { get; set; } = [];
     public List<ScreenTransition> Transitions { get; set; } = [];
+    [YamlIgnore] public List<ScreenSpec> ScreenSpecs { get; set; } = [];
     public string SystemId { get; set; } = "";
     public string SourceFile { get; set; } = "";
+}
+
+/// <summary>画面仕様（systems/&lt;system-id&gt;/ui/&lt;ui-id&gt;/&lt;screen-id&gt;.yaml）。</summary>
+public sealed class ScreenSpec
+{
+    public string Id { get; set; } = "";
+    public string? Image { get; set; }
+    public List<ScreenItem> Items { get; set; } = [];
+    public List<ScreenMessage> Messages { get; set; } = [];
+    [YamlIgnore] public ScreenImage? ImageData { get; set; }
+    [YamlIgnore] public string SourceFile { get; set; } = "";
+}
+
+/// <summary>画面イメージの内容。単一 HTML へ埋め込むため読み込み時にバイト列で保持する。</summary>
+public sealed record ScreenImage(string MediaType, byte[] Content);
+
+public sealed class ScreenItem
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = ""; // input | display | action
+    public string? Control { get; set; }
+    public string? Object { get; set; }
+    public string? Attribute { get; set; }
+    public string? Type { get; set; }
+    public string? Length { get; set; }
+    public bool? Required { get; set; }
+    public string? Initial { get; set; }
+    public List<ItemValidation> Validations { get; set; } = [];
+    public List<string> Transitions { get; set; } = [];
+    public string Description { get; set; } = "";
+    public List<ScreenItem> Items { get; set; } = [];
+}
+
+public sealed class ItemValidation
+{
+    public string Id { get; set; } = "";
+    public string Rule { get; set; } = "";
+    public string? Message { get; set; }
+    /// <summary>シナリオで確かめない理由（ADR-49）。指定すると入力チェック確認の対象外として数える。</summary>
+    public string? Excluded { get; set; }
+}
+
+public sealed class ScreenMessage
+{
+    public string Id { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string? Condition { get; set; }
 }
 
 public sealed class Screen
@@ -332,7 +383,23 @@ public sealed class SystemScenario
     public string Outcome { get; set; } = "";
     public List<string> Path { get; set; } = [];
     public List<SystemScenarioStep> Steps { get; set; } = [];
+    public List<ScenarioInput> Inputs { get; set; } = [];
     public string Expected { get; set; } = "";
+}
+
+/// <summary>シナリオで画面遷移を起こす前に、その時点の画面へ入力する値（ADR-45）。</summary>
+public sealed class ScenarioInput
+{
+    public string Transition { get; set; } = "";
+    public int? Occurrence { get; set; }
+    public List<ScenarioInputValue> Values { get; set; } = [];
+}
+
+public sealed class ScenarioInputValue
+{
+    public string Item { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string? Violates { get; set; }
 }
 
 public sealed class SystemScenarioStep

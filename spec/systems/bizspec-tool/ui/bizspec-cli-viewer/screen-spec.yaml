@@ -1,0 +1,212 @@
+id: screen-spec
+image: screen-spec.png
+items:
+  - id: breadcrumb
+    name: パンくず
+    kind: display
+    control: リンク列
+    initial: 2. システム / （システム名） / （ユーザーインターフェース名） / 画面仕様
+    items:
+      - id: breadcrumb-ui
+        name: ユーザーインターフェースへのリンク
+        kind: action
+        control: リンク
+        object: user-interface
+        attribute: 名前
+        transitions: [tr-back-ui-from-spec]
+  - id: screen-name
+    name: 画面名
+    kind: display
+    control: 見出し
+    object: screen
+    attribute: 名前
+    type: 文字列
+  - id: screen-description
+    name: 説明
+    kind: display
+    object: screen
+    attribute: 説明
+    type: 文字列
+  - id: screen-image
+    name: 画面イメージ
+    kind: display
+    control: 画像
+    object: screen-spec
+    attribute: 画面イメージ
+    type: PNG、JPEG、GIF、WebP、SVG
+    description: データ URI として HTML に埋め込む。画面イメージを指定していないときは表示しない。
+  - id: item-table
+    name: 画面項目
+    kind: display
+    control: 表
+    description: 画面仕様がないときは表の代わりにメッセージ spec-missing を表示する。
+    items:
+      - id: item-number
+        name: No.
+        kind: display
+        type: 文字列
+        description: 記述順の番号。子の画面項目は「3-1」のように親の番号に続ける。
+      - id: item-name
+        name: 項目名
+        kind: display
+        type: 文字列
+        description: 子の画面項目は字下げして表示する。
+      - id: item-kind
+        name: 区分
+        kind: display
+        object: screen-item
+        attribute: 区分
+        type: 区分
+        description: 入力、表示、操作のいずれか。
+      - id: item-control
+        name: コントロール
+        kind: display
+        object: screen-item
+        attribute: コントロール
+      - id: item-object
+        name: ビジネスオブジェクト・属性
+        kind: display
+        description: 「ビジネスオブジェクト ID / 属性名」の形で表示する。
+      - id: item-type
+        name: 型
+        kind: display
+        object: screen-item
+        attribute: 型・桁
+      - id: item-length
+        name: 桁
+        kind: display
+        object: screen-item
+        attribute: 型・桁
+      - id: item-required
+        name: 必須
+        kind: display
+        object: screen-item
+        attribute: 必須・初期値
+        description: 入力の画面項目だけに「必須」または「任意」を表示する。
+      - id: item-initial
+        name: 初期値
+        kind: display
+        object: screen-item
+        attribute: 必須・初期値
+      - id: item-validations
+        name: 入力チェック
+        kind: display
+        object: screen-item
+        attribute: 入力チェック
+        description: チェックの内容と、その下に参照するメッセージの ID と文言を表示する。その下に、違反する入力値でそのチェックを確かめるシナリオを表示する。
+        items:
+          - id: check-scenario
+            name: 確認シナリオ
+            kind: action
+            control: リンク
+            object: system-use-case-scenario
+            attribute: 名前
+            description: 該当がなく、入力チェックを対象外にしていれば「対象外：理由」を、対象外にしていなければ「確認シナリオなし」を表示する。
+            transitions: [tr-open-ssc-from-spec]
+      - id: item-description
+        name: 説明
+        kind: display
+        type: 文字列
+  - id: operation-table
+    name: 操作
+    kind: display
+    control: 表
+    description: この画面から出る画面遷移と、操作の画面項目が指す全画面共通の画面遷移を表示する。該当がなければメッセージ no-operation を表示する。
+    items:
+      - id: operation-event
+        name: アクターの操作・イベント
+        kind: display
+        object: screen-transition
+        attribute: イベント
+      - id: operation-items
+        name: 画面項目
+        kind: display
+        description: その画面遷移を指す操作の画面項目の名前を並べる。
+      - id: operation-effect
+        name: システムの振る舞い
+        kind: display
+        type: 文字列
+      - id: operation-target
+        name: 遷移先
+        kind: action
+        control: リンク
+        object: screen
+        attribute: 名前
+        description: 遷移先が同じ画面のときは「現在画面を維持」と表示する。
+        transitions: [tr-open-other-screen]
+      - id: operation-scenarios
+        name: 通るシナリオ
+        kind: action
+        control: リンク
+        object: system-use-case-scenario
+        attribute: 名前
+        description: この画面にいる時点でその画面遷移を起こすシナリオを並べる。該当がなければ「—」と表示する。
+        transitions: [tr-open-ssc-from-spec]
+  - id: incoming-table
+    name: この画面へ入る画面遷移
+    kind: display
+    control: 表
+    description: 該当がなければ表ごと表示しない。
+    items:
+      - id: incoming-source
+        name: 遷移元
+        kind: action
+        control: リンク
+        object: screen
+        attribute: 名前
+        description: 全画面共通の画面遷移では「任意の画面」と表示する。
+        transitions: [tr-open-other-screen]
+      - id: incoming-event
+        name: アクターの操作・イベント
+        kind: display
+        object: screen-transition
+        attribute: イベント
+      - id: incoming-effect
+        name: システムの振る舞い
+        kind: display
+        type: 文字列
+  - id: message-table
+    name: メッセージ
+    kind: display
+    control: 表
+    description: メッセージを定義した画面だけに表示する。
+    items:
+      - id: message-id
+        name: ID
+        kind: display
+        type: 文字列
+      - id: message-text
+        name: メッセージ
+        kind: display
+        object: screen-message
+        attribute: 文言
+      - id: message-condition
+        name: 表示条件
+        kind: display
+        object: screen-message
+        attribute: 表示条件
+  - id: use-case-table
+    name: この画面を使うユーザーユースケース
+    kind: display
+    control: 表
+    description: この画面に出入りする画面遷移を範囲に含むユーザーユースケースを表示する。該当がなければ表ごと表示しない。
+    items:
+      - id: use-case-name
+        name: ユーザーユースケース
+        kind: action
+        control: リンク
+        object: system-use-case
+        attribute: 名前
+        transitions: [tr-open-suc-from-spec]
+      - id: use-case-summary
+        name: 概要
+        kind: display
+        object: system-use-case
+        attribute: 概要
+messages:
+  - id: spec-missing
+    text: この画面の画面仕様は未記述です。
+    condition: 画面仕様のファイルがないとき
+  - id: no-operation
+    text: この画面から出る画面遷移はありません。
+    condition: 操作に表示する画面遷移がないとき

@@ -1,0 +1,128 @@
+id: ui-transitions
+image: ui-transitions.png
+items:
+  - id: breadcrumb
+    name: パンくず
+    kind: display
+    control: リンク列
+    initial: 2. システム / （システム名） / 画面遷移
+    items:
+      - id: breadcrumb-system
+        name: システムへのリンク
+        kind: action
+        control: リンク
+        object: system
+        attribute: 名前
+        transitions: [tr-back-sys-detail]
+  - id: ui-name
+    name: ユーザーインターフェース名
+    kind: display
+    control: 見出し
+    object: user-interface
+    attribute: 名前
+    type: 文字列
+  - id: ui-description
+    name: 説明
+    kind: display
+    object: user-interface
+    attribute: 説明
+    type: 文字列
+  - id: state-machine
+    name: ステートマシン図
+    kind: display
+    control: 図（SVG）
+    description: 画面を状態、画面遷移を遷移として表示する。全画面共通の操作は、全画面を囲む複合状態の上部にまとめる。
+  - id: common-transitions
+    name: 内部遷移・ダイレクト遷移（全画面共通）
+    kind: display
+    control: 表
+    description: 遷移元が「*」の画面遷移だけを表示する。該当がなければ表ごと表示しない。
+    items:
+      - id: common-kind
+        name: 種別
+        kind: display
+        type: 区分
+        description: 内部遷移またはローカル遷移（サイドメニュー）。
+      - id: common-event
+        name: アクターの操作・イベント
+        kind: display
+        object: screen-transition
+        attribute: イベント
+        type: 文字列
+      - id: common-effect
+        name: システムの振る舞い
+        kind: display
+        type: 文字列
+      - id: common-target
+        name: 遷移先
+        kind: display
+        object: screen
+        attribute: 名前
+        description: 内部遷移では「現在画面を維持」と表示する。
+  - id: screen-list
+    name: 画面
+    kind: display
+    control: 表
+    items:
+      - id: screen-name
+        name: 画面
+        kind: action
+        control: リンク
+        object: screen
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-screen-spec]
+      - id: screen-description
+        name: 説明
+        kind: display
+        object: screen
+        attribute: 説明
+        type: 文字列
+      - id: screen-internal
+        name: 内部遷移（画面内操作）
+        kind: display
+        object: screen-transition
+        attribute: イベント
+        description: 遷移元と遷移先が同じ画面の画面遷移を表示する。該当する画面遷移がどの画面にもなければ列ごと表示しない。
+      - id: screen-outgoing
+        name: そこから出る画面遷移
+        kind: display
+        object: screen-transition
+        attribute: イベント
+  - id: input-check-coverage
+    name: 入力チェックの確認状況
+    kind: display
+    control: 折りたたみ表
+    object: coverage-report
+    description: 見出しに「確認済み 確認済みの数/対象外を除いた入力チェックの数・対象外 対象外の数」を表示し、開くと画面仕様の入力チェックを未確認、対象外、確認済みの順に並べる。入力チェックがなければ表示しない。
+    items:
+      - id: check-screen
+        name: 画面
+        kind: action
+        control: リンク
+        object: screen
+        attribute: 名前
+        transitions: [tr-open-screen-spec]
+      - id: check-item
+        name: 画面項目
+        kind: display
+        object: screen-item
+        type: 文字列
+      - id: check-rule
+        name: 入力チェック
+        kind: display
+        object: screen-item
+        attribute: 入力チェック
+      - id: check-status
+        name: 状態
+        kind: display
+        type: 区分
+        description: 確認済み、対象外、未確認のいずれか。
+      - id: check-scenarios
+        name: 確認シナリオ・対象外理由
+        kind: action
+        control: リンク
+        object: system-use-case-scenario
+        attribute: 名前
+        description: 違反する入力値でその入力チェックを確かめるシナリオを並べる。対象外なら対象外にした理由を、未確認なら確認シナリオの追加か対象外の宣言が必要なことを表示する。
+        transitions: [tr-open-ssc-from-ui]

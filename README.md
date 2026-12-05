@@ -3,7 +3,7 @@
 業務をモデルとして記述し、「このシステムで業務が回ることを、どこまで確かめれば十分と言えるか」を決定論的に測るためのツールセットです。
 
 > 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力）
-> C#（.NET 10+）による CLI（`validate` / `serve` / `export`）を実装し、`spec/` に置いた bizspec 自身の論理モデル（SSOT）に対して動作を確認しています。
+> C#（.NET 10+）による CLI（`validate` / `serve` / `export` / `export-tests`）を実装し、`spec/` に置いた bizspec 自身の論理モデル（SSOT）に対して動作を確認しています。
 
 ## 使い方
 
@@ -21,6 +21,9 @@ mise run spec:serve
 
 # 配布用・単一自己完結HTMLの書き出し（1ファイルで共有可能）
 mise run spec:export
+
+# システムシナリオを抽象テストケースの CSV（out/test-cases.csv）に書き出す
+mise run spec:tests
 
 # テスト実行
 mise run test

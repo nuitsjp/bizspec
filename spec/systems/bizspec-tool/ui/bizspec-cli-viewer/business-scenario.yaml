@@ -1,0 +1,57 @@
+id: business-scenario
+image: business-scenario.png
+items:
+  - id: back-link
+    name: ビジネスユースケースに戻る
+    kind: action
+    control: リンク
+    transitions: [tr-back-buc]
+  - id: sibling-links
+    name: 前のシナリオ・次のシナリオ
+    kind: action
+    control: リンク
+    description: 同じビジネスユースケースの前後のシナリオを開く。最初と最後のシナリオでは片方だけを表示する。
+    transitions: [tr-sibling-bsc]
+  - id: scenario-name
+    name: シナリオ名
+    kind: display
+    control: 見出し
+    object: business-use-case-scenario
+    attribute: 名前
+    type: 文字列
+  - id: purpose
+    name: 目的
+    kind: display
+    object: business-use-case-scenario
+    attribute: 目的
+    type: 文字列
+  - id: preconditions
+    name: 事前条件
+    kind: display
+    object: business-use-case-scenario
+    attribute: 事前条件
+    type: 文字列の一覧
+  - id: bpmn-diagram
+    name: 通過経路を強調した BPMN 図
+    kind: display
+    control: 図（SVG）
+    description: シナリオが通る作業遷移を強調し、通らない遷移を淡く表示する。
+  - id: steps
+    name: 手順
+    kind: display
+    control: 番号付きリスト
+    object: business-use-case-scenario
+    attribute: 手順
+    type: 文字列の一覧
+  - id: expected
+    name: 期待結果
+    kind: display
+    object: business-use-case-scenario
+    attribute: 期待結果
+    type: 文字列
+  - id: end
+    name: 終わり方
+    kind: display
+    object: end-node
+    attribute: 名前
+    type: 文字列

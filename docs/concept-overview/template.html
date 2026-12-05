@@ -88,6 +88,13 @@ ul.plain li, ol.steps li { margin: 2px 0; }
 .ffr { fill: none; stroke: var(--ink); stroke-width: 1.2; } .fft { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; } .ffn { fill: var(--ink); font-size: 12px; font-weight: 600; }
 .flg { fill: var(--sheet); stroke: var(--rule); stroke-width: 1; } .flt { fill: var(--ink); font-size: 11.5px; }
 .fna { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.wire { padding: 12px; overflow-x: auto; } .wire svg { min-width: 480px; max-width: 600px; }
+.ww { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; } .wh { fill: var(--band); stroke: var(--ink); stroke-width: 1.2; }
+.wi { fill: var(--sheet); stroke: var(--muted); stroke-width: 1; } .wg { fill: none; stroke: var(--muted); stroke-width: 1; }
+.wbp { fill: var(--ink); } .wbs { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; }
+.wl { fill: var(--ink); font-size: 12.5px; } .wv { fill: var(--muted); font-size: 12.5px; } .wtt { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.wbt { fill: var(--sheet); font-size: 12.5px; font-weight: 600; } .wst { fill: var(--ink); font-size: 12.5px; font-weight: 600; }
+.wn { fill: var(--new); } .wnt { fill: var(--sheet); font-size: 10.5px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -110,7 +117,7 @@ ul.plain li, ol.steps li { margin: 2px 0; }
     <div class="scroll">
 <!--SVG-->
     </div>
-    <figcaption>左が論理モデル、右が実装ビューです。ビジネスレイヤーは節点と作業遷移で静的モデルを表し、並行分岐と合流はトークン実行モデルで全枝の完了を検証します（ADR-41）。システムレイヤーはシステム単位でユーザーインターフェースとシステムユースケースを持ちます（ADR-34）。ユーザーインターフェースは画面と画面遷移を持ち、全画面共通の内部遷移も含みます（ADR-39）。ユーザーユースケースはその一部を範囲として指し、サービスユースケースは処理と処理遷移を持ちます。網羅率は単一遷移・連続する2遷移（理由付き対象外宣言）と横断指標で評価します（ADR-40）。実装ビューの要素は破線の矢印で論理モデルの概念を指し、ビジネスオブジェクトの構造はUMLのクラス図で表します（ADR-36）。</figcaption>
+    <figcaption>左が論理モデル、右が実装ビューです。ビジネスレイヤーは節点と作業遷移で静的モデルを表し、並行分岐と合流はトークン実行モデルで全枝の完了を検証します（ADR-41）。システムレイヤーはシステム単位でユーザーインターフェースとシステムユースケースを持ちます（ADR-34）。ユーザーインターフェースは画面と画面遷移を持ち、全画面共通の内部遷移も含みます（ADR-39）。画面は画面仕様を持てます（ADR-43）。画面仕様は画面項目とメッセージを持ち、画面イメージを1つ指せます（ADR-44）。ユーザーユースケースのシナリオは入力値を持てます。入力値は入力先の画面項目を指し、その値で確かめる入力チェックを指せます（ADR-45）。ユーザーユースケースはその一部を範囲として指し、サービスユースケースは処理と処理遷移を持ちます。網羅率は単一遷移・連続する2遷移（理由付き対象外宣言）と横断指標で評価します（ADR-40）。実装ビューの要素は破線の矢印で論理モデルの概念を指し、ビジネスオブジェクトの構造はUMLのクラス図で表します（ADR-36）。画面仕様はUMLでは表さず、表と画面イメージで示します。</figcaption>
   </figure>
 <!--EX-->
 <!--SYSEX-->

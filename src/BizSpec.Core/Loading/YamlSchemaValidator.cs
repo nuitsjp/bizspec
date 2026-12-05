@@ -307,6 +307,9 @@ public static class YamlSchemaValidator
             return "system";
         if (parts.Length == 4 && parts[0] == "systems" && !string.IsNullOrEmpty(parts[1]) && IsYamlFileName(parts[3]))
             return parts[2] switch { "ui" => "ui", "use-cases" => "system-use-case", _ => null };
+        if (parts.Length == 5 && parts[0] == "systems" && !string.IsNullOrEmpty(parts[1]) && parts[2] == "ui"
+            && !string.IsNullOrEmpty(parts[3]) && IsYamlFileName(parts[4]))
+            return "screen";
         return null;
     }
 
@@ -327,7 +330,7 @@ public static class YamlSchemaValidator
         }
         var options = new BuildOptions { Dialect = Dialect.Draft202012, SchemaRegistry = new SchemaRegistry() };
         JsonSchema.FromText(ReadWithVirtualId("common"), options);
-        return new[] { "manifest", "actors", "objects", "task", "business-use-case", "system", "ui", "system-use-case", "class-diagram" }
+        return new[] { "manifest", "actors", "objects", "task", "business-use-case", "system", "ui", "screen", "system-use-case", "class-diagram" }
             .ToDictionary(name => name, name => JsonSchema.FromText(ReadWithVirtualId(name), options));
     }
 }

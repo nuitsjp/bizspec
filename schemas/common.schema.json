@@ -725,6 +725,199 @@
       ],
       "additionalProperties": false
     },
+    "item-validation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "rule": {
+          "$ref": "#/$defs/text"
+        },
+        "message": {
+          "$ref": "#/$defs/id"
+        },
+        "excluded": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "id",
+        "rule"
+      ],
+      "additionalProperties": false
+    },
+    "screen-item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "input",
+            "display",
+            "action"
+          ]
+        },
+        "control": {
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/id"
+        },
+        "attribute": {
+          "$ref": "#/$defs/text"
+        },
+        "type": {
+          "type": "string"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "$ref": "#/$defs/text"
+            }
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "initial": {
+          "type": "string"
+        },
+        "validations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item-validation"
+          },
+          "minItems": 1
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "description": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/screen-item"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "attribute": [
+          "object"
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "input"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "else": {
+            "properties": {
+              "required": false,
+              "validations": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "action"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "else": {
+            "properties": {
+              "transitions": false
+            }
+          }
+        }
+      ]
+    },
+    "screen-message": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "$ref": "#/$defs/text"
+        },
+        "condition": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "screen-spec": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*[.](png|jpg|jpeg|gif|webp|svg)$"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/screen-item"
+          },
+          "minItems": 1
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/screen-message"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "items"
+      ],
+      "additionalProperties": false
+    },
     "service-node": {
       "type": "object",
       "properties": {
@@ -879,6 +1072,49 @@
         }
       ]
     },
+    "scenario-input-value": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/id"
+        },
+        "value": {
+          "type": "string"
+        },
+        "violates": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "item",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "scenario-input": {
+      "type": "object",
+      "properties": {
+        "transition": {
+          "$ref": "#/$defs/id"
+        },
+        "occurrence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scenario-input-value"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "transition",
+        "values"
+      ],
+      "additionalProperties": false
+    },
     "system-scenario": {
       "type": "object",
       "properties": {
@@ -912,6 +1148,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/scenario-step"
+          },
+          "minItems": 0
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scenario-input"
           },
           "minItems": 0
         },
@@ -1074,7 +1317,14 @@
             "properties": {
               "ui": false,
               "scope": false,
-              "entry": false
+              "entry": false,
+              "scenarios": {
+                "items": {
+                  "properties": {
+                    "inputs": false
+                  }
+                }
+              }
             }
           }
         }

@@ -1,0 +1,123 @@
+id: business-uc
+image: business-uc.png
+items:
+  - id: breadcrumb
+    name: パンくず
+    kind: display
+    control: リンク列
+    initial: 1. ビジネス / ビジネスユースケース
+  - id: use-case-name
+    name: ビジネスユースケース名
+    kind: display
+    control: 見出し
+    object: business-use-case
+    attribute: 名前
+    type: 文字列
+  - id: facts
+    name: 概要欄
+    kind: display
+    control: 定義リスト
+    items:
+      - id: summary
+        name: 概要
+        kind: display
+        object: business-use-case
+        attribute: 概要
+        type: 文字列
+      - id: trigger
+        name: きっかけ
+        kind: display
+        object: business-use-case
+        attribute: きっかけ
+        type: 文字列
+      - id: preconditions
+        name: 事前条件
+        kind: display
+        object: business-use-case
+        attribute: 事前条件
+        type: 文字列の一覧
+      - id: postconditions
+        name: 事後条件
+        kind: display
+        object: end-node
+        attribute: 事後条件
+        description: 終点ごとに名前と事後条件を表示する。
+  - id: bpmn-diagram
+    name: BPMN 図
+    kind: display
+    control: 図（SVG）
+    object: business-use-case
+    description: 作業をレーンに置き、確認済みの経路を色で示す。網羅状況のバッジと、拡大・縮小・リセット・全画面の操作を持つ。
+  - id: scenario-list
+    name: シナリオ一覧
+    kind: display
+    control: 表
+    items:
+      - id: scenario-name
+        name: シナリオ
+        kind: action
+        control: リンク
+        object: business-use-case-scenario
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-bsc]
+      - id: scenario-purpose
+        name: 目的
+        kind: display
+        object: business-use-case-scenario
+        attribute: 目的
+        type: 文字列
+      - id: scenario-end
+        name: 終わり方
+        kind: display
+        object: end-node
+        attribute: 名前
+        type: 文字列
+  - id: coverage-details
+    name: 網羅状況の詳細
+    kind: display
+    control: 折りたたみ
+    object: coverage-report
+    initial: 閉じた状態
+    description: 連続する2遷移の組ごとに、経由する作業・節点、前後の遷移、状態、確認シナリオまたは対象外の理由を表示する。
+  - id: task-table
+    name: 作業
+    kind: display
+    control: 表
+    items:
+      - id: task-name
+        name: 作業
+        kind: display
+        object: task
+        attribute: 名前
+        type: 文字列
+      - id: task-kind
+        name: 種類
+        kind: display
+        type: 区分
+      - id: task-actor
+        name: 担い手
+        kind: display
+        object: actor
+        attribute: 名前
+      - id: task-summary
+        name: 概要
+        kind: display
+        object: task
+        attribute: 概要
+      - id: task-preconditions
+        name: 事前条件
+        kind: display
+        object: task
+        attribute: 事前条件
+      - id: task-outcomes
+        name: 作業結果と事後条件
+        kind: display
+        object: task-outcome
+        attribute: 事後条件
+  - id: related-details
+    name: アクター・扱う情報の詳細
+    kind: display
+    control: 折りたたみ
+    initial: 閉じた状態
+    description: このビジネスユースケースに登場するアクターと、作業が扱うビジネスオブジェクトの説明と状態を表示する。

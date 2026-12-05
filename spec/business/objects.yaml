@@ -402,6 +402,24 @@ objects:
         kind: association
         label: 選ぶ（処理）
         multiplicity: "0..*"
+      - to: scenario-input
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+
+  - id: scenario-input
+    name: 入力値
+    group: システムレイヤー
+    description: ユーザーユースケースのシナリオで、画面遷移を起こす前にその時点の画面へ入力する値。違反する入力チェックを指せば、その入力チェックを確かめるシナリオになる。
+    attributes:
+      - name: 入力後の画面遷移
+      - name: 値
+      - name: 確かめる入力チェック
+    relations:
+      - to: screen-item
+        kind: association
+        label: 入力する
+        multiplicity: "1"
 
   - id: user-interface
     name: ユーザーインターフェース
@@ -428,6 +446,56 @@ objects:
     attributes:
       - name: 名前
       - name: 説明
+    relations:
+      - to: screen-spec
+        kind: composition
+        label: 持つ
+        multiplicity: "0..1"
+
+  - id: screen-spec
+    name: 画面仕様
+    group: システムレイヤー
+    description: 1画面1ファイルで記述する詳細設計の水準の仕様。画面項目とメッセージを持ち、画面イメージを1つ指せる。
+    attributes:
+      - name: 画面イメージ
+    relations:
+      - to: screen-item
+        kind: composition
+        label: 持つ
+        multiplicity: "1..*"
+      - to: screen-message
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+
+  - id: screen-item
+    name: 画面項目
+    group: システムレイヤー
+    description: 画面に並ぶ入力・表示・操作の項目。表の列やまとまりは子の画面項目で表す。
+    attributes:
+      - name: 区分
+      - name: コントロール
+      - name: 型・桁
+      - name: 必須・初期値
+      - name: 入力チェック
+      - name: 子項目
+    relations:
+      - to: business-object
+        kind: association
+        label: 対応する
+        multiplicity: "0..1"
+      - to: screen-transition
+        kind: association
+        label: 起こす
+        multiplicity: "0..*"
+
+  - id: screen-message
+    name: メッセージ
+    group: システムレイヤー
+    description: 画面に表示する文言と表示条件。
+    attributes:
+      - name: 文言
+      - name: 表示条件
 
   - id: screen-transition
     name: 画面遷移

@@ -81,6 +81,7 @@ public sealed class SingleFileHtmlBuilder
         // 2. Systems overview + each system (2.1, 2.2, ...)
         if (orderedSystems.Count > 0)
         {
+            var inputCoverage = CoverageEvaluator.EvaluateInputValidationCoverage(model);
             sb.Append("<article class=\"view\" data-route=\"/systems\">");
             sb.Append(RenderSystemsOverview(orderedSystems, tasksById, isDevMode));
             sb.Append("</article>");
@@ -98,8 +99,16 @@ public sealed class SingleFileHtmlBuilder
                 foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
                 {
                     sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(sysRoute)}/ui/{SvgHelper.Esc(ui.Id)}\">");
-                    sb.Append(RenderUserInterface(sys, sysNumber, ui, isDevMode));
+                    sb.Append(RenderUserInterface(sys, sysNumber, ui, inputCoverage, isDevMode));
                     sb.Append("</article>");
+
+                    var uiRoute = $"{sysRoute}/ui/{ui.Id}";
+                    foreach (var screen in ui.Screens)
+                    {
+                        sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(ScreenRoute(sys, ui, screen.Id))}\" data-parent-route=\"{SvgHelper.Esc(uiRoute)}\">");
+                        sb.Append(RenderScreenSpecPage(sys, sysNumber, ui, screen, inputCoverage, isDevMode));
+                        sb.Append("</article>");
+                    }
                 }
 
                 foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
@@ -213,17 +222,14 @@ public sealed class SingleFileHtmlBuilder
                     sb.Append("<div class=\"nav-subchildren nav-branch\">");
                     if (sys.UserInterfaces.Count == 1)
                     {
-                        var ui = sys.UserInterfaces[0];
-                        var uiRoute = $"{sysRoute}/ui/{ui.Id}";
-                        sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(uiRoute)}\" href=\"#{SvgHelper.Esc(uiRoute)}\">画面遷移</a></div>");
+                        AppendUiNav(sb, sys, sys.UserInterfaces[0], "画面遷移", toggleChevron);
                     }
                     else if (sys.UserInterfaces.Count > 1)
                     {
                         sb.Append("<div class=\"nav-subheading\">画面遷移</div>");
                         foreach (var ui in sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
                         {
-                            var uiRoute = $"{sysRoute}/ui/{ui.Id}";
-                            sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(uiRoute)}\" href=\"#{SvgHelper.Esc(uiRoute)}\">{SvgHelper.Esc(ui.Name)}</a></div>");
+                            AppendUiNav(sb, sys, ui, ui.Name, toggleChevron);
                         }
                     }
                     foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
@@ -487,9 +493,10 @@ public sealed class SingleFileHtmlBuilder
         }
 
         sb.Append("<h2>ビジネスオブジェクト一覧</h2>");
+        var screenItemRefs = ScreenItemRefsByObject(model, objectsById);
         if (groups.Count <= 1)
         {
-            sb.Append(RenderObjectTable(model.Objects, objectsById, isDevMode));
+            sb.Append(RenderObjectTable(model.Objects, objectsById, screenItemRefs, isDevMode));
         }
         else
         {
@@ -500,7 +507,7 @@ public sealed class SingleFileHtmlBuilder
                     .ToList();
                 if (groupObjs.Count == 0) continue;
                 sb.Append($"<h3>{SvgHelper.Esc(g)}</h3>");
-                sb.Append(RenderObjectTable(groupObjs, objectsById, isDevMode));
+                sb.Append(RenderObjectTable(groupObjs, objectsById, screenItemRefs, isDevMode));
             }
         }
 
@@ -508,9 +515,48 @@ public sealed class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
+    // 画面項目が指すビジネスオブジェクトと属性から、画面項目への逆引きを作る。
+    // 継承元で定義した属性は、その属性を定義したビジネスオブジェクトに集める。
+    private static Dictionary<string, List<(string? Attribute, string Html)>> ScreenItemRefsByObject(
+        BizSpecModel model,
+        Dictionary<string, BusinessObject> objectsById)
+    {
+        var result = new Dictionary<string, List<(string? Attribute, string Html)>>(StringComparer.Ordinal);
+        foreach (var sys in model.Systems.OrderBy(x => x.Id, StringComparer.Ordinal))
+        {
+            foreach (var ui in sys.UserInterfaces.OrderBy(x => x.Id, StringComparer.Ordinal))
+            {
+                var screensById = ui.Screens.ToDictionary(x => x.Id, StringComparer.Ordinal);
+                foreach (var spec in ui.ScreenSpecs.Where(x => screensById.ContainsKey(x.Id)))
+                {
+                    foreach (var item in ModelValidator.FlattenItems(spec.Items).Where(x => !string.IsNullOrEmpty(x.Object)))
+                    {
+                        var owner = item.Object!;
+                        if (!string.IsNullOrEmpty(item.Attribute))
+                        {
+                            var visited = new HashSet<string>(StringComparer.Ordinal);
+                            for (var cur = owner; cur is not null && visited.Add(cur) && objectsById.TryGetValue(cur, out var o); cur = o.Extends)
+                            {
+                                if (o.Attributes.Any(a => string.Equals(a.Name, item.Attribute, StringComparison.Ordinal)))
+                                {
+                                    owner = cur;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!result.TryGetValue(owner, out var refs)) result[owner] = refs = [];
+                        refs.Add((item.Attribute, $"{ScreenLink(sys, ui, screensById[spec.Id])}「{SvgHelper.Esc(item.Name)}」（{FormatItemKind(item.Kind)}）"));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
     private static string RenderObjectTable(
         IEnumerable<BusinessObject> items,
         Dictionary<string, BusinessObject> objectsById,
+        Dictionary<string, List<(string? Attribute, string Html)>> screenItemRefs,
         bool isDevMode) =>
         RenderTable(
             ["ビジネスオブジェクト", "説明", "主要属性・関係", "状態軸"],
@@ -525,11 +571,25 @@ public sealed class SingleFileHtmlBuilder
                 {
                     nameHtml,
                     Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
-                    FormatObjectStructure(o, objectsById, isDevMode),
+                    JoinCellParts(FormatObjectStructure(o, objectsById, isDevMode), FormatScreenItemRefs(o, screenItemRefs)),
                     FormatObjectStates(o, isDevMode),
                 };
             }),
             firstColName: true);
+
+    private static string JoinCellParts(string structure, string refs) =>
+        refs.Length == 0 ? structure : structure == "—" ? refs : structure + refs;
+
+    private static string FormatScreenItemRefs(BusinessObject obj, Dictionary<string, List<(string? Attribute, string Html)>> screenItemRefs)
+    {
+        if (!screenItemRefs.TryGetValue(obj.Id, out var refs)) return "";
+        var lines = refs
+            .GroupBy(r => r.Attribute ?? "")
+            .OrderBy(g => g.Key.Length == 0 ? 1 : 0)
+            .ThenBy(g => obj.Attributes.FindIndex(a => string.Equals(a.Name, g.Key, StringComparison.Ordinal)))
+            .Select(g => $"{(g.Key.Length == 0 ? "（属性の指定なし）" : SvgHelper.Esc(g.Key))}：{string.Join("、", g.Select(r => r.Html))}");
+        return $"<div class=\"outcome-item\"><b>画面項目</b>：<div class=\"obj-rels\">{string.Join("<br>", lines)}</div></div>";
+    }
 
     private static string FormatObjectStructure(BusinessObject obj, Dictionary<string, BusinessObject> objectsById, bool isDevMode)
     {
@@ -819,7 +879,7 @@ public sealed class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private string RenderUserInterface(SystemDefinition sys, string sysNumber, UserInterface ui, bool isDevMode)
+    private string RenderUserInterface(SystemDefinition sys, string sysNumber, UserInterface ui, InputValidationCoverageReport inputCoverage, bool isDevMode)
     {
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
@@ -874,7 +934,7 @@ public sealed class SingleFileHtmlBuilder
                 ["画面", "説明", "内部遷移（画面内操作）", "そこから出る画面遷移"],
                 ui.Screens.Select(s => new[]
                 {
-                    Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
+                    ScreenLink(sys, ui, s),
                     Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
                     screenInternals.TryGetValue(s.Id, out var ints)
                         ? string.Join("、", ints.Select(t => FormatEditableTransitionLabel(t, ui.SourceFile, isDevMode)))
@@ -891,7 +951,7 @@ public sealed class SingleFileHtmlBuilder
                 ["画面", "説明", "そこから出る画面遷移"],
                 ui.Screens.Select(s => new[]
                 {
-                    Editable(s.Name, ui.SourceFile, ["screens", $"id={s.Id}", "name"], isDevMode),
+                    ScreenLink(sys, ui, s),
                     Editable(s.Description, ui.SourceFile, ["screens", $"id={s.Id}", "description"], isDevMode),
                     outgoing.TryGetValue(s.Id, out var evs)
                         ? string.Join("、", evs.Select(t => FormatEditableTransitionLabel(t, ui.SourceFile, isDevMode)))
@@ -900,9 +960,301 @@ public sealed class SingleFileHtmlBuilder
                 firstColName: true));
         }
 
+        sb.Append(RenderInputValidationCoverage(inputCoverage, ui));
         sb.Append("</section>");
         return sb.ToString();
     }
+
+    // 画面遷移のメニュー項目を開くと、その下に画面の一覧（各画面の画面仕様へのリンク）を表示する
+    private static void AppendUiNav(StringBuilder sb, SystemDefinition sys, UserInterface ui, string label, string toggleChevron)
+    {
+        var uiRoute = $"/systems/{sys.Id}/ui/{ui.Id}";
+        sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"ui:{SvgHelper.Esc(sys.Id)}:{SvgHelper.Esc(ui.Id)}\">");
+        sb.Append("<div class=\"nav-row\">");
+        sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(label)} の画面を開閉\">{toggleChevron}</button>");
+        sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(uiRoute)}\" href=\"#{SvgHelper.Esc(uiRoute)}\">{SvgHelper.Esc(label)}</a>");
+        sb.Append("</div>");
+        sb.Append("<div class=\"nav-branch nav-scenarios\">");
+        foreach (var screen in ui.Screens)
+        {
+            var route = ScreenRoute(sys, ui, screen.Id);
+            sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(route)}\" href=\"#{SvgHelper.Esc(route)}\">{SvgHelper.Esc(screen.Name)}</a>");
+        }
+        sb.Append("</div></div>");
+    }
+
+    private static string ScreenRoute(SystemDefinition sys, UserInterface ui, string screenId) =>
+        $"/systems/{sys.Id}/ui/{ui.Id}/screens/{screenId}";
+
+    private static string ScreenLink(SystemDefinition sys, UserInterface ui, Screen screen) =>
+        $"<a href=\"#{SvgHelper.Esc(ScreenRoute(sys, ui, screen.Id))}\">{SvgHelper.Esc(screen.Name)}</a>";
+
+    private static string RenderScreenSpecPage(
+        SystemDefinition sys,
+        string sysNumber,
+        UserInterface ui,
+        Screen screen,
+        InputValidationCoverageReport inputCoverage,
+        bool isDevMode)
+    {
+        var spec = ui.ScreenSpecs.FirstOrDefault(s => string.Equals(s.Id, screen.Id, StringComparison.Ordinal));
+        var screensById = ui.Screens.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        var uiRoute = $"/systems/{sys.Id}/ui/{ui.Id}";
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append($"<div class=\"eyebrow\"><a href=\"#/systems\">2. システム</a> / <a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{sysNumber} {SvgHelper.Esc(sys.Name)}</a> / <a href=\"#{SvgHelper.Esc(uiRoute)}\">{SvgHelper.Esc(ui.Name)}</a> / 画面仕様</div>");
+        sb.Append($"<h1>{Editable(screen.Name, ui.SourceFile, ["screens", $"id={screen.Id}", "name"], isDevMode)}</h1>");
+        if (!string.IsNullOrWhiteSpace(screen.Description) || isDevMode)
+        {
+            sb.Append($"<p class=\"lead\">{Editable(screen.Description, ui.SourceFile, ["screens", $"id={screen.Id}", "description"], isDevMode)}</p>");
+        }
+        sb.Append("</header>");
+
+        sb.Append("<section class=\"section\">");
+        if (spec is null)
+        {
+            sb.Append("<p class=\"note\">この画面の画面仕様は未記述です。</p>");
+        }
+        else
+        {
+            if (spec.ImageData is { } image)
+            {
+                sb.Append("<h2>画面イメージ</h2>");
+                sb.Append("<figure class=\"screen-image\"><div class=\"screen-frame\">");
+                sb.Append($"<div class=\"screen-frame-bar\" aria-hidden=\"true\"><span class=\"screen-frame-dots\"><i></i><i></i><i></i></span><span class=\"screen-frame-title\">{SvgHelper.Esc(screen.Name)}</span></div>");
+                sb.Append($"<img src=\"data:{image.MediaType};base64,{Convert.ToBase64String(image.Content)}\" alt=\"{SvgHelper.Esc(screen.Name)}の画面イメージ\">");
+                sb.Append("</div></figure>");
+            }
+
+            sb.Append("<h2>画面項目</h2>");
+            var rows = new List<string[]>();
+            AppendScreenItemRows(rows, spec.Items, [], "", spec, ValidationConfirmations(inputCoverage, ui, screen.Id), isDevMode);
+            sb.Append(RenderTable(
+                ["No.", "項目名", "区分", "コントロール", "ビジネスオブジェクト・属性", "型", "桁", "必須", "初期値", "入力チェック", "説明"],
+                rows));
+        }
+
+        var actionItemsByTransition = spec is null
+            ? new Dictionary<string, List<ScreenItem>>(StringComparer.Ordinal)
+            : ModelValidator.FlattenItems(spec.Items)
+                .SelectMany(i => i.Transitions.Select(t => (Transition: t, Item: i)))
+                .GroupBy(x => x.Transition, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Item).ToList(), StringComparer.Ordinal);
+        var operations = ui.Transitions
+            .Where(t => string.Equals(t.From, screen.Id, StringComparison.Ordinal)
+                        || (t.From == "*" && actionItemsByTransition.ContainsKey(t.Id)))
+            .ToList();
+        sb.Append("<h2>操作</h2>");
+        if (operations.Count == 0)
+        {
+            sb.Append("<p class=\"note\">この画面から出る画面遷移はありません。</p>");
+        }
+        else
+        {
+            var passing = PassingScenarios(sys, ui, screen.Id);
+            sb.Append(RenderTable(
+                ["アクターの操作・イベント", "画面項目", "システムの振る舞い", "遷移先", "通るシナリオ"],
+                operations.Select(t => new[]
+                {
+                    Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode),
+                    actionItemsByTransition.TryGetValue(t.Id, out var items) ? SvgHelper.Esc(string.Join("、", items.Select(i => i.Name))) : "—",
+                    string.IsNullOrWhiteSpace(t.Effect) && !isDevMode ? "—" : Editable(t.Effect ?? "", ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode),
+                    t.To == "*" || string.Equals(t.To, screen.Id, StringComparison.Ordinal)
+                        ? "現在画面を維持"
+                        : screensById.TryGetValue(t.To, out var dest) ? ScreenLink(sys, ui, dest) : SvgHelper.Esc(t.To),
+                    passing.TryGetValue(t.Id, out var links) ? string.Join("<br>", links) : "—",
+                }),
+                firstColName: true));
+        }
+
+        var incoming = ui.Transitions
+            .Where(t => string.Equals(t.To, screen.Id, StringComparison.Ordinal) && !string.Equals(t.From, screen.Id, StringComparison.Ordinal))
+            .ToList();
+        if (incoming.Count > 0)
+        {
+            sb.Append("<h2>この画面へ入る画面遷移</h2>");
+            sb.Append(RenderTable(
+                ["遷移元", "アクターの操作・イベント", "システムの振る舞い"],
+                incoming.Select(t => new[]
+                {
+                    t.From == "*" ? "任意の画面" : screensById.TryGetValue(t.From, out var src) ? ScreenLink(sys, ui, src) : SvgHelper.Esc(t.From),
+                    SvgHelper.Esc(t.Event),
+                    string.IsNullOrWhiteSpace(t.Effect) ? "—" : SvgHelper.Esc(t.Effect),
+                }),
+                firstColName: true));
+        }
+
+        if (spec is not null && spec.Messages.Count > 0)
+        {
+            sb.Append("<h2>メッセージ</h2>");
+            sb.Append(RenderTable(
+                ["ID", "メッセージ", "表示条件"],
+                spec.Messages.Select(m => new[]
+                {
+                    $"<span class=\"nowrap\">{SvgHelper.Esc(m.Id)}</span>",
+                    Editable(m.Text, spec.SourceFile, ["messages", $"id={m.Id}", "text"], isDevMode),
+                    string.IsNullOrWhiteSpace(m.Condition) && !isDevMode ? "—" : Editable(m.Condition ?? "", spec.SourceFile, ["messages", $"id={m.Id}", "condition"], isDevMode),
+                })));
+        }
+
+        var screenTransitionIds = ui.Transitions
+            .Where(t => string.Equals(t.From, screen.Id, StringComparison.Ordinal) || string.Equals(t.To, screen.Id, StringComparison.Ordinal))
+            .Select(t => t.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var useCases = sys.SystemUseCases
+            .Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal) && u.Scope.Any(screenTransitionIds.Contains))
+            .OrderBy(u => u.Id, StringComparer.Ordinal)
+            .ToList();
+        if (useCases.Count > 0)
+        {
+            sb.Append("<h2>この画面を使うユーザーユースケース</h2>");
+            sb.Append(RenderTable(
+                ["ユーザーユースケース", "概要"],
+                useCases.Select(u => new[]
+                {
+                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(u.Id)}\">{SvgHelper.Esc(u.Name)}</a>",
+                    SvgHelper.Esc(u.Summary),
+                }),
+                firstColName: true));
+        }
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    // この画面にいる時点で画面遷移を起こすシナリオへのリンクを、画面遷移ごとに集める
+    private static Dictionary<string, List<string>> PassingScenarios(SystemDefinition sys, UserInterface ui, string screenId)
+    {
+        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var suc in sys.SystemUseCases.Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal)).OrderBy(u => u.Id, StringComparer.Ordinal))
+        {
+            foreach (var sc in suc.Scenarios)
+            {
+                var screens = ScenarioInputAnalyzer.ScreensAtSteps(sc, ui);
+                if (screens is null) continue;
+                var link = $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}\">{SvgHelper.Esc(sc.Name)}</a>";
+                for (var i = 0; i < sc.Path.Count; i++)
+                {
+                    if (!string.Equals(screens[i], screenId, StringComparison.Ordinal)) continue;
+                    if (!result.TryGetValue(sc.Path[i], out var links)) result[sc.Path[i]] = links = [];
+                    if (!links.Contains(link)) links.Add(link);
+                }
+            }
+        }
+        return result;
+    }
+
+    // 画面の入力チェックごとに、違反する入力値でそれを確かめるシナリオへのリンクを集める（ADR-45、ADR-47）
+    private static Dictionary<(string Item, string Validation), List<string>> ValidationConfirmations(InputValidationCoverageReport report, UserInterface ui, string screenId) =>
+        report.Entries
+            .Where(e => ReferenceEquals(e.Ui, ui) && string.Equals(e.Screen.Id, screenId, StringComparison.Ordinal) && e.Status == PairCoverageStatus.Covered)
+            .GroupBy(e => (e.Item.Id, e.Validation.Id))
+            .ToDictionary(g => g.Key, g => g.First().ConfirmedBy.Select(x => ScenarioLink(g.First(), x.UseCase, x.Scenario)).ToList());
+
+    private static string ScenarioLink(InputValidationEntry e, SystemUseCase suc, SystemScenario sc) =>
+        $"<a href=\"#/systems/{SvgHelper.Esc(e.System.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}\">{SvgHelper.Esc(sc.Name)}</a>";
+
+    // ユーザーインターフェースの入力チェックを、確認シナリオまたは対象外理由とともに一覧する（ADR-47、ADR-49）
+    private static string RenderInputValidationCoverage(InputValidationCoverageReport report, UserInterface ui)
+    {
+        var entries = report.Entries.Where(e => ReferenceEquals(e.Ui, ui)).ToList();
+        if (entries.Count == 0) return "";
+        var uiReport = new InputValidationCoverageReport(entries);
+        var sb = new StringBuilder();
+        sb.Append($"<details class=\"ref-fold\"><summary>入力チェックの確認状況（確認済み {uiReport.Covered}/{uiReport.EffectiveTotal}・対象外 {uiReport.Excluded}）</summary>");
+        sb.Append(RenderTable(
+            ["画面", "画面項目", "入力チェック", "状態", "確認シナリオ・対象外理由"],
+            entries
+                .OrderBy(e => e.Status switch
+                {
+                    PairCoverageStatus.Uncovered => 0,
+                    PairCoverageStatus.Excluded => 1,
+                    _ => 2,
+                })
+                .Select(e => new[]
+                {
+                    ScreenLink(e.System, ui, e.Screen),
+                    SvgHelper.Esc(e.Item.Name),
+                    SvgHelper.Esc(e.Validation.Rule),
+                    e.Status switch
+                    {
+                        PairCoverageStatus.Covered => "<span class=\"cov-badge cov-ok\">確認済み</span>",
+                        PairCoverageStatus.Excluded => "<span class=\"cov-badge cov-muted\">対象外</span>",
+                        _ => "<span class=\"cov-badge cov-warn\">未確認</span>",
+                    },
+                    e.Status switch
+                    {
+                        PairCoverageStatus.Covered => string.Join("<br>", e.ConfirmedBy.Select(x => ScenarioLink(e, x.UseCase, x.Scenario))),
+                        PairCoverageStatus.Excluded => SvgHelper.Esc(e.Validation.Excluded ?? ""),
+                        _ => "<span class=\"step-empty\">確認シナリオの追加または理由付きの対象外宣言が必要</span>",
+                    },
+                }),
+            firstColName: true));
+        sb.Append("</details>");
+        return sb.ToString();
+    }
+
+    private static void AppendScreenItemRows(
+        List<string[]> rows,
+        IReadOnlyList<ScreenItem> items,
+        string[] parentPath,
+        string parentNumber,
+        ScreenSpec spec,
+        Dictionary<(string Item, string Validation), List<string>> confirmations,
+        bool isDevMode)
+    {
+        var messagesById = spec.Messages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var number = parentNumber.Length == 0 ? (i + 1).ToString() : $"{parentNumber}-{i + 1}";
+            string[] path = [.. parentPath, "items", $"id={item.Id}"];
+            string Field(string? value, string key) =>
+                string.IsNullOrWhiteSpace(value) && !isDevMode ? "—" : Editable(value ?? "", spec.SourceFile, [.. path, key], isDevMode);
+
+            var objectCell = string.IsNullOrEmpty(item.Object)
+                ? "—"
+                : SvgHelper.Esc(item.Object) + (string.IsNullOrEmpty(item.Attribute) ? "" : " / " + SvgHelper.Esc(item.Attribute));
+            var validationCell = item.Validations.Count == 0
+                ? "—"
+                : "<ul class=\"plain\">" + string.Concat(item.Validations.Select((v, vi) =>
+                {
+                    var rule = Editable(v.Rule, spec.SourceFile, [.. path, "validations", vi.ToString(), "rule"], isDevMode);
+                    var message = !string.IsNullOrEmpty(v.Message) && messagesById.TryGetValue(v.Message, out var m)
+                        ? $"<br><span class=\"note-inline\">{SvgHelper.Esc(m.Id)}：{SvgHelper.Esc(m.Text)}</span>"
+                        : "";
+                    var confirmed = confirmations.TryGetValue((item.Id, v.Id), out var links)
+                        ? $"<br><span class=\"note-inline\">確認シナリオ：{string.Join("、", links)}</span>"
+                        : v.Excluded is not null
+                            ? $"<br><span class=\"note-inline\">対象外：{Editable(v.Excluded, spec.SourceFile, [.. path, "validations", vi.ToString(), "excluded"], isDevMode)}</span>"
+                            : "<br><span class=\"note-inline\">確認シナリオなし</span>";
+                    return $"<li>{rule}{message}{confirmed}</li>";
+                })) + "</ul>";
+            var indent = parentPath.Length == 0 ? "" : $" style=\"padding-left:{parentPath.Length / 2 * 16}px\"";
+            rows.Add(
+            [
+                $"<span class=\"nowrap\">{number}</span>",
+                $"<span class=\"item-name\"{indent}>{Editable(item.Name, spec.SourceFile, [.. path, "name"], isDevMode)}</span>",
+                $"<span class=\"nowrap\">{FormatItemKind(item.Kind)}</span>",
+                "<span class=\"item-short\">" + Field(item.Control, "control") + "</span>",
+                objectCell,
+                "<span class=\"item-short\">" + Field(item.Type, "type") + "</span>",
+                Field(item.Length, "length"),
+                item.Required is null ? "—" : item.Required.Value ? "必須" : "任意",
+                Field(item.Initial, "initial"),
+                validationCell,
+                Field(item.Description, "description"),
+            ]);
+            AppendScreenItemRows(rows, item.Items, path, number, spec, confirmations, isDevMode);
+        }
+    }
+
+    private static string FormatItemKind(string kind) => kind switch
+    {
+        "input" => "入力",
+        "display" => "表示",
+        "action" => "操作",
+        _ => kind,
+    };
 
     private string RenderSystemUseCase(
         BizSpecModel model,
@@ -1101,6 +1453,11 @@ public sealed class SingleFileHtmlBuilder
 
         sb.Append(RenderDiagramCard(sysFrameTitle, diagramSvg, ""));
 
+        if (suc.Kind == "user")
+        {
+            sb.Append(RenderScenarioScreenSteps(sys, sys.UserInterfaces.First(u => u.Id == suc.Ui), sc, suc.SourceFile, isDevMode));
+        }
+
         sb.Append("<h2>手順と期待結果</h2>");
         sb.Append("<dl class=\"facts\">");
         sb.Append("<dt>手順</dt><dd>");
@@ -1110,6 +1467,54 @@ public sealed class SingleFileHtmlBuilder
         sb.Append($"<dt>終わり方</dt><dd>作業結果「{SvgHelper.Esc(ocName)}」</dd>");
         sb.Append("</dl>");
         sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    // シナリオが通る画面遷移ごとに、その時点の画面・入力値・操作の画面項目・遷移先を並べる（ADR-45）
+    private static string RenderScenarioScreenSteps(SystemDefinition sys, UserInterface ui, SystemScenario sc, string sourceFile, bool isDevMode)
+    {
+        var steps = ScenarioInputAnalyzer.ScreenSteps(sc, ui);
+        if (steps is null) return "";
+        var screensById = ui.Screens.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        var specsById = ui.ScreenSpecs.ToDictionary(s => s.Id, StringComparer.Ordinal);
+
+        string ScreenCell(string? id) =>
+            id is null ? "任意の画面" : screensById.TryGetValue(id, out var screen) ? ScreenLink(sys, ui, screen) : SvgHelper.Esc(id);
+
+        string InputCell(ScenarioScreenStep step)
+        {
+            var lines = step.Inputs.Select(x =>
+            {
+                var valueHtml = string.IsNullOrEmpty(x.Value.Value) && !isDevMode
+                    ? "（未入力）"
+                    : Editable(x.Value.Value, sourceFile, ["scenarios", $"id={sc.Id}", "inputs", x.InputIndex.ToString(), "values", x.ValueIndex.ToString(), "value"], isDevMode);
+                var line = $"{SvgHelper.Esc(x.Item.Name)}：{valueHtml}";
+                if (x.Violates is { } v)
+                {
+                    var message = !string.IsNullOrEmpty(v.Message)
+                                  && specsById.TryGetValue(x.ScreenId, out var spec)
+                                  && spec.Messages.FirstOrDefault(m => string.Equals(m.Id, v.Message, StringComparison.Ordinal)) is { } m
+                        ? $"（{SvgHelper.Esc(m.Id)}：{SvgHelper.Esc(m.Text)}）"
+                        : "";
+                    line += $"<br><span class=\"note-inline\">入力チェック違反：{SvgHelper.Esc(v.Rule)}{message}</span>";
+                }
+                return $"<li>{line}</li>";
+            }).ToList();
+            return lines.Count == 0 ? "—" : "<ul class=\"plain\">" + string.Concat(lines) + "</ul>";
+        }
+
+        var rows = steps.Select(step => new[]
+        {
+            $"<span class=\"nowrap\">{step.Step + 1}</span>",
+            ScreenCell(step.ScreenId),
+            InputCell(step),
+            step.OperationItems.Count == 0 ? "—" : SvgHelper.Esc(string.Join("、", step.OperationItems.Select(i => i.Name))),
+            SvgHelper.Esc(step.Transition.Event),
+            step.StaysOnScreen ? "現在画面を維持" : ScreenCell(step.Transition.To),
+        });
+        var sb = new StringBuilder();
+        sb.Append("<h2>画面と操作</h2>");
+        sb.Append(RenderTable(["#", "画面", "入力値", "操作の画面項目", "アクターの操作・イベント", "遷移先"], rows));
         return sb.ToString();
     }
 
@@ -2052,6 +2457,16 @@ public sealed class SingleFileHtmlBuilder
         th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
         th{background:#f1f5f9;font-weight:700;white-space:nowrap}
         .col-name{min-width:185px}
+        .screen-image{margin:8px 0 18px;padding:24px;border-radius:8px;background:#e2e8f0;text-align:center;overflow-x:auto}
+        .screen-frame{display:inline-flex;flex-direction:column;max-width:100%;border:1px solid #94a3b8;border-radius:8px;overflow:hidden;background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.22),0 2px 6px rgba(15,23,42,.12)}
+        .screen-frame-bar{display:flex;align-items:center;gap:10px;height:28px;padding:0 12px;background:#334155;color:#e2e8f0;font-size:12px;text-align:left}
+        .screen-frame-dots{display:inline-flex;gap:6px;flex:none}
+        .screen-frame-dots i{width:10px;height:10px;border-radius:50%;background:#64748b}
+        .screen-frame-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .screen-image img{display:block;max-width:100%;max-height:520px;width:auto;height:auto}
+        .item-name{display:inline-block;min-width:9em}
+        .item-short{display:inline-block;min-width:5em}
+        .note-inline{font-size:12px;color:var(--muted)}
         details.ref-fold{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff}
         details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--muted)}
         /* Error & warning overlays in dev mode */

@@ -3,18 +3,18 @@ kind: user
 refines: refine-system-layer
 ui: bizspec-cli-viewer
 name: システムレイヤーの詳細化
-summary: ライブ UI で作業一覧の未詳細化状況を見ながらシステムレイヤーの YAML を編集し、画面遷移・UML 図・文言編集モード・網羅状況確認を反復して仕上げる。
+summary: ライブ UI で作業一覧の未詳細化状況を見ながらシステムレイヤーの YAML を編集し、画面遷移・画面仕様・UML 図・文言編集モード・網羅状況確認を反復して仕上げる。
 trigger: ビジネスレイヤーの設計が完了した、または関係者からシステム修正依頼を受けた。
 preconditions:
   - ビジネスレイヤーの論理モデルが検証済みである
   - bizspec serve でライブ UI が起動している
 objects:
   - object: logical-model
-    usage: システムレイヤーの分割 YAML（システム・UI・ユーザーUC・サービスUC・シナリオ）を手編集・AI コーディングエージェントまたは文言編集モードから更新する。
+    usage: システムレイヤーの分割 YAML（システム・UI・画面仕様・ユーザーUC・サービスUC・シナリオ）を手編集・AI コーディングエージェントまたは文言編集モードから更新する。
   - object: coverage-report
     usage: ライブ UI 上でシステムシナリオの経路ハイライトと未網羅遷移を確認する。
 
-scope: [tr-yaml-reload, tr-nav-sys-detail, tr-nav-ui, tr-nav-suc, tr-open-ui, tr-back-sys-detail, tr-open-suc, tr-open-ssc, tr-back-suc, tr-back-buc-from-suc, tr-yaml-error, tr-yaml-fix, tr-text-edit-on, tr-text-save, tr-text-edit-off]
+scope: [tr-yaml-reload, tr-nav-sys-detail, tr-nav-ui, tr-nav-suc, tr-open-ui, tr-back-sys-detail, tr-open-suc, tr-open-ssc, tr-back-suc, tr-back-buc-from-suc, tr-yaml-error, tr-yaml-fix, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-open-screen-spec, tr-open-other-screen, tr-back-ui-from-spec, tr-open-suc-from-spec, tr-nav-screen-spec, tr-open-ssc-from-spec, tr-open-spec-from-ssc, tr-sibling-ssc, tr-open-ssc-from-ui]
 entry: tr-yaml-reload
 
 excluded_pairs:
@@ -30,6 +30,21 @@ excluded_pairs:
   - first: tr-back-suc
     second: tr-back-buc-from-suc
     reason: シナリオから戻った状態での使用元リンク遷移は、「ビジネス見直しへ戻る」と同じ遷移動作のため個別シナリオ化しない。
+  - first: tr-open-screen-spec
+    second: tr-back-ui-from-spec
+    reason: 画面仕様を開いてすぐ画面遷移画面へ戻る経路は、遷移先の画面を確かめてから戻る「画面仕様の確認」と同じ戻り操作のため個別シナリオ化しない。
+  - first: tr-back-ui-from-spec
+    second: tr-open-screen-spec
+    reason: 画面遷移画面へ戻った後に再び画面仕様を開く2周目の往復は、1周目の確認と同等のため個別シナリオ化しない。
+  - first: tr-open-suc-from-spec
+    second: tr-back-buc-from-suc
+    reason: 画面仕様から開いたシステムユースケース画面での使用元リンク遷移は、「ビジネス見直しへ戻る」と同じ遷移動作のため個別シナリオ化しない。
+  - first: tr-open-spec-from-ssc
+    second: tr-open-ssc-from-spec
+    reason: シナリオから開いた画面仕様ですぐ確認シナリオへ戻る往復は、「入力チェックの確認」と「シナリオの入力値の確認」で両方向の遷移を確かめているため個別シナリオ化しない。
+  - first: tr-open-spec-from-ssc
+    second: tr-open-suc-from-spec
+    reason: シナリオから開いた画面仕様で利用ユースケースを開く経路は、「画面仕様から利用UCを確認」と同じ遷移動作のため個別シナリオ化しない。
 
 scenarios:
   - id: refine-system-happy
@@ -52,6 +67,25 @@ scenarios:
       - actor: シナリオ一覧から各システムシナリオを開いて通過経路と 2 列手順を確認し、システムユースケース画面へ戻る。
         system: 選択されたシナリオの通過経路を強調した UML 図と 2 列手順を表示し、戻り操作でシステムユースケース画面へ戻る。
     expected: システムレイヤーが検証済みかつ目視確認済みとなり、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-read-scenarios
+    name: シナリオを順に読む
+    purpose: システムシナリオの画面で前後のシナリオへ移り、同じシステムユースケースのシナリオを順に確かめられることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-suc, tr-open-ssc, tr-sibling-ssc, tr-back-suc]
+    steps:
+      - actor: システムシナリオの YAML を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューからシステムユースケースを開き、シナリオ一覧から最初のシナリオを開く。
+        system: 通過経路を強調した図と、画面と操作の表、手順と期待結果を表示する。
+      - actor: 「次のシナリオ」を選ぶ。
+        system: 同じシステムユースケースの次のシナリオを表示する。
+      - actor: システムユースケース画面へ戻る。
+        system: 範囲付きステートマシン図とシナリオ一覧を表示する。
+    expected: 同じシステムユースケースのシナリオを順に確認でき、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-inline-edit
     name: UIからの文言書き戻し
@@ -109,6 +143,109 @@ scenarios:
       - actor: 未網羅遷移や画面遷移の不足を確認し、UI 定義やシナリオを修正して保存する（手編集または AI コーディングエージェント）。
         system: 更新を検知して再検証し、再計算した UML 図と更新後の確認済み経路数をライブ UI へ自動反映する。
     expected: 反復修正が反映されたシステムモデルが揃い、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-screen-spec
+    name: 画面仕様の確認
+    purpose: 画面仕様の YAML と画面イメージを編集し、ライブ UI の画面仕様画面で画面項目・操作・遷移先の画面を確認して仕上げられることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-sys-detail, tr-open-ui, tr-open-screen-spec, tr-open-other-screen, tr-back-ui-from-spec, tr-back-sys-detail, tr-nav-screen-spec]
+    steps:
+      - actor: 画面仕様の YAML と画面イメージを編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、画面イメージを埋め込んだ画面仕様をライブ UI へ反映する。
+      - actor: サイドメニューから対象システムを開き、一覧から画面遷移画面を開く。
+        system: 画面遷移ステートマシン図と、画面仕様へのリンクを持つ画面一覧を表示する。
+      - actor: 画面一覧から画面を選ぶ。
+        system: 画面イメージ・画面項目・操作・メッセージを表示する。
+      - actor: 操作の表から遷移先の画面を選ぶ。
+        system: 遷移先の画面の画面仕様を表示する。
+      - actor: パンくずから画面遷移画面へ戻り、個別システム画面へ戻る。
+        system: 画面遷移画面を表示し、戻り操作で個別システム画面を表示する。
+      - actor: サイドメニューで画面遷移の下に並ぶ画面から、別の画面を選ぶ。
+        system: 選んだ画面の画面仕様を表示する。
+    expected: 画面仕様が検証済みかつ目視確認済みとなり、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-check-confirm
+    name: 入力チェックの確認
+    purpose: 画面仕様の入力チェックから、その入力チェックを確かめるシナリオへ移り、入力値と期待するメッセージを確かめられることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-ui, tr-open-screen-spec, tr-open-ssc-from-spec, tr-open-spec-from-ssc, tr-back-ui-from-spec]
+    steps:
+      - actor: シナリオの入力値と画面仕様の入力チェックを編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューから画面遷移画面を開き、画面一覧から画面を選ぶ。
+        system: 画面項目の表に、入力チェックごとの確認シナリオを表示する。
+      - actor: 入力チェックの確認シナリオを選ぶ。
+        system: シナリオの画面と操作の表に、違反する入力値と表示するメッセージを表示する。
+      - actor: 画面と操作の表から画面を選び、パンくずから画面遷移画面へ戻る。
+        system: 選んだ画面の画面仕様を表示し、戻り操作で画面遷移画面を表示する。
+    expected: どの入力チェックをどのシナリオで確かめるかが目視確認済みとなり、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-input-values
+    name: シナリオの入力値の確認
+    purpose: システムシナリオの画面と操作の表から、値を入れる画面の画面仕様へ移り、画面項目と入力チェックを確かめられることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-suc, tr-open-ssc, tr-open-spec-from-ssc, tr-open-other-screen, tr-open-ssc-from-spec, tr-back-suc]
+    steps:
+      - actor: シナリオの入力値を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューからシステムユースケースを開き、一覧からシナリオを開く。
+        system: UML 図の下に、画面と操作の表を表示する。
+      - actor: 画面と操作の表から画面を選ぶ。
+        system: 値を入れる画面の画面仕様を表示する。
+      - actor: 操作の表から遷移先の画面を選び、その画面の入力チェックの確認シナリオを選ぶ。
+        system: 遷移先の画面仕様を表示し、続いて選んだシナリオを表示する。
+      - actor: システムユースケース画面へ戻る。
+        system: 範囲付きステートマシン図とシナリオ一覧を表示する。
+    expected: シナリオの入力値と画面仕様の画面項目の対応が目視確認済みとなり、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-check-coverage
+    name: 入力チェックの確認状況の点検
+    purpose: 画面遷移画面の入力チェックの確認状況から、確認シナリオと画面仕様を行き来して、確認シナリオのない入力チェックを見つけられることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-sys-detail, tr-open-ui, tr-open-ssc-from-ui, tr-open-spec-from-ssc, tr-back-ui-from-spec, tr-open-ssc-from-ui, tr-back-suc]
+    steps:
+      - actor: シナリオの入力値と画面仕様の入力チェックを編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューからシステムを開き、一覧から画面遷移画面を開く。
+        system: 画面の表の下に、入力チェックの確認状況を確認済みの数とともに表示する。
+      - actor: 入力チェックの確認状況を開き、確認シナリオを選ぶ。
+        system: 未確認の入力チェックを先頭に並べ、選んだシナリオを表示する。
+      - actor: 画面と操作の表から画面を選び、パンくずから画面遷移画面へ戻る。
+        system: 画面仕様を表示し、戻り操作で画面遷移画面を表示する。
+      - actor: もう一度確認シナリオを選び、システムユースケース画面へ戻る。
+        system: 選んだシナリオを表示し、戻り操作で範囲付きステートマシン図とシナリオ一覧を表示する。
+    expected: 確認シナリオのない入力チェックが把握され、作業結果「詳細化完了」で終わる。
+
+  - id: refine-system-screen-to-suc
+    name: 画面仕様から利用UCを確認
+    purpose: 画面仕様画面から、その画面を使うユーザーユースケースとシナリオへ移り、画面と振る舞いの対応を確かめられることを確かめる。
+    preconditions:
+      - ビジネスレイヤーが検証済みである
+      - bizspec serve でライブ UI が起動している
+    outcome: completed
+    path: [tr-yaml-reload, tr-nav-ui, tr-open-screen-spec, tr-open-suc-from-spec, tr-open-ssc, tr-back-suc]
+    steps:
+      - actor: 画面仕様の YAML を編集して保存する（手編集または AI コーディングエージェント）。
+        system: ファイル保存を検知して構造検証し、ライブ UI を更新する。
+      - actor: サイドメニューから画面遷移画面を開き、画面一覧から画面を選ぶ。
+        system: 選んだ画面の画面仕様を表示する。
+      - actor: 「この画面を使うユーザーユースケース」の表からユースケースを選ぶ。
+        system: 範囲付きステートマシン図とシナリオ一覧を表示する。
+      - actor: シナリオを開いて通過経路と 2 列手順を確認し、システムユースケース画面へ戻る。
+        system: 通過経路を強調した図と 2 列手順を表示し、戻り操作でシステムユースケース画面を表示する。
+    expected: 画面仕様とユースケースの対応が確認済みとなり、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-revisit-business
     name: ビジネス見直しへ戻る

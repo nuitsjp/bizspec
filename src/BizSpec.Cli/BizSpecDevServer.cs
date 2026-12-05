@@ -330,6 +330,8 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     {
         if (path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return false;
         if (path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) return true;
+        // 画面仕様が指す画面イメージ（ADR-44）
+        if (Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".svg") return true;
         // ディレクトリー単位の削除・リネーム（拡張子なし）も検知対象にする
         return string.IsNullOrEmpty(Path.GetExtension(path));
     }

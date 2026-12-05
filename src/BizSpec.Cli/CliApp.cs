@@ -22,6 +22,7 @@ public static class CliApp
         {
             "validate" => RunValidate(args[1..], stdout, stderr),
             "export" => RunExport(args[1..], stdout, stderr),
+            "export-tests" => RunExportTests(args[1..], stdout, stderr),
             "serve" => await RunServeAsync(args[1..], stdout, stderr, ct),
             _ => UnknownCommand(command, stderr),
         };
@@ -80,21 +81,48 @@ public static class CliApp
         stdout.WriteLine($"構造検証合格: {m.Manifest.Name} (actors={m.Actors.Count}, objects={m.Objects.Count}, tasks={m.Tasks.Count}, bucs={m.BusinessUseCases.Count}, systems={m.Systems.Count}, uis={m.UserInterfaces.Count}, sucs={m.SystemUseCases.Count})");
         var productCov = CoverageEvaluator.EvaluateProductCoverage(m);
         var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(m);
-        stdout.WriteLine($"網羅状況: 遷移={productCov.CoveredTransitions}/{productCov.TotalTransitions}, 連続2遷移={productCov.CoveredPairs}/{productCov.EffectiveTotalPairs} (対象外={productCov.ExcludedPairs}), オブジェクト変更→参照={cross.CoveredDefUse}/{cross.TotalDefUse}, 状態到達={cross.CoveredStates}/{cross.TotalStates}");
+        var inputCov = CoverageEvaluator.EvaluateInputValidationCoverage(m);
+        stdout.WriteLine($"網羅状況: 遷移={productCov.CoveredTransitions}/{productCov.TotalTransitions}, 連続2遷移={productCov.CoveredPairs}/{productCov.EffectiveTotalPairs} (対象外={productCov.ExcludedPairs}), オブジェクト変更→参照={cross.CoveredDefUse}/{cross.TotalDefUse}, 状態到達={cross.CoveredStates}/{cross.TotalStates}, 入力チェック確認={inputCov.Covered}/{inputCov.EffectiveTotal} (対象外={inputCov.Excluded})");
         return 0;
     }
 
-    private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr)
+    private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr) =>
+        RunExportCore(
+            args, stdout, stderr,
+            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>]",
+            description: "論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。",
+            defaultOutput: Path.Combine("out", "spec.html"),
+            what: "単一 HTML 仕様書",
+            write: (model, file) => new SingleFileHtmlBuilder().ExportToFile(model, file));
+
+    private static int RunExportTests(string[] args, TextWriter stdout, TextWriter stderr) =>
+        RunExportCore(
+            args, stdout, stderr,
+            usage: "使い方: bizspec export-tests <model-dir> [-o <output-file.csv>]",
+            description: "論理モデルを検証し、システムシナリオを手順ごとの抽象テストケースとして CSV に書き出します（既定: out/test-cases.csv）。",
+            defaultOutput: Path.Combine("out", "test-cases.csv"),
+            what: "テストケース",
+            write: TestCaseCsvBuilder.ExportToFile);
+
+    private static int RunExportCore(
+        string[] args,
+        TextWriter stdout,
+        TextWriter stderr,
+        string usage,
+        string description,
+        string defaultOutput,
+        string what,
+        Action<BizSpec.Core.Models.BizSpecModel, string> write)
     {
         if (args.Any(a => a is "-h" or "--help"))
         {
-            stdout.WriteLine("使い方: bizspec export <model-dir> [-o <output-file.html>]");
-            stdout.WriteLine("論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。");
+            stdout.WriteLine(usage);
+            stdout.WriteLine(description);
             return 0;
         }
 
         string? modelDir = null;
-        string outputFile = Path.Combine("out", "spec.html");
+        string outputFile = defaultOutput;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -135,7 +163,7 @@ public static class CliApp
 
         if (string.IsNullOrWhiteSpace(modelDir))
         {
-            stderr.WriteLine("使い方: bizspec export <model-dir> [-o <output-file.html>]");
+            stderr.WriteLine(usage);
             return 2;
         }
 
@@ -150,20 +178,19 @@ public static class CliApp
 
         if (!result.IsValid)
         {
-            stderr.WriteLine($"構造エラーがあるため単一 HTML を書き出せません（{result.Errors.Count} 件のエラー）。");
+            stderr.WriteLine($"構造エラーがあるため{what}を書き出せません（{result.Errors.Count} 件のエラー）。");
             return 1;
         }
 
         try
         {
-            var exporter = new SingleFileHtmlBuilder();
-            exporter.ExportToFile(result.Model!, outputFile);
-            stdout.WriteLine($"単一 HTML 仕様書を書き出しました: {Path.GetFullPath(outputFile)}");
+            write(result.Model!, outputFile);
+            stdout.WriteLine($"{what}を書き出しました: {Path.GetFullPath(outputFile)}");
             return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            stderr.WriteLine($"単一 HTML 仕様書を書き出せませんでした: {ex.Message}");
+            stderr.WriteLine($"{what}を書き出せませんでした: {ex.Message}");
             return 1;
         }
     }
@@ -286,5 +313,6 @@ public static class CliApp
         writer.WriteLine("  bizspec validate <model-dir>                          論理モデルの構文と構造規則を検証する");
         writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open]    ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
         writer.WriteLine("  bizspec export <model-dir> [-o <file.html>]           配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
+        writer.WriteLine("  bizspec export-tests <model-dir> [-o <file.csv>]      システムシナリオを抽象テストケースの CSV に書き出す（既定: out/test-cases.csv）");
     }
 }

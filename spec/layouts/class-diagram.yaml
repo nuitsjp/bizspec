@@ -247,7 +247,7 @@ views:
   "group:システムレイヤー":
     bands:
       "他グループからの参照先": { x: 30, y: 58, w: 1500, h: 108 }
-      "システムレイヤー": { x: 30, y: 204, w: 1500, h: 540 }
+      "システムレイヤー": { x: 30, y: 204, w: 1500, h: 700 }
     nodes:
       task-outcome: { x: 280, y: 94, w: 190, h: 54 }
       user-task: { x: 560, y: 94, w: 190, h: 54 }
@@ -260,6 +260,11 @@ views:
       service-use-case: { x: 820, y: 268, w: 190, h: 54 }
       screen-transition: { x: 560, y: 424, w: 190, h: 66 }
       screen: { x: 560, y: 624, w: 190, h: 80 }
+      screen-spec: { x: 820, y: 624, w: 190, h: 66 }
+      screen-item: { x: 1080, y: 560, w: 190, h: 132 }
+      screen-message: { x: 820, y: 766, w: 190, h: 66 }
+      scenario-input: { x: 280, y: 770, w: 200, h: 96 }
+      business-object: { x: 1340, y: 94, w: 170, h: 54 }
       action-transition: { x: 1090, y: 262, w: 150, h: 66 }
       service-node: { x: 1340, y: 262, w: 160, h: 66 }
       service-start-node: { x: 1340, y: 374, w: 160, h: 46 }
@@ -284,6 +289,38 @@ views:
         label: "5種類"
         label_pos: [1375, 352]
     edges:
+      - from: system-use-case-scenario
+        to: scenario-input
+        from_side: left
+        to_side: left
+        from_pos: 540
+        to_pos: 818
+        points: [[262, 540], [262, 818]]
+        label_pos: [222, 780]
+      - from: scenario-input
+        to: screen-item
+        from_side: right
+        to_side: bottom
+        from_pos: 852
+        to_pos: 1175
+        points: [[1175, 852]]
+        label_pos: [640, 842]
+      - from: screen-item
+        to: screen-transition
+        from_side: left
+        to_side: right
+        from_pos: 600
+        to_pos: 457
+        points: [[1040, 600], [1040, 457]]
+        label_pos: [800, 448]
+      - from: screen-item
+        to: business-object
+        from_side: top
+        to_side: left
+        from_pos: 1258
+        to_pos: 121
+        points: [[1258, 121]]
+        label_pos: [1200, 180]
       - from: system
         to: system-use-case
         from_side: top
@@ -443,7 +480,7 @@ views:
     bands:
       "モデル全体・成果物": { x: 30, y: 54, w: 1500, h: 204 }
       "ビジネスレイヤー": { x: 30, y: 296, w: 1500, h: 862 }
-      "システムレイヤー": { x: 30, y: 1218, w: 1500, h: 540 }
+      "システムレイヤー": { x: 30, y: 1218, w: 1500, h: 840 }
     nodes:
       # モデル全体・成果物
       logical-model: { x: 70, y: 108, w: 260, h: 132 }
@@ -477,6 +514,10 @@ views:
       screen-transition: { x: 340, y: 1438, w: 190, h: 66 }
       screen: { x: 340, y: 1626, w: 190, h: 80 }
       user-interface: { x: 610, y: 1618, w: 200, h: 96 }
+      screen-spec: { x: 340, y: 1790, w: 190, h: 66 }
+      screen-item: { x: 610, y: 1774, w: 190, h: 132 }
+      screen-message: { x: 70, y: 1784, w: 170, h: 80 }
+      scenario-input: { x: 610, y: 1950, w: 190, h: 96 }
       action-transition: { x: 1070, y: 1276, w: 150, h: 66 }
       service-node: { x: 1330, y: 1276, w: 160, h: 66 }
       service-start-node: { x: 1330, y: 1388, w: 160, h: 46 }
@@ -515,6 +556,32 @@ views:
         label: "5種類"
         label_pos: [1365, 1366]
     edges:
+      - from: system-use-case-scenario
+        to: scenario-input
+        from_side: bottom
+        to_side: left
+        from_pos: 266
+        to_pos: 1998
+        points: [[266, 1998]]
+        label_pos: [312, 1985]
+      - from: screen-item
+        to: screen-transition
+        from_side: left
+        to_side: right
+        from_pos: 1800
+        to_pos: 1490
+        points: [[540, 1800], [540, 1490]]
+        label_pos: [582, 1560]
+      - from: screen-spec
+        to: screen-item
+        from_side: right
+        to_side: left
+        from_pos: 0.75
+        to_pos: 0.5
+        label_pos: [570, 1868]
+      - from: screen-item
+        to: business-object
+        hide: true
       # モデル全体・成果物
       - from: diagram-layout
         to: logical-model
@@ -809,7 +876,7 @@ views:
         to_side: right
         from_pos: 1666
         to_pos: 1666
-        label_pos: [570, 1654]
+        label_pos: [580, 1686]
       - from: user-interface
         to: screen-transition
         from_side: top

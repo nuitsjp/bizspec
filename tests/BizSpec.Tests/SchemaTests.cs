@@ -14,6 +14,7 @@ public sealed class SchemaTests
         { "business/use-cases/order.yaml", "id: order\nname: Order\nnodes: [{id: begin, kind: start}, {id: done, kind: end, name: Done}]\ntransitions: [{id: finish, from: begin, to: done}]" },
         { "systems/orders/system.yaml", "id: orders\nname: Orders" },
         { "systems/orders/ui/main.yaml", "id: main\nname: Main\ninitial_screen: form\nscreens: [{id: form, name: Form}]\ntransitions: []" },
+        { "systems/orders/ui/main/form.yaml", "id: form\nitems: [{id: amount, name: Amount, kind: input}]" },
         { "systems/orders/use-cases/approve.yaml", "id: approve\nname: Approve\nkind: user\nrefines: approve\nui: main\nscope: [submit]\nentry: submit" },
         { "systems/orders/use-cases/process.yaml", "id: process\nname: Process\nkind: service\nrefines: process\nnodes: []\ntransitions: []" },
         { "layouts/class-diagram.yaml", "views: {all: {nodes: {order: {x: 0, y: 1}}}}" }

@@ -1,0 +1,484 @@
+using BizSpec.Core.Editing;
+using BizSpec.Core.Generation;
+using BizSpec.Core.Loading;
+using BizSpec.Core.Validation;
+
+namespace BizSpec.Tests;
+
+public sealed class ScreenSpecTests : IDisposable
+{
+    private const string PngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    private const string FormSpec = """
+        id: form
+        image: form.png
+        items:
+          - id: order-no
+            name: 受注番号
+            kind: display
+            control: ラベル
+            object: order
+            attribute: 番号
+            type: 文字列
+            length: 10
+          - id: amount
+            name: 金額
+            kind: input
+            control: テキストボックス
+            object: order
+            attribute: 金額
+            type: 数値
+            length: "9"
+            required: true
+            initial: "0"
+            validations:
+              - id: range
+                rule: 1以上の整数であること
+                message: amount-range
+          - id: lines
+            name: 明細
+            kind: display
+            control: 表
+            items:
+              - id: product
+                name: 商品
+                kind: display
+                object: order
+                attribute: 登録日
+          - id: submit
+            name: 確定ボタン
+            kind: action
+            control: ボタン
+            transitions: [confirm, refresh, reject]
+        messages:
+          - id: amount-range
+            text: 金額は1以上で入力してください。
+            condition: 金額が0以下のとき
+        """;
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "bizspec-screen-" + Guid.NewGuid().ToString("N"));
+
+    public ScreenSpecTests()
+    {
+        Write("bizspec.yaml", "schema_version: \"0.1\"\nname: Orders\n");
+        Write("business/actors.yaml", "actors: [{ id: clerk, name: 担当者 }]\n");
+        Write("business/objects.yaml", """
+            objects:
+              - id: record
+                name: 記録
+                attributes: [{ name: 登録日 }]
+              - id: order
+                name: 受注
+                extends: record
+                attributes: [{ name: 番号 }, { name: 金額 }]
+            """);
+        Write("business/tasks/enter-order.yaml", """
+            id: enter-order
+            name: 受注入力
+            kind: user
+            actor: clerk
+            outcomes: [{ id: ok, name: 入力済 }]
+            """);
+        Write("systems/oms/system.yaml", "id: oms\nname: 受注管理\n");
+        Write("systems/oms/ui/portal.yaml", """
+            id: portal
+            name: 受注ポータル
+            initial_screen: list
+            screens:
+              - { id: list, name: 一覧 }
+              - { id: form, name: 受注入力画面, description: 受注を入力する。 }
+            transitions:
+              - { id: open-form, from: list, to: form, event: 新規作成 }
+              - { id: refresh, from: "*", to: "*", event: 再読込 }
+              - { id: confirm, from: form, to: list, event: 確定する, effect: 受注を保存 }
+              - { id: reject, from: form, to: form, event: "確定する [入力エラー]", effect: メッセージを表示 }
+            """);
+        Write("systems/oms/use-cases/enter-order.yaml", """
+            id: enter-order
+            kind: user
+            refines: enter-order
+            name: 受注入力操作
+            summary: 受注を入力して確定する。
+            ui: portal
+            scope: [open-form, reject, confirm]
+            entry: open-form
+            scenarios:
+              - id: retry
+                name: 入力エラーから確定
+                outcome: ok
+                path: [open-form, reject, confirm]
+                inputs:
+                  - transition: reject
+                    values:
+                      - { item: amount, value: "0", violates: range }
+                  - transition: confirm
+                    values:
+                      - { item: amount, value: "1200" }
+            """);
+        Write("systems/oms/ui/portal/form.yaml", FormSpec);
+        File.WriteAllBytes(Path.Combine(_root, "systems/oms/ui/portal/form.png"), Convert.FromBase64String(PngBase64));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    private void Write(string file, string yaml)
+    {
+        var path = Path.Combine(_root, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, yaml);
+    }
+
+    [Fact]
+    public void ValidScreenSpec_LoadsNestedItemsImageAndRendersPage()
+    {
+        var result = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
+        var ui = Assert.Single(result.Model!.UserInterfaces);
+        var spec = Assert.Single(ui.ScreenSpecs);
+        Assert.Equal("systems/oms/ui/portal/form.yaml", spec.SourceFile);
+        Assert.Equal("image/png", spec.ImageData!.MediaType);
+        Assert.Equal(Convert.FromBase64String(PngBase64), spec.ImageData.Content);
+        Assert.Equal("10", spec.Items[0].Length);
+        Assert.Equal(["order-no", "amount", "lines", "product", "submit"], ModelValidator.FlattenItems(spec.Items).Select(i => i.Id));
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(result.Model!, isDevMode: false);
+        Assert.Contains("data-route=\"/systems/oms/ui/portal/screens/form\" data-parent-route=\"/systems/oms/ui/portal\"", html);
+        Assert.Contains("data-route=\"/systems/oms/ui/portal/screens/list\"", html);
+        Assert.Contains("<a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>", html);
+        // サイドメニューでは画面遷移の下に画面を一覧する
+        Assert.Contains("data-nav-tree=\"ui:oms:portal\"", html);
+        Assert.Contains("<a class=\"nav-link nav-item-scenario\" data-nav-route=\"/systems/oms/ui/portal/screens/form\" href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>", html);
+        Assert.Contains($"src=\"data:image/png;base64,{PngBase64}\"", html);
+        var page = PageHtml(html, "/systems/oms/ui/portal/screens/form");
+        Assert.Contains("<span class=\"nowrap\">3-1</span>", page);
+        Assert.Contains("order / 金額", page);
+        Assert.Contains("必須", page);
+        Assert.Contains("1以上の整数であること", page);
+        Assert.Contains("amount-range：金額は1以上で入力してください。", page);
+        Assert.Contains("金額が0以下のとき", page);
+        Assert.Contains("確定ボタン", page);
+        Assert.Contains("受注を保存", page);
+        Assert.Contains("再読込", page);
+        Assert.Contains("<a href=\"#/systems/oms/use-cases/enter-order\">受注入力操作</a>", page);
+        Assert.Contains("この画面の画面仕様は未記述です。", PageHtml(html, "/systems/oms/ui/portal/screens/list"));
+    }
+
+    [Fact]
+    public void DevMode_EmitsEditPathsForNestedItemsAndPatcherSavesThem()
+    {
+        var model = new ModelValidator().LoadAndValidate(_root).Model!;
+        var html = new SingleFileHtmlBuilder().BuildDocument(model, isDevMode: true);
+        var nestedPath = "[&quot;items&quot;,&quot;id=lines&quot;,&quot;items&quot;,&quot;id=product&quot;,&quot;name&quot;]";
+        Assert.Contains($"data-edit-file=\"systems/oms/ui/portal/form.yaml\" data-edit-path=\"{nestedPath}\"", html);
+
+        Assert.True(YamlSchemaValidator.IsKnownModelFile("systems/oms/ui/portal/form.yaml"));
+        var file = Path.Combine(_root, "systems/oms/ui/portal/form.yaml");
+        var patcher = new YamlTextPatcher();
+        var rename = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "systems/oms/ui/portal/form.yaml", ["items", "id=lines", "items", "id=product", "name"], "商品名",
+            FileRevision.Hash(File.ReadAllText(file))));
+        Assert.True(rename.Success, rename.ErrorMessage);
+        var insert = patcher.ApplyEdit(_root, new YamlEditRequest(
+            "systems/oms/ui/portal/form.yaml", ["items", "id=lines", "items", "id=product", "control"], "ラベル",
+            rename.NewVersion));
+        Assert.True(insert.Success, insert.ErrorMessage);
+
+        var reloaded = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(reloaded.IsValid, string.Join(Environment.NewLine, reloaded.Errors));
+        var product = reloaded.Model!.UserInterfaces[0].ScreenSpecs[0].Items[2].Items[0];
+        Assert.Equal("商品名", product.Name);
+        Assert.Equal("ラベル", product.Control);
+    }
+
+    [Fact]
+    public void SemanticErrors_AreReportedWithFileAndItem()
+    {
+        Write("systems/oms/ui/portal/form.yaml", FormSpec
+            .Replace("attribute: 金額", "attribute: 単価")
+            .Replace("object: order\n        attribute: 登録日", "object: customer")
+            .Replace("message: amount-range", "message: missing-message")
+            .Replace("transitions: [confirm, refresh, reject]", "transitions: [open-form, unknown]")
+            .Replace("  - id: submit", "  - id: amount\n    name: 重複\n    kind: display\n  - id: submit"));
+        Write("systems/oms/ui/portal/detail.yaml", "id: detail\nitems: [{ id: x, name: X, kind: display }]\n");
+
+        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        const string form = "systems/oms/ui/portal/form.yaml";
+        Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:amount" && e.Message.Contains("属性 '単価'"));
+        Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:product" && e.Message.Contains("'customer'"));
+        Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:amount" && e.Message.Contains("'missing-message'"));
+        Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:submit" && e.Message.Contains("'open-form' の遷移元"));
+        Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:submit" && e.Message.Contains("'unknown'"));
+        Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:amount" && e.Message.Contains("重複"));
+        Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/portal/detail.yaml" && e.Message.Contains("対応する画面"));
+    }
+
+    [Fact]
+    public void LoaderErrors_ReportMissingImageOrphanDirectoryAndDuplicateAttribute()
+    {
+        File.Delete(Path.Combine(_root, "systems/oms/ui/portal/form.png"));
+        Write("systems/oms/ui/kiosk/top.yaml", "id: top\nitems: [{ id: x, name: X, kind: display }]\n");
+        Write("business/objects.yaml", "objects: [{ id: order, name: 受注, attributes: [{ name: 番号 }, { name: 番号 }] }]\n");
+
+        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/portal/form.yaml" && e.Element == "image" && e.Message.Contains("見つかりません"));
+        Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/kiosk" && e.Message.Contains("kiosk.yaml"));
+
+        File.WriteAllBytes(Path.Combine(_root, "systems/oms/ui/portal/form.png"), Convert.FromBase64String(PngBase64));
+        Directory.Delete(Path.Combine(_root, "systems/oms/ui/kiosk"), recursive: true);
+        errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        Assert.Contains(errors, e => e.FilePath == "business/objects.yaml" && e.Message.Contains("属性名 '番号' が重複"));
+
+        // ユーザーインターフェースのファイルがスキーマ違反のときは、画面仕様のディレクトリーの所有者がないとは言わない
+        Write("systems/oms/ui/portal.yaml", "id: portal\nname: 受注ポータル\nunknown: x\n");
+        errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/portal.yaml");
+        Assert.DoesNotContain(errors, e => e.Message.Contains("に対応するユーザーインターフェース"));
+    }
+
+    [Fact]
+    public void ScenarioInputs_AreResolvedToScreenItemsAndLinkedToValidations()
+    {
+        var result = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
+        var ui = result.Model!.UserInterfaces[0];
+        var sc = result.Model.SystemUseCases[0].Scenarios[0];
+        var inputs = ScenarioInputAnalyzer.Analyze(sc, ui).Inputs;
+        Assert.Equal([("form", "amount", "range"), ("form", "amount", (string?)null)],
+            inputs.Select(x => (x.ScreenId, x.Item.Id, x.Violates?.Id)));
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(result.Model, isDevMode: false);
+        var scenarioPage = PageHtml(html, "/systems/oms/use-cases/enter-order/scenarios/retry");
+        // 画面と操作の表：path の画面遷移ごとに、その時点の画面・入力値・操作の画面項目・遷移先を並べる
+        Assert.Contains("<h2>画面と操作</h2>", scenarioPage);
+        var rows = scenarioPage.Split("<tr>").Where(r => r.Contains("<span class=\"nowrap\">")).ToList();
+        Assert.Equal(3, rows.Count);
+        Assert.Contains("<a href=\"#/systems/oms/ui/portal/screens/list\">一覧</a>", rows[0]);
+        Assert.Contains("新規作成", rows[0]);
+        Assert.Contains("金額：0", rows[1]);
+        Assert.Contains("入力チェック違反：1以上の整数であること（amount-range：金額は1以上で入力してください。）", rows[1]);
+        Assert.Contains("確定ボタン", rows[1]);
+        Assert.Contains("現在画面を維持", rows[1]);
+        Assert.Contains("金額：1200", rows[2]);
+        Assert.Contains("<a href=\"#/systems/oms/ui/portal/screens/list\">一覧</a>", rows[2]);
+        var formPage = PageHtml(html, "/systems/oms/ui/portal/screens/form");
+        Assert.Contains("確認シナリオ：<a href=\"#/systems/oms/use-cases/enter-order/scenarios/retry\">入力エラーから確定</a>", formPage);
+        Assert.Contains("<th>通るシナリオ</th>", formPage);
+        Assert.Contains("<a href=\"#/systems/oms/use-cases/enter-order/scenarios/retry\">入力エラーから確定</a></td>", formPage);
+
+        // ビジネスオブジェクトの属性から画面項目を引ける。継承元の属性は継承元に集める
+        var objectsPage = PageHtml(html, "/business/objects");
+        Assert.Contains("金額：<a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「金額」（入力）", objectsPage);
+        Assert.Contains("登録日：<a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「商品」（表示）", objectsPage);
+
+        var dev = new SingleFileHtmlBuilder().BuildDocument(result.Model, isDevMode: true);
+        var valuePath = "[&quot;scenarios&quot;,&quot;id=retry&quot;,&quot;inputs&quot;,&quot;1&quot;,&quot;values&quot;,&quot;0&quot;,&quot;value&quot;]";
+        Assert.Contains($"data-edit-path=\"{valuePath}\"", dev);
+        var file = Path.Combine(_root, "systems/oms/use-cases/enter-order.yaml");
+        var save = new YamlTextPatcher().ApplyEdit(_root, new YamlEditRequest(
+            "systems/oms/use-cases/enter-order.yaml", ["scenarios", "id=retry", "inputs", "1", "values", "0", "value"], "980",
+            FileRevision.Hash(File.ReadAllText(file))));
+        Assert.True(save.Success, save.ErrorMessage);
+        var reloaded = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(reloaded.IsValid, string.Join(Environment.NewLine, reloaded.Errors));
+        Assert.Equal("980", reloaded.Model!.SystemUseCases[0].Scenarios[0].Inputs[1].Values[0].Value);
+    }
+
+    [Fact]
+    public void InputValidationCoverage_CountsConfirmedExcludedAndUncoveredChecks()
+    {
+        Write("systems/oms/ui/portal/form.yaml", FormSpec.Replace(
+            "message: amount-range\n",
+            "message: amount-range\n      - id: max\n        rule: 999999999以下であること\n      - id: digits\n        rule: 数字だけであること\n        excluded: 数字しか入らない入力欄のため、画面から違反できない。\n"));
+
+        var result = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
+        var report = CoverageEvaluator.EvaluateInputValidationCoverage(result.Model!);
+        Assert.Equal(
+            [("range", PairCoverageStatus.Covered), ("max", PairCoverageStatus.Uncovered), ("digits", PairCoverageStatus.Excluded)],
+            report.Entries.Select(e => (e.Validation.Id, e.Status)));
+        Assert.Equal((1, 2, 1), (report.Covered, report.EffectiveTotal, report.Excluded));
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(result.Model!, isDevMode: false);
+        var uiPage = PageHtml(html, "/systems/oms/ui/portal");
+        Assert.Contains("入力チェックの確認状況（確認済み 1/2・対象外 1）", uiPage);
+        var rows = uiPage[uiPage.IndexOf("入力チェックの確認状況", StringComparison.Ordinal)..].Split("<tr>").Skip(2).ToList();
+        Assert.Contains("999999999以下であること", rows[0]);
+        Assert.Contains("未確認", rows[0]);
+        Assert.Contains("対象外", rows[1]);
+        Assert.Contains("数字しか入らない入力欄のため、画面から違反できない。", rows[1]);
+        Assert.Contains("<a href=\"#/systems/oms/use-cases/enter-order/scenarios/retry\">入力エラーから確定</a>", rows[2]);
+        Assert.Contains("対象外：数字しか入らない入力欄のため、画面から違反できない。", PageHtml(html, "/systems/oms/ui/portal/screens/form"));
+        var dev = new SingleFileHtmlBuilder().BuildDocument(result.Model!, isDevMode: true);
+        Assert.Contains("[&quot;items&quot;,&quot;id=amount&quot;,&quot;validations&quot;,&quot;2&quot;,&quot;excluded&quot;]", dev);
+
+        var stdout = new StringWriter();
+        Assert.Equal(0, BizSpec.Cli.CliApp.Run(["validate", _root], stdout, new StringWriter()));
+        Assert.Contains("入力チェック確認=1/2 (対象外=1)", stdout.ToString());
+    }
+
+    [Fact]
+    public void InputValidationCoverage_ReportsExcludedCheckConfirmedByScenario()
+    {
+        Write("systems/oms/ui/portal/form.yaml", FormSpec.Replace(
+            "message: amount-range\n",
+            "message: amount-range\n        excluded: 確かめない。\n"));
+
+        var result = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
+        Assert.Contains(result.Infos, d => d.FilePath == "systems/oms/ui/portal/form.yaml" && d.Element == "item:amount"
+            && d.Message.Contains("'range'") && d.Message.Contains("'retry'"));
+        Assert.Equal(PairCoverageStatus.Covered, Assert.Single(CoverageEvaluator.EvaluateInputValidationCoverage(result.Model!).Entries).Status);
+    }
+
+    [Fact]
+    public void ExportTests_WritesOneRowPerPathStepForUserAndServiceScenarios()
+    {
+        Write("business/tasks/nightly.yaml", """
+            id: nightly
+            name: 夜間集計
+            kind: service
+            actor: clerk
+            outcomes: [{ id: done, name: 集計済 }]
+            """);
+        Write("systems/oms/use-cases/nightly.yaml", """
+            id: nightly
+            kind: service
+            refines: nightly
+            name: 夜間集計処理
+            nodes:
+              - { id: start, kind: start }
+              - { id: sum, kind: action, name: 受注を集計する, description: 当日の受注を集計する }
+              - { id: judge, kind: decision, name: 集計結果 }
+              - { id: end, kind: end, outcome: done }
+            transitions:
+              - { id: t1, from: start, to: sum }
+              - { id: t2, from: sum, to: judge }
+              - { id: t3, from: judge, guard: 集計成功, to: end }
+              - { id: t4, from: judge, guard: 集計失敗, to: sum }
+            scenarios:
+              - id: ok
+                name: 集計成功
+                outcome: done
+                path: [t1, t2, t3]
+            """);
+        var output = Path.Combine(_root, "out", "cases.csv");
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        Assert.True(BizSpec.Cli.CliApp.Run(["export-tests", _root, "-o", output], stdout, stderr) == 0, stderr.ToString());
+        Assert.Contains("テストケースを書き出しました", stdout.ToString());
+
+        var bytes = File.ReadAllBytes(output);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
+        var csv = File.ReadAllText(output);
+        Assert.StartsWith("テストケースID,システム,システムユースケース,シナリオ,目的,事前条件,手順,画面,入力値,操作の画面項目,アクターの操作・イベント,期待する応答,期待結果,終わり方\r\n", csv);
+        var rows = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries)[1..];
+        Assert.Equal(6, rows.Length);
+        Assert.StartsWith("oms/enter-order/retry,受注管理,受注入力操作,入力エラーから確定,", rows[0]);
+        Assert.Contains(",1,一覧,,,新規作成,遷移先：受注入力画面,", rows[0]);
+        // 違反する入力値には入力チェックを添え、期待する応答にメッセージを含める
+        Assert.Contains(",2,受注入力画面,金額：0（入力チェック違反：1以上の整数であること）,確定ボタン,確定する [入力エラー],\"メッセージを表示\nメッセージ「金額は1以上で入力してください。」を表示する\n現在画面を維持\",", rows[1]);
+        Assert.Contains(",3,受注入力画面,金額：1200,確定ボタン,確定する,\"受注を保存\n遷移先：一覧\",", rows[2]);
+        Assert.EndsWith(",作業結果「入力済」", rows[2]);
+        Assert.StartsWith("oms/nightly/ok,受注管理,夜間集計処理,集計成功,", rows[3]);
+        Assert.Contains(",1,,,,開始,受注を集計する,", rows[3]);
+        Assert.Contains(",2,,,,受注を集計する,集計結果,", rows[4]);
+        Assert.Contains(",3,,,,集計結果 [集計成功],終了,", rows[5]);
+        Assert.EndsWith(",作業結果「集計済」", rows[5]);
+    }
+
+    [Fact]
+    public void Infos_ReportOperationsMissingFromScreenSpec()
+    {
+        Write("systems/oms/ui/portal/form.yaml", FormSpec
+            .Replace("transitions: [confirm, refresh, reject]", "transitions: [confirm, refresh]")
+            .Replace("  - id: submit", "  - id: cancel\n    name: 取消ボタン\n    kind: action\n  - id: submit"));
+
+        var result = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
+        const string form = "systems/oms/ui/portal/form.yaml";
+        Assert.Contains(result.Infos, d => d.FilePath == form && d.Element == "transition:reject" && d.Message.Contains("操作の画面項目がありません"));
+        Assert.Contains(result.Infos, d => d.FilePath == form && d.Element == "item:cancel" && d.Message.Contains("画面遷移を指していません"));
+        Assert.DoesNotContain(result.Infos, d => d.Element == "transition:confirm");
+    }
+
+    [Fact]
+    public void ScenarioInputs_ReportUnresolvableReferences()
+    {
+        Write("systems/oms/use-cases/enter-order.yaml", """
+            id: enter-order
+            kind: user
+            refines: enter-order
+            name: 受注入力操作
+            ui: portal
+            scope: [open-form, reject, confirm]
+            entry: open-form
+            scenarios:
+              - id: retry
+                name: 入力エラーから確定
+                outcome: ok
+                path: [open-form, reject, reject, confirm]
+                inputs:
+                  - transition: reject
+                    values: [{ item: amount, value: "0" }]
+                  - transition: confirm
+                    values:
+                      - { item: order-no, value: "1" }
+                      - { item: amount, value: "-1", violates: missing }
+                  - transition: refresh
+                    values: [{ item: amount, value: "1" }]
+                  - transition: open-form
+                    values: [{ item: amount, value: "1" }]
+            """);
+        Write("systems/oms/ui/portal/form.yaml", FormSpec.Replace(
+            "message: amount-range\n",
+            "message: amount-range\n      - id: range\n        rule: 重複\n"));
+
+        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        const string uc = "systems/oms/use-cases/enter-order.yaml";
+        Assert.Contains(errors, e => e.FilePath == uc && e.Element == "scenario:retry" && e.Message.Contains("2 回あるため、occurrence"));
+        Assert.Contains(errors, e => e.FilePath == uc && e.Message.Contains("入力の画面項目 'order-no'"));
+        Assert.Contains(errors, e => e.FilePath == uc && e.Message.Contains("入力チェック 'missing'"));
+        Assert.Contains(errors, e => e.FilePath == uc && e.Message.Contains("'refresh' が path にありません"));
+        Assert.Contains(errors, e => e.FilePath == uc && e.Message.Contains("画面 'list' に画面仕様がありません"));
+        Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/portal/form.yaml" && e.Message.Contains("入力チェック ID 'range' が重複"));
+    }
+
+    [Theory]
+    [InlineData("items: [{ id: a, name: A, kind: display, required: true }]", "false")]
+    [InlineData("items: [{ id: a, name: A, kind: display, validations: [{ rule: R }] }]", "false")]
+    [InlineData("items: [{ id: a, name: A, kind: input, transitions: [t] }]", "false")]
+    [InlineData("items: [{ id: a, name: A, kind: input, attribute: 金額 }]", "dependentRequired")]
+    [InlineData("items: [{ id: a, name: A, kind: button }]", "enum")]
+    [InlineData("items: []", "minItems")]
+    [InlineData("image: ../form.png\nitems: [{ id: a, name: A, kind: display }]", "pattern")]
+    [InlineData("image: form.bmp\nitems: [{ id: a, name: A, kind: display }]", "pattern")]
+    [InlineData("items: [{ id: a, name: A, kind: input, length: 0 }]", "anyOf")]
+    [InlineData("items: [{ id: a, name: A, kind: display }]\nmessages: [{ id: m }]", "required")]
+    [InlineData("items: [{ id: a, name: A, kind: input, validations: [{ rule: R }] }]", "required")]
+    [InlineData("items: [{ id: a, name: A, kind: input, validations: [{ id: v, rule: R, excluded: \" \" }] }]", "pattern")]
+    public void Schema_RejectsFieldsNotAllowedForItemKind(string body, string keyword)
+    {
+        var result = YamlSchemaValidator.Validate("systems/oms/ui/portal/form.yaml", "id: form\n" + body);
+        Assert.Contains(result, d => d.Message.Contains(keyword));
+    }
+
+    [Theory]
+    [InlineData("kind: service\nrefines: t\nnodes: []\ntransitions: []\nscenarios: [{ id: s, name: S, outcome: o, path: [a], inputs: [] }]", "false")]
+    [InlineData("kind: user\nrefines: t\nui: u\nscope: [a]\nentry: a\nscenarios: [{ id: s, name: S, outcome: o, path: [a], inputs: [{ transition: a, values: [] }] }]", "minItems")]
+    [InlineData("kind: user\nrefines: t\nui: u\nscope: [a]\nentry: a\nscenarios: [{ id: s, name: S, outcome: o, path: [a], inputs: [{ transition: a, occurrence: 0, values: [{ item: i, value: v }] }] }]", "minimum")]
+    public void Schema_RestrictsScenarioInputs(string body, string keyword)
+    {
+        var result = YamlSchemaValidator.Validate("systems/oms/use-cases/x.yaml", "id: x\nname: X\n" + body);
+        Assert.Contains(result, d => d.Message.Contains(keyword));
+    }
+
+    private static string PageHtml(string html, string route)
+    {
+        var start = html.IndexOf($"data-route=\"{route}\"", StringComparison.Ordinal);
+        Assert.True(start >= 0, route);
+        var end = html.IndexOf("<article class=\"view\"", start, StringComparison.Ordinal);
+        return end < 0 ? html[start..] : html[start..end];
+    }
+}
