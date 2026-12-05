@@ -9,6 +9,8 @@ const port = 5079;
 const base = `http://127.0.0.1:${port}/`;
 const outDir = path.join("spec", "systems", "bizspec-tool", "ui", "bizspec-cli-viewer");
 const cliDll = path.join("src", "BizSpec.Cli", "bin", "Debug", "net10.0", "bizspec.dll");
+// package.json で版を固定して導入した playwright-cli を使う
+const playwrightCli = path.join("node_modules", ".bin", "playwright-cli");
 const session = "-s=bizspec-screens";
 
 // 画面 ID（画面仕様の image のファイル名）と、その画面を表示するライブ UI のルート
@@ -27,7 +29,7 @@ const routes = {
 
 function playwright(...args) {
   // Windows では npm の .cmd を起動するためにシェルを通す。引数はここで引用符に入れる
-  const command = ["playwright-cli", session, ...args].map((a) => `"${a}"`).join(" ");
+  const command = [playwrightCli, session, ...args].map((a) => `"${a}"`).join(" ");
   // 出力をパイプで受けると常駐するブラウザーが閉じるまで戻らないため、ファイルへ書かせる
   const log = path.join(modelCopy, "playwright-cli.log");
   const fd = openSync(log, "w");
@@ -69,7 +71,7 @@ try {
     }
   } finally {
     // 撮影中のエラーを閉じる処理のエラーで隠さない
-    spawnSync(`playwright-cli ${session} close`, { stdio: "ignore", shell: true });
+    spawnSync(`"${playwrightCli}" ${session} close`, { stdio: "ignore", shell: true });
   }
 } finally {
   const exited = new Promise((resolve) => server.once("exit", resolve));
