@@ -38,6 +38,11 @@ run = "dotnet run --project src/BizSpec.Cli -- export spec -o out/spec.html"
 description = "システムシナリオを抽象テストケースの CSV（out/test-cases.csv）に書き出す"
 run = "dotnet run --project src/BizSpec.Cli -- export-tests spec -o out/test-cases.csv"
 
+[tasks."spec:screens"]
+description = "自己モデルの画面イメージ（spec/systems/bizspec-tool/ui/bizspec-cli-viewer/*.png）をライブ UI から撮り直す"
+depends = ["build"]
+run = "node scripts/capture-screens.mjs"
+
 [tasks."docs:overview"]
 description = "概念モデルの概要ページ（bizspec-concept-overview.html）を再生成する"
 dir = "docs/concept-overview"

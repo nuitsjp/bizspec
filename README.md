@@ -25,6 +25,9 @@ mise run spec:export
 # システムシナリオを抽象テストケースの CSV（out/test-cases.csv）に書き出す
 mise run spec:tests
 
+# 自己モデルの画面イメージをライブ UI から撮り直す（playwright-cli が必要）
+mise run spec:screens
+
 # テスト実行
 mise run test
 
