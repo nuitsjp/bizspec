@@ -93,7 +93,7 @@ items:
         kind: display
         object: screen-item
         attribute: 入力チェック
-        description: チェックの内容と、その下に参照するメッセージの ID と文言を表示する。その下に、違反する入力値でそのチェックを確かめるシナリオを表示する。
+        description: チェックの内容と括弧で囲んだチェックの ID、その下に参照するメッセージの ID と文言を表示する。その下に、違反する入力値でそのチェックを確かめるシナリオを表示する。
         items:
           - id: check-scenario
             name: 確認シナリオ

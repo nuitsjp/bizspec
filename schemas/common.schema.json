@@ -791,7 +791,11 @@
           "type": "boolean"
         },
         "initial": {
-          "type": "string"
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
         },
         "validations": {
           "type": "array",
@@ -1079,7 +1083,11 @@
           "$ref": "#/$defs/id"
         },
         "value": {
-          "type": "string"
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
         },
         "violates": {
           "$ref": "#/$defs/id"

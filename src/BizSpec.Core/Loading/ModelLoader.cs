@@ -239,8 +239,11 @@ public sealed class ModelLoader
             var owner = uis.FirstOrDefault(u => string.Equals(u.Id, uiId, StringComparison.Ordinal));
             if (owner is null)
             {
-                // ユーザーインターフェースのファイルはあるがスキーマ違反で読めなかったときは、そのエラーだけを示す
-                if (specs.Count > 0 && !File.Exists(Path.Combine(Path.GetDirectoryName(specDir)!, uiId + ".yaml")))
+                // ユーザーインターフェースのファイルはあるがスキーマ違反で読めなかったときは、そのエラーだけを示す。
+                // 大文字と小文字を区別しないファイルシステムでも名前の違いを見逃さないよう、実際のファイル名と比べる
+                var uiFileExists = Directory.GetFiles(uiDir, "*.yaml", SearchOption.TopDirectoryOnly)
+                    .Any(f => string.Equals(Path.GetFileName(f), uiId + ".yaml", StringComparison.Ordinal));
+                if (specs.Count > 0 && !uiFileExists)
                 {
                     diagnostics.Add(new Diagnostic(
                         DiagnosticSeverity.Error,

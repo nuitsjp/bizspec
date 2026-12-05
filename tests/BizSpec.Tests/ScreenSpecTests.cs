@@ -30,7 +30,7 @@ public sealed class ScreenSpecTests : IDisposable
             type: 数値
             length: "9"
             required: true
-            initial: "0"
+            initial: 0
             validations:
               - id: range
                 rule: 1以上の整数であること
@@ -110,10 +110,11 @@ public sealed class ScreenSpecTests : IDisposable
                 inputs:
                   - transition: reject
                     values:
-                      - { item: amount, value: "0", violates: range }
+                      # 数値は引用符で囲まなくても入力値として書ける
+                      - { item: amount, value: 0, violates: range }
                   - transition: confirm
                     values:
-                      - { item: amount, value: "1200" }
+                      - { item: amount, value: 1200 }
             """);
         Write("systems/oms/ui/portal/form.yaml", FormSpec);
         File.WriteAllBytes(Path.Combine(_root, "systems/oms/ui/portal/form.png"), Convert.FromBase64String(PngBase64));
@@ -156,7 +157,7 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains("<span class=\"nowrap\">3-1</span>", page);
         Assert.Contains("order / 金額", page);
         Assert.Contains("必須", page);
-        Assert.Contains("1以上の整数であること", page);
+        Assert.Contains("1以上の整数であること（range）", page);
         Assert.Contains("amount-range：金額は1以上で入力してください。", page);
         Assert.Contains("金額が0以下のとき", page);
         Assert.Contains("確定ボタン", page);
@@ -236,6 +237,18 @@ public sealed class ScreenSpecTests : IDisposable
         errors = new ModelValidator().LoadAndValidate(_root).Errors;
         Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/portal.yaml");
         Assert.DoesNotContain(errors, e => e.Message.Contains("に対応するユーザーインターフェース"));
+    }
+
+    [Fact]
+    public void LoaderErrors_ReportScreenSpecDirectoryDifferingOnlyInCase()
+    {
+        // 大文字と小文字を区別しないファイルシステムでも名前を変えられるよう、別名を経由する
+        var uiDir = Path.Combine(_root, "systems/oms/ui");
+        Directory.Move(Path.Combine(uiDir, "portal"), Path.Combine(uiDir, "portal-tmp"));
+        Directory.Move(Path.Combine(uiDir, "portal-tmp"), Path.Combine(uiDir, "Portal"));
+
+        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/Portal" && e.Message.Contains("'Portal.yaml'"));
     }
 
     [Fact]

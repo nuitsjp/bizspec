@@ -1218,7 +1218,9 @@ public sealed class SingleFileHtmlBuilder
                 ? "—"
                 : "<ul class=\"plain\">" + string.Concat(item.Validations.Select((v, vi) =>
                 {
-                    var rule = Editable(v.Rule, spec.SourceFile, [.. path, "validations", vi.ToString(), "rule"], isDevMode);
+                    // シナリオの violates に書く ID が分かるよう、チェックの内容に ID を添える
+                    var rule = Editable(v.Rule, spec.SourceFile, [.. path, "validations", vi.ToString(), "rule"], isDevMode)
+                        + $"（{SvgHelper.Esc(v.Id)}）";
                     var message = !string.IsNullOrEmpty(v.Message) && messagesById.TryGetValue(v.Message, out var m)
                         ? $"<br><span class=\"note-inline\">{SvgHelper.Esc(m.Id)}：{SvgHelper.Esc(m.Text)}</span>"
                         : "";
