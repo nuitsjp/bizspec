@@ -8,9 +8,6 @@ preconditions:
 objects:
   - object: logical-model
     access: [read, update]
-    precondition_states:
-      - axis: validation
-        state: validated
   - object: coverage-report
     access: [read]
 outcomes:
@@ -18,13 +15,6 @@ outcomes:
     name: 詳細化完了
     postconditions:
       - 対象範囲のシステムレイヤーが構造検証に合格し、ライブ UI 上で UML 図と網羅状況の確認が終わっている
-    state_changes:
-      - object: logical-model
-        axis: validation
-        state: validated
-      - object: coverage-report
-        axis: evaluation
-        state: all-covered
   - id: revisit-business
     name: ビジネス見直し
     postconditions:

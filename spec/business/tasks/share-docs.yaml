@@ -8,16 +8,10 @@ preconditions:
 objects:
   - object: logical-model
     access: [read]
-    precondition_states:
-      - axis: validation
-        state: validated
   - object: diagram-layout
     access: [read]
   - object: coverage-report
     access: [read]
-    precondition_states:
-      - axis: evaluation
-        state: all-covered
   - object: spec-docs
     access: [create, update]
 outcomes:
@@ -26,7 +20,3 @@ outcomes:
     postconditions:
       - 最新の論理モデルに対応する配布用仕様書（単一 HTML）が書き出されている
       - 配布用仕様書（単一 HTML）が関係者の閲覧可能な状態になっている
-    state_changes:
-      - object: spec-docs
-        axis: lifecycle
-        state: shared

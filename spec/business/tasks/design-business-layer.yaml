@@ -20,9 +20,6 @@ outcomes:
       - ビジネスレイヤーの経路がシナリオで確認され、ライブ UI 上で図の確認が終わっている
     state_changes:
       - object: logical-model
-        axis: validation
-        state: validated
-      - object: logical-model
         axis: agreement
         state: unagreed
   - id: cancelled
