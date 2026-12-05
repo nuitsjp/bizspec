@@ -8,7 +8,8 @@ namespace BizSpec.Tests;
 public sealed class ScreenSpecTests : IDisposable
 {
     private const string PngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    private const string FormSpec = """
+    // 生の文字列の改行はソースファイルの改行コードに従うため、LF にそろえてから一部を書き換える
+    private static readonly string FormSpec = """
         id: form
         image: form.png
         items:
@@ -53,7 +54,7 @@ public sealed class ScreenSpecTests : IDisposable
           - id: amount-range
             text: 金額は1以上で入力してください。
             condition: 金額が0以下のとき
-        """;
+        """.ReplaceLineEndings("\n");
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "bizspec-screen-" + Guid.NewGuid().ToString("N"));
 
