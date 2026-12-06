@@ -25,19 +25,53 @@ public sealed record OutcomeCoverageEntry(
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
 
-public sealed record UseCaseCoverageReport(
-    int CoveredTransitions,
-    int TotalTransitions,
-    IReadOnlyList<TransitionPairEntry> Pairs,
-    IReadOnlyList<OutcomeCoverageEntry> Outcomes)
+public sealed record UseCaseCoverageReport
 {
-    public int CoveredPairs => Pairs.Count(p => p.Status == PairCoverageStatus.Covered);
-    public int ExcludedPairs => Pairs.Count(p => p.Status == PairCoverageStatus.Excluded);
-    public int UncoveredPairs => Pairs.Count(p => p.Status == PairCoverageStatus.Uncovered);
+    public int CoveredTransitions { get; }
+    public int TotalTransitions { get; }
+    public IReadOnlyList<TransitionPairEntry> Pairs { get; }
+    public IReadOnlyList<OutcomeCoverageEntry> Outcomes { get; }
+
+    public int CoveredPairs { get; }
+    public int ExcludedPairs { get; }
+    public int UncoveredPairs { get; }
     public int EffectiveTotalPairs => CoveredPairs + UncoveredPairs;
 
-    public int CoveredOutcomes => Outcomes.Count(o => o.Covered);
+    public int CoveredOutcomes { get; }
     public int TotalOutcomes => Outcomes.Count;
+
+    public UseCaseCoverageReport(
+        int CoveredTransitions,
+        int TotalTransitions,
+        IReadOnlyList<TransitionPairEntry> Pairs,
+        IReadOnlyList<OutcomeCoverageEntry> Outcomes)
+    {
+        this.CoveredTransitions = CoveredTransitions;
+        this.TotalTransitions = TotalTransitions;
+        this.Pairs = Pairs;
+        this.Outcomes = Outcomes;
+
+        int cov = 0, ex = 0, uncov = 0;
+        foreach (var p in Pairs)
+        {
+            switch (p.Status)
+            {
+                case PairCoverageStatus.Covered: cov++; break;
+                case PairCoverageStatus.Excluded: ex++; break;
+                default: uncov++; break;
+            }
+        }
+        CoveredPairs = cov;
+        ExcludedPairs = ex;
+        UncoveredPairs = uncov;
+
+        var covOut = 0;
+        foreach (var o in Outcomes)
+        {
+            if (o.Covered) covOut++;
+        }
+        CoveredOutcomes = covOut;
+    }
 }
 
 public sealed record ObjectDefUseEntry(
@@ -58,14 +92,37 @@ public sealed record ObjectStateReachEntry(
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios);
 
-public sealed record BusinessCrossCoverageReport(
-    IReadOnlyList<ObjectDefUseEntry> DefUsePairs,
-    IReadOnlyList<ObjectStateReachEntry> ObjectStates)
+public sealed record BusinessCrossCoverageReport
 {
-    public int CoveredDefUse => DefUsePairs.Count(p => p.Covered);
+    public IReadOnlyList<ObjectDefUseEntry> DefUsePairs { get; }
+    public IReadOnlyList<ObjectStateReachEntry> ObjectStates { get; }
+
+    public int CoveredDefUse { get; }
     public int TotalDefUse => DefUsePairs.Count;
-    public int CoveredStates => ObjectStates.Count(s => s.Covered);
+    public int CoveredStates { get; }
     public int TotalStates => ObjectStates.Count;
+
+    public BusinessCrossCoverageReport(
+        IReadOnlyList<ObjectDefUseEntry> DefUsePairs,
+        IReadOnlyList<ObjectStateReachEntry> ObjectStates)
+    {
+        this.DefUsePairs = DefUsePairs;
+        this.ObjectStates = ObjectStates;
+
+        var covDefUse = 0;
+        foreach (var p in DefUsePairs)
+        {
+            if (p.Covered) covDefUse++;
+        }
+        CoveredDefUse = covDefUse;
+
+        var covStates = 0;
+        foreach (var s in ObjectStates)
+        {
+            if (s.Covered) covStates++;
+        }
+        CoveredStates = covStates;
+    }
 }
 
 /// <summary>
@@ -86,11 +143,25 @@ public sealed record InputValidationEntry(
         : PairCoverageStatus.Uncovered;
 }
 
-public sealed record InputValidationCoverageReport(IReadOnlyList<InputValidationEntry> Entries)
+public sealed record InputValidationCoverageReport
 {
-    public int Covered => Entries.Count(e => e.Status == PairCoverageStatus.Covered);
-    public int Excluded => Entries.Count(e => e.Status == PairCoverageStatus.Excluded);
-    public int EffectiveTotal => Entries.Count(e => e.Status != PairCoverageStatus.Excluded);
+    public IReadOnlyList<InputValidationEntry> Entries { get; }
+    public int Covered { get; }
+    public int Excluded { get; }
+    public int EffectiveTotal => Entries.Count - Excluded;
+
+    public InputValidationCoverageReport(IReadOnlyList<InputValidationEntry> Entries)
+    {
+        this.Entries = Entries;
+        int cov = 0, ex = 0;
+        foreach (var e in Entries)
+        {
+            if (e.Status == PairCoverageStatus.Covered) cov++;
+            else if (e.Status == PairCoverageStatus.Excluded) ex++;
+        }
+        Covered = cov;
+        Excluded = ex;
+    }
 }
 
 public sealed record ProductCoverageSummary(
@@ -106,14 +177,15 @@ public sealed record ProductCoverageSummary(
 public static class CoverageEvaluator
 {
     public static UseCaseCoverageReport EvaluateBusinessUseCase(BizSpecModel model, BusinessUseCase buc) =>
-        EvaluateBusinessUseCaseCore(model, buc).Report;
+        EvaluateBusinessUseCaseCore(new ModelAnalysisContext(model), buc).Report;
 
-    private static (UseCaseCoverageReport Report, HashSet<string> CoveredTransitionIds) EvaluateBusinessUseCaseCore(
-        BizSpecModel model, BusinessUseCase buc)
+    internal static (UseCaseCoverageReport Report, HashSet<string> CoveredTransitionIds) EvaluateBusinessUseCaseCore(
+        ModelAnalysisContext context, BusinessUseCase buc)
     {
-        var tasksById = ToSafeDictionary(model.Tasks, t => t.Id);
-        var nodesById = ToSafeDictionary(buc.Nodes, n => n.Id);
-        var transitionsById = ToSafeDictionary(buc.Transitions, t => t.Id);
+        var tasksById = context.TasksById;
+        var graph = context.GetBusinessGraph(buc);
+        var nodesById = graph.Nodes;
+        var transitionsById = graph.Transitions;
 
         string NodeName(string nodeId)
         {
@@ -137,23 +209,24 @@ public static class CoverageEvaluator
                 && fn.Task is not null
                 && tasksById.TryGetValue(fn.Task, out var task))
             {
-                var oc = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, tr.Outcome, StringComparison.Ordinal));
-                if (oc is not null)
+                foreach (var oc in task.Outcomes)
                 {
-                    return $"{task.Name}［{oc.Name}］→ {NodeName(tr.To)}";
+                    if (string.Equals(oc.Id, tr.Outcome, StringComparison.Ordinal))
+                    {
+                        return $"{task.Name}［{oc.Name}］→ {NodeName(tr.To)}";
+                    }
                 }
             }
             return $"{NodeName(tr.From)} → {NodeName(tr.To)}";
         }
 
-        var analyses = buc.Scenarios
-            .Select(sc => (Scenario: sc, Analysis: ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc)))
-            .ToList();
-        var coveredTids = analyses.SelectMany(a => a.Analysis.ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
-        var coveredPairMap = new Dictionary<(string First, string Second), List<(string Id, string Name)>>();
-        foreach (var (sc, sim) in analyses)
+        var coveredTids = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairMap = new Dictionary<(string First, string Second), UniqueScenarioList>();
+        foreach (var sc in buc.Scenarios)
         {
+            var sim = context.AnalyzeBusinessScenario(buc, sc);
             if (sim.Errors.Count > 0) continue;
+            foreach (var tid in sim.ExecutedTransitions) coveredTids.Add(tid);
             foreach (var key in sim.CausalPairs)
             {
                 AddUniqueScenario(coveredPairMap, key, sc.Id, sc.Name);
@@ -161,260 +234,281 @@ public static class CoverageEvaluator
         }
 
         var excludedMap = BuildExcludedMap(buc.ExcludedPairs);
-        var byFrom = buc.Transitions
-            .GroupBy(t => t.From, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var pairs = BuildTransitionPairs(
+            buc.Transitions,
+            t => t.Id,
+            t => t.From,
+            t => t.To,
+            TransitionLabel,
+            NodeName,
+            coveredPairMap,
+            excludedMap);
 
-        // All structural 1-switch pairs: first.To == second.From
-        // (For fork/join nodes, each incoming/outgoing branch pair is counted independently without interleaving branches.)
-        var pairs = new List<TransitionPairEntry>();
-        foreach (var first in buc.Transitions)
+        var coveredCount = 0;
+        foreach (var id in coveredTids)
         {
-            if (!byFrom.TryGetValue(first.To, out var seconds)) continue;
-            foreach (var second in seconds)
-            {
-                var key = (first.Id, second.Id);
-                var coveredBy = coveredPairMap.TryGetValue(key, out var list)
-                    ? list.Select(x => x.Name).ToList()
-                    : (IReadOnlyList<string>)[];
-                var (status, reason, exIdx) = ResolvePairStatus(coveredBy, excludedMap, key);
-                pairs.Add(new TransitionPairEntry(
-                    first.Id,
-                    TransitionLabel(first),
-                    second.Id,
-                    TransitionLabel(second),
-                    NodeName(first.To),
-                    status,
-                    coveredBy,
-                    reason,
-                    exIdx));
-            }
+            if (transitionsById.ContainsKey(id)) coveredCount++;
         }
 
-        var report = new UseCaseCoverageReport(
-            coveredTids.Count(id => transitionsById.ContainsKey(id)),
-            buc.Transitions.Count,
-            pairs,
-            []);
+        var report = new UseCaseCoverageReport(coveredCount, buc.Transitions.Count, pairs, []);
         return (report, coveredTids);
     }
 
     public static UseCaseCoverageReport EvaluateSystemUseCase(BizSpecModel model, SystemDefinition sys, SystemUseCase suc) =>
-        EvaluateSystemUseCaseCore(model, sys, suc).Report;
+        EvaluateSystemUseCaseCore(new ModelAnalysisContext(model), sys, suc).Report;
 
-    private static (UseCaseCoverageReport Report, HashSet<string> CoveredTransitionIds) EvaluateSystemUseCaseCore(
-        BizSpecModel model, SystemDefinition sys, SystemUseCase suc)
+    internal static (UseCaseCoverageReport Report, HashSet<string> CoveredTransitionIds) EvaluateSystemUseCaseCore(
+        ModelAnalysisContext context, SystemDefinition sys, SystemUseCase suc)
     {
-        var ui = suc.Kind == "user"
-            ? sys.UserInterfaces.FirstOrDefault(u => string.Equals(u.Id, suc.Ui, StringComparison.Ordinal))
-            : null;
-        var analyses = suc.Scenarios
-            .Select(sc => (Scenario: sc, Analysis: ScenarioFlowAnalyzer.AnalyzeSystem(suc, sc, ui)))
-            .ToList();
-        var task = model.Tasks.FirstOrDefault(t => string.Equals(t.Id, suc.Refines, StringComparison.Ordinal));
-        var outcomeEntries = new List<OutcomeCoverageEntry>();
-        if (task is not null)
-        {
-            foreach (var oc in task.Outcomes)
-            {
-                var seenIds = new HashSet<string>(StringComparer.Ordinal);
-                var matched = new List<string>();
-                foreach (var (sc, analysis) in analyses)
-                {
-                    if (analysis.Errors.Count == 0
-                        && string.Equals(analysis.Outcome, oc.Id, StringComparison.Ordinal)
-                        && seenIds.Add(sc.Id))
-                    {
-                        matched.Add(sc.Name);
-                    }
-                }
-                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched));
-            }
-        }
+        var ui = context.ResolveUi(sys, suc);
+        var scopeSet = suc.Kind == "user" ? suc.Scope.ToHashSet(StringComparer.Ordinal) : null;
 
-        var coveredPairMap = new Dictionary<(string First, string Second), List<(string Id, string Name)>>();
-        foreach (var (sc, analysis) in analyses)
+        var coveredTids = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairMap = new Dictionary<(string First, string Second), UniqueScenarioList>();
+        var scenariosByOutcome = new Dictionary<string, UniqueScenarioList>(StringComparer.Ordinal);
+
+        foreach (var sc in suc.Scenarios)
         {
+            var analysis = context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet);
             if (analysis.Errors.Count > 0) continue;
+
+            foreach (var tid in analysis.ExecutedTransitions) coveredTids.Add(tid);
             foreach (var key in analysis.CausalPairs)
             {
                 AddUniqueScenario(coveredPairMap, key, sc.Id, sc.Name);
             }
+            if (!string.IsNullOrEmpty(analysis.Outcome))
+            {
+                if (!scenariosByOutcome.TryGetValue(analysis.Outcome, out var bucket))
+                {
+                    bucket = new UniqueScenarioList();
+                    scenariosByOutcome[analysis.Outcome] = bucket;
+                }
+                bucket.Add(sc.Id, sc.Name);
+            }
+        }
+
+        var outcomeEntries = new List<OutcomeCoverageEntry>();
+        Dictionary<string, string>? outcomeNames = null;
+        if (context.TasksById.TryGetValue(suc.Refines, out var task))
+        {
+            outcomeNames = new Dictionary<string, string>(task.Outcomes.Count, StringComparer.Ordinal);
+            foreach (var oc in task.Outcomes)
+            {
+                outcomeNames.TryAdd(oc.Id, oc.Name);
+                IReadOnlyList<string> matched = scenariosByOutcome.TryGetValue(oc.Id, out var bucket)
+                    ? bucket.Names
+                    : [];
+                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched));
+            }
         }
 
         var excludedMap = BuildExcludedMap(suc.ExcludedPairs);
-        var coveredTids = analyses.SelectMany(a => a.Analysis.ExecutedTransitions).ToHashSet(StringComparer.Ordinal);
-        var pairs = new List<TransitionPairEntry>();
+        List<TransitionPairEntry> pairs;
 
         if (suc.Kind == "service")
         {
-            var nodesById = ToSafeDictionary(suc.Nodes, n => n.Id);
-            var transitionsById = ToSafeDictionary(suc.Transitions, t => t.Id);
-            string NodeName(string id)
-            {
-                if (!nodesById.TryGetValue(id, out var n)) return id;
-                return n.Kind switch
-                {
-                    "start" => "開始",
-                    "end" => string.IsNullOrWhiteSpace(n.Outcome) ? "終了" : $"終了({n.Outcome})",
-                    "decision" => string.IsNullOrWhiteSpace(n.Name) ? "分岐" : n.Name!,
-                    "merge" => "合流",
-                    _ => n.Name ?? n.Id,
-                };
-            }
+            var graph = context.GetServiceGraph(suc);
+            string NodeName(string id) =>
+                graph.Nodes.TryGetValue(id, out var n)
+                    ? n.FormatDisplayName(outcomeNames, includeEndOutcome: true)
+                    : id;
             string TrLabel(ServiceTransition tr)
             {
                 var guard = string.IsNullOrWhiteSpace(tr.Guard) ? "" : $"［{tr.Guard}］";
                 return $"{NodeName(tr.From)}{guard} → {NodeName(tr.To)}";
             }
 
-            var byFrom = suc.Transitions
-                .GroupBy(t => t.From, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-            foreach (var first in suc.Transitions)
+            pairs = BuildTransitionPairs(
+                suc.Transitions,
+                t => t.Id,
+                t => t.From,
+                t => t.To,
+                TrLabel,
+                NodeName,
+                coveredPairMap,
+                excludedMap);
+
+            var coveredCount = 0;
+            foreach (var id in coveredTids)
             {
-                if (!byFrom.TryGetValue(first.To, out var seconds)) continue;
-                foreach (var second in seconds)
-                {
-                    var key = (first.Id, second.Id);
-                    var coveredBy = coveredPairMap.TryGetValue(key, out var list)
-                        ? list.Select(x => x.Name).ToList()
-                        : (IReadOnlyList<string>)[];
-                    var (status, reason, exIdx) = ResolvePairStatus(coveredBy, excludedMap, key);
-                    pairs.Add(new TransitionPairEntry(
-                        first.Id, TrLabel(first),
-                        second.Id, TrLabel(second),
-                        NodeName(first.To),
-                        status, coveredBy, reason, exIdx));
-                }
+                if (graph.Transitions.ContainsKey(id)) coveredCount++;
             }
 
-            var report = new UseCaseCoverageReport(
-                coveredTids.Count(id => transitionsById.ContainsKey(id)),
-                suc.Transitions.Count,
-                pairs,
-                outcomeEntries);
+            var report = new UseCaseCoverageReport(coveredCount, suc.Transitions.Count, pairs, outcomeEntries);
             return (report, coveredTids);
         }
         else
         {
-            var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
             if (ui is not null)
             {
-                var screensById = ToSafeDictionary(ui.Screens, s => s.Id);
+                var uiGraph = context.GetUiGraph(ui);
                 // 1-switch for state machines applies to concrete inter-screen transitions (from != "*" && to != "*" && from != to)
                 // to avoid combinatorial explosion with global "*" internal/local transitions.
-                var concreteScope = ui.Transitions
-                    .Where(t => scopeSet.Contains(t.Id)
-                        && t.From != "*"
-                        && t.To != "*"
-                        && !string.Equals(t.From, t.To, StringComparison.Ordinal))
-                    .ToList();
+                var concreteScope = new List<ScreenTransition>();
+                foreach (var t in ui.Transitions)
+                {
+                    if (scopeSet!.Contains(t.Id) && t.IsConcreteInterScreen)
+                        concreteScope.Add(t);
+                }
 
-                string ScreenName(string id) => screensById.TryGetValue(id, out var sc) ? sc.Name : id;
+                string ScreenName(string id) => uiGraph.ScreensById.TryGetValue(id, out var sc) ? sc.Name : id;
                 string TrLabel(ScreenTransition tr) => $"{ScreenName(tr.From)} → {ScreenName(tr.To)}（{tr.Event}）";
 
-                var byFrom = concreteScope
-                    .GroupBy(t => t.From, StringComparer.Ordinal)
-                    .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-                foreach (var first in concreteScope)
-                {
-                    if (!byFrom.TryGetValue(first.To, out var seconds)) continue;
-                    foreach (var second in seconds)
-                    {
-                        var key = (first.Id, second.Id);
-                        var coveredBy = coveredPairMap.TryGetValue(key, out var list)
-                            ? list.Select(x => x.Name).ToList()
-                            : (IReadOnlyList<string>)[];
-                        var (status, reason, exIdx) = ResolvePairStatus(coveredBy, excludedMap, key);
-                        pairs.Add(new TransitionPairEntry(
-                            first.Id, TrLabel(first),
-                            second.Id, TrLabel(second),
-                            ScreenName(first.To),
-                            status, coveredBy, reason, exIdx));
-                    }
-                }
+                pairs = BuildTransitionPairs(
+                    concreteScope,
+                    t => t.Id,
+                    t => t.From,
+                    t => t.To,
+                    TrLabel,
+                    ScreenName,
+                    coveredPairMap,
+                    excludedMap);
+            }
+            else
+            {
+                pairs = [];
             }
 
-            var report = new UseCaseCoverageReport(
-                coveredTids.Count(id => scopeSet.Contains(id)),
-                scopeSet.Count,
-                pairs,
-                outcomeEntries);
+            var coveredCount = 0;
+            foreach (var id in coveredTids)
+            {
+                if (scopeSet!.Contains(id)) coveredCount++;
+            }
+
+            var report = new UseCaseCoverageReport(coveredCount, scopeSet!.Count, pairs, outcomeEntries);
             return (report, coveredTids);
         }
     }
 
-    public static BusinessCrossCoverageReport EvaluateBusinessCrossCoverage(BizSpecModel model)
+    public static BusinessCrossCoverageReport EvaluateBusinessCrossCoverage(BizSpecModel model) =>
+        EvaluateBusinessCrossCoverage(new ModelAnalysisContext(model));
+
+    internal static BusinessCrossCoverageReport EvaluateBusinessCrossCoverage(ModelAnalysisContext context)
     {
-        var tasksById = ToSafeDictionary(model.Tasks, t => t.Id);
-        var objectsById = ToSafeDictionary(model.Objects, o => o.Id);
+        var model = context.Model;
+        var tasksById = context.TasksById;
+        var objectsById = context.ObjectsById;
         var orderedBucs = model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal).ToList();
 
-        // Analyze every business scenario once and reuse for both Def-Use and state reachability.
         var bucAnalyses = new List<(
             BusinessUseCase Buc,
-            Dictionary<string, BusinessNode> NodesById,
-            Dictionary<string, BusinessTransition> TransitionsById,
+            BusinessFlowGraph Graph,
             HashSet<string> TaskIds,
-            List<(BusinessScenario Scenario, ScenarioFlowAnalysis Analysis)> Scenarios)>();
+            List<(BusinessScenario Scenario, ScenarioFlowAnalysis Analysis)> Scenarios)>(orderedBucs.Count);
+
+        var bucsByTaskId = new Dictionary<string, List<BusinessUseCase>>(StringComparer.Ordinal);
+        var scenarioNameBucs = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
         foreach (var buc in orderedBucs)
         {
-            var nodesById = ToSafeDictionary(buc.Nodes, n => n.Id);
-            var transitionsById = ToSafeDictionary(buc.Transitions, t => t.Id);
-            var taskIds = buc.Nodes
-                .Where(n => n.Kind == "task" && !string.IsNullOrEmpty(n.Task))
-                .Select(n => n.Task!)
-                .ToHashSet(StringComparer.Ordinal);
-            var scenarioAnalyses = buc.Scenarios
-                .Select(sc => (sc, ScenarioFlowAnalyzer.AnalyzeBusiness(buc, sc)))
-                .ToList();
-            bucAnalyses.Add((buc, nodesById, transitionsById, taskIds, scenarioAnalyses));
+            var graph = context.GetBusinessGraph(buc);
+            var taskIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var n in buc.Nodes)
+            {
+                if (n.Kind == "task" && !string.IsNullOrEmpty(n.Task) && taskIds.Add(n.Task))
+                {
+                    if (!bucsByTaskId.TryGetValue(n.Task, out var blist))
+                    {
+                        blist = [];
+                        bucsByTaskId[n.Task] = blist;
+                    }
+                    blist.Add(buc);
+                }
+            }
+            var scenarioAnalyses = new List<(BusinessScenario Scenario, ScenarioFlowAnalysis Analysis)>(buc.Scenarios.Count);
+            foreach (var sc in buc.Scenarios)
+            {
+                scenarioAnalyses.Add((sc, context.AnalyzeBusinessScenario(buc, sc, computeCausalTaskPairs: true)));
+                if (!scenarioNameBucs.TryGetValue(sc.Name, out var bucSet))
+                {
+                    bucSet = new HashSet<string>(StringComparer.Ordinal);
+                    scenarioNameBucs[sc.Name] = bucSet;
+                }
+                bucSet.Add(buc.Id);
+            }
+            bucAnalyses.Add((buc, graph, taskIds, scenarioAnalyses));
         }
 
-        var duplicateScenarioNames = bucAnalyses
-            .SelectMany(b => b.Scenarios.Select(s => (b.Buc.Id, s.Scenario.Name)))
-            .GroupBy(x => x.Name, StringComparer.Ordinal)
-            .Where(g => g.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() > 1)
-            .Select(g => g.Key)
-            .ToHashSet(StringComparer.Ordinal);
-
         string FormatScenarioLabel(BusinessUseCase buc, BusinessScenario sc) =>
-            duplicateScenarioNames.Contains(sc.Name) ? $"{buc.Name}: {sc.Name}" : sc.Name;
+            scenarioNameBucs.TryGetValue(sc.Name, out var set) && set.Count > 1
+                ? $"{buc.Name}: {sc.Name}"
+                : sc.Name;
 
-        // 1. Object Def-Use pairs across the entire business layer (ADR-16, ADR-17, ADR-40, ADR-41):
-        //    For each business object, every (writerTask [create/update], readerTask [read]) pair with writer != reader
-        //    is covered if any valid business scenario executes writer -> ... -> reader causally (token order).
-        var coveredByTaskPair = new Dictionary<(string Writer, string Reader), (List<BusinessUseCase> Bucs, List<(string Key, string Label)> Scenarios)>();
+        // Task outcome lookup for state reachability
+        var outcomeLookup = new Dictionary<(string TaskId, string OutcomeId), TaskOutcome>();
+        foreach (var task in model.Tasks)
+        {
+            foreach (var oc in task.Outcomes)
+            {
+                outcomeLookup.TryAdd((task.Id, oc.Id), oc);
+            }
+        }
+
+        // Single pass over all valid business scenarios for both Def-Use and state reachability
+        var coveredByTaskPair = new Dictionary<(string Writer, string Reader), (List<BusinessUseCase> Bucs, HashSet<string> BucIds, UniqueTupleScenarioList Scenarios)>();
+        var reachedMap = new Dictionary<(string Obj, string Axis, string State), UniqueTupleScenarioList>();
+
+        void RecordState(string obj, string axis, string state, (string BucId, string ScenarioId) key, string label)
+        {
+            var mapKey = (obj, axis, state);
+            if (!reachedMap.TryGetValue(mapKey, out var bucket))
+            {
+                bucket = new UniqueTupleScenarioList();
+                reachedMap[mapKey] = bucket;
+            }
+            bucket.Add(key, label);
+        }
+
         foreach (var entry in bucAnalyses)
         {
             foreach (var (sc, analysis) in entry.Scenarios)
             {
-                if (analysis.Errors.Count > 0 || analysis.CausalTaskPairs is null) continue;
-                var scKey = $"{entry.Buc.Id}:{sc.Id}";
+                if (analysis.Errors.Count > 0) continue;
+                var scKey = (entry.Buc.Id, sc.Id);
                 var scLabel = FormatScenarioLabel(entry.Buc, sc);
-                foreach (var pair in analysis.CausalTaskPairs)
+
+                if (analysis.CausalTaskPairs is not null)
                 {
-                    if (!coveredByTaskPair.TryGetValue(pair, out var bucket))
+                    foreach (var pair in analysis.CausalTaskPairs)
                     {
-                        bucket = ([], []);
-                        coveredByTaskPair[pair] = bucket;
+                        if (!coveredByTaskPair.TryGetValue(pair, out var bucket))
+                        {
+                            bucket = ([], new HashSet<string>(StringComparer.Ordinal), new UniqueTupleScenarioList());
+                            coveredByTaskPair[pair] = bucket;
+                        }
+                        if (bucket.BucIds.Add(entry.Buc.Id)) bucket.Bucs.Add(entry.Buc);
+                        bucket.Scenarios.Add(scKey, scLabel);
                     }
-                    if (!bucket.Bucs.Any(b => string.Equals(b.Id, entry.Buc.Id, StringComparison.Ordinal)))
+                }
+
+                foreach (var tid in analysis.ExecutedTransitions)
+                {
+                    if (!entry.Graph.Transitions.TryGetValue(tid, out var tr)) continue;
+                    if (entry.Graph.Nodes.TryGetValue(tr.From, out var fn)
+                        && fn.Kind == "task"
+                        && fn.Task is not null
+                        && !string.IsNullOrWhiteSpace(tr.Outcome)
+                        && outcomeLookup.TryGetValue((fn.Task, tr.Outcome), out var oc))
                     {
-                        bucket.Bucs.Add(entry.Buc);
+                        foreach (var ch in oc.StateChanges)
+                        {
+                            RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
+                        }
                     }
-                    if (!bucket.Scenarios.Any(s => string.Equals(s.Key, scKey, StringComparison.Ordinal)))
+                    if (entry.Graph.Nodes.TryGetValue(tr.To, out var tn) && tn.Kind == "end")
                     {
-                        bucket.Scenarios.Add((scKey, scLabel));
+                        foreach (var ch in tn.StateChanges)
+                        {
+                            RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
+                        }
                     }
                 }
             }
         }
 
-        var writersByObject = new Dictionary<string, List<BusinessTask>>(StringComparer.Ordinal);
-        var readersByObject = new Dictionary<string, List<BusinessTask>>(StringComparer.Ordinal);
+        var writersByObject = new Dictionary<string, (List<BusinessTask> List, HashSet<string> Ids)>(StringComparer.Ordinal);
+        var readersByObject = new Dictionary<string, (List<BusinessTask> List, HashSet<string> Ids)>(StringComparer.Ordinal);
         foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
         {
             foreach (var objRef in task.Objects)
@@ -424,39 +518,45 @@ public static class CoverageEvaluator
                 var isRead = objRef.Access.Contains("read", StringComparer.Ordinal);
                 if (isWrite)
                 {
-                    if (!writersByObject.TryGetValue(objRef.Object, out var list))
+                    if (!writersByObject.TryGetValue(objRef.Object, out var bucket))
                     {
-                        list = [];
-                        writersByObject[objRef.Object] = list;
+                        bucket = ([], new HashSet<string>(StringComparer.Ordinal));
+                        writersByObject[objRef.Object] = bucket;
                     }
-                    if (!list.Any(t => string.Equals(t.Id, task.Id, StringComparison.Ordinal))) list.Add(task);
+                    if (bucket.Ids.Add(task.Id)) bucket.List.Add(task);
                 }
                 if (isRead)
                 {
-                    if (!readersByObject.TryGetValue(objRef.Object, out var list))
+                    if (!readersByObject.TryGetValue(objRef.Object, out var bucket))
                     {
-                        list = [];
-                        readersByObject[objRef.Object] = list;
+                        bucket = ([], new HashSet<string>(StringComparer.Ordinal));
+                        readersByObject[objRef.Object] = bucket;
                     }
-                    if (!list.Any(t => string.Equals(t.Id, task.Id, StringComparison.Ordinal))) list.Add(task);
+                    if (bucket.Ids.Add(task.Id)) bucket.List.Add(task);
                 }
             }
         }
 
         var defUseEntries = new List<ObjectDefUseEntry>();
-        var objectOrder = model.Objects.Select(o => o.Id)
-            .Concat(writersByObject.Keys)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        var seenObjects = new HashSet<string>(StringComparer.Ordinal);
+        var objectOrder = new List<string>(model.Objects.Count + writersByObject.Count);
+        foreach (var o in model.Objects)
+        {
+            if (seenObjects.Add(o.Id)) objectOrder.Add(o.Id);
+        }
+        foreach (var k in writersByObject.Keys)
+        {
+            if (seenObjects.Add(k)) objectOrder.Add(k);
+        }
 
         foreach (var objId in objectOrder)
         {
             if (!writersByObject.TryGetValue(objId, out var writers) || !readersByObject.TryGetValue(objId, out var readers))
                 continue;
             var objName = objectsById.TryGetValue(objId, out var bo) ? bo.Name : objId;
-            foreach (var wTask in writers)
+            foreach (var wTask in writers.List)
             {
-                foreach (var rTask in readers)
+                foreach (var rTask in readers.List)
                 {
                     if (string.Equals(wTask.Id, rTask.Id, StringComparison.Ordinal)) continue;
                     var taskPair = (wTask.Id, rTask.Id);
@@ -469,16 +569,22 @@ public static class CoverageEvaluator
                             rTask.Id, rTask.Name,
                             bucName,
                             true,
-                            hit.Scenarios.Select(s => s.Label).ToList()));
+                            hit.Scenarios.Names));
                     }
                     else
                     {
-                        var sharedBucs = bucAnalyses
-                            .Where(b => b.TaskIds.Contains(wTask.Id) && b.TaskIds.Contains(rTask.Id))
-                            .Select(b => b.Buc)
-                            .ToList();
-                        var bucName = sharedBucs.Count > 0
-                            ? string.Join("、", sharedBucs.Select(b => b.Name))
+                        var sharedNames = new List<string>();
+                        if (bucsByTaskId.TryGetValue(wTask.Id, out var wBucs)
+                            && bucsByTaskId.TryGetValue(rTask.Id, out var rBucs))
+                        {
+                            var rSet = new HashSet<BusinessUseCase>(rBucs, ReferenceEqualityComparer.Instance);
+                            foreach (var b in wBucs)
+                            {
+                                if (rSet.Contains(b)) sharedNames.Add(b.Name);
+                            }
+                        }
+                        var bucName = sharedNames.Count > 0
+                            ? string.Join("、", sharedNames)
                             : "（BUC未統合）";
                         defUseEntries.Add(new ObjectDefUseEntry(
                             objId, objName,
@@ -492,58 +598,6 @@ public static class CoverageEvaluator
             }
         }
 
-        // 2. Object state reachability: every (object, axis, state) reached via state_changes on traversed outcomes/end nodes
-        var reachedMap = new Dictionary<(string Obj, string Axis, string State), List<(string Key, string Label)>>();
-        void RecordState(string obj, string axis, string state, string key, string label)
-        {
-            var mapKey = (obj, axis, state);
-            if (!reachedMap.TryGetValue(mapKey, out var list))
-            {
-                list = [];
-                reachedMap[mapKey] = list;
-            }
-            if (!list.Any(x => string.Equals(x.Key, key, StringComparison.Ordinal)))
-            {
-                list.Add((key, label));
-            }
-        }
-
-        foreach (var entry in bucAnalyses)
-        {
-            foreach (var (sc, analysis) in entry.Scenarios)
-            {
-                if (analysis.Errors.Count > 0) continue;
-                var scKey = $"{entry.Buc.Id}:{sc.Id}";
-                var scLabel = FormatScenarioLabel(entry.Buc, sc);
-                foreach (var tid in analysis.ExecutedTransitions)
-                {
-                    if (!entry.TransitionsById.TryGetValue(tid, out var tr)) continue;
-                    if (entry.NodesById.TryGetValue(tr.From, out var fn)
-                        && fn.Kind == "task"
-                        && fn.Task is not null
-                        && !string.IsNullOrWhiteSpace(tr.Outcome)
-                        && tasksById.TryGetValue(fn.Task, out var task))
-                    {
-                        var oc = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, tr.Outcome, StringComparison.Ordinal));
-                        if (oc is not null)
-                        {
-                            foreach (var ch in oc.StateChanges)
-                            {
-                                RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
-                            }
-                        }
-                    }
-                    if (entry.NodesById.TryGetValue(tr.To, out var tn) && tn.Kind == "end")
-                    {
-                        foreach (var ch in tn.StateChanges)
-                        {
-                            RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
-                        }
-                    }
-                }
-            }
-        }
-
         var stateEntries = new List<ObjectStateReachEntry>();
         foreach (var obj in model.Objects)
         {
@@ -552,9 +606,9 @@ public static class CoverageEvaluator
                 foreach (var st in axis.States)
                 {
                     var key = (obj.Id, axis.Id, st.Id);
-                    var coveredBy = reachedMap.TryGetValue(key, out var list)
-                        ? list.Select(x => x.Label).ToList()
-                        : (IReadOnlyList<string>)[];
+                    IReadOnlyList<string> coveredBy = reachedMap.TryGetValue(key, out var bucket)
+                        ? bucket.Names
+                        : [];
                     stateEntries.Add(new ObjectStateReachEntry(
                         obj.Name,
                         axis.Name,
@@ -573,16 +627,20 @@ public static class CoverageEvaluator
     /// ADR-24 に従い、複数ユーザーユースケースで共有される画面遷移および連続2遷移ペアは
     /// 同一 (systemId, uiId, transitionId) 単位で一度だけ数える。
     /// </summary>
-    public static ProductCoverageSummary EvaluateProductCoverage(BizSpecModel model)
-    {
-        var transitionCovered = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var pairStatus = new Dictionary<string, PairCoverageStatus>(StringComparer.Ordinal);
+    public static ProductCoverageSummary EvaluateProductCoverage(BizSpecModel model) =>
+        EvaluateProductCoverage(new ModelAnalysisContext(model));
 
-        void RecordTransition(string key, bool covered)
+    internal static ProductCoverageSummary EvaluateProductCoverage(ModelAnalysisContext context)
+    {
+        var model = context.Model;
+        var transitionCovered = new Dictionary<(int Kind, string ScopeA, string ScopeB, string Tid), bool>();
+        var pairStatus = new Dictionary<(int Kind, string ScopeA, string ScopeB, string First, string Second), PairCoverageStatus>();
+
+        void RecordTransition((int Kind, string ScopeA, string ScopeB, string Tid) key, bool covered)
         {
             if (transitionCovered.TryGetValue(key, out var existing))
             {
-                if (covered) transitionCovered[key] = true;
+                if (covered && !existing) transitionCovered[key] = true;
             }
             else
             {
@@ -590,110 +648,195 @@ public static class CoverageEvaluator
             }
         }
 
-        void RecordPair(string key, PairCoverageStatus status)
+        void RecordPair((int Kind, string ScopeA, string ScopeB, string First, string Second) key, PairCoverageStatus status)
         {
             if (!pairStatus.TryGetValue(key, out var existing))
             {
                 pairStatus[key] = status;
                 return;
             }
-            // Covered > Uncovered > Excluded（いずれかで確認済みなら確認済み、未確認が残れば未確認を優先）
             if (existing == PairCoverageStatus.Covered || status == PairCoverageStatus.Covered)
-            {
                 pairStatus[key] = PairCoverageStatus.Covered;
-            }
             else if (existing == PairCoverageStatus.Uncovered || status == PairCoverageStatus.Uncovered)
-            {
                 pairStatus[key] = PairCoverageStatus.Uncovered;
-            }
             else
-            {
                 pairStatus[key] = PairCoverageStatus.Excluded;
+        }
+
+        static void AggregatePairs<TTransition>(
+            IReadOnlyList<TTransition> transitions,
+            Func<TTransition, string> getId,
+            Func<TTransition, string> getFrom,
+            Func<TTransition, string> getTo,
+            HashSet<(string First, string Second)> coveredPairs,
+            HashSet<(string First, string Second)> excludedPairs,
+            int kind,
+            string scopeA,
+            string scopeB,
+            Action<(int, string, string, string, string), PairCoverageStatus> recordPair)
+        {
+            var byFrom = GroupByFrom(transitions, getFrom);
+            foreach (var first in transitions)
+            {
+                if (!byFrom.TryGetValue(getTo(first), out var seconds)) continue;
+                var firstId = getId(first);
+                foreach (var second in seconds)
+                {
+                    var secondId = getId(second);
+                    var pkey = (firstId, secondId);
+                    var status = coveredPairs.Contains(pkey) ? PairCoverageStatus.Covered
+                        : excludedPairs.Contains(pkey) ? PairCoverageStatus.Excluded
+                        : PairCoverageStatus.Uncovered;
+                    recordPair((kind, scopeA, scopeB, firstId, secondId), status);
+                }
             }
         }
 
         foreach (var buc in model.BusinessUseCases)
         {
-            var (report, coveredTids) = EvaluateBusinessUseCaseCore(model, buc);
+            var coveredTids = new HashSet<string>(StringComparer.Ordinal);
+            var coveredPairs = new HashSet<(string First, string Second)>();
+            foreach (var sc in buc.Scenarios)
+            {
+                var sim = context.AnalyzeBusinessScenario(buc, sc);
+                if (sim.Errors.Count > 0) continue;
+                foreach (var tid in sim.ExecutedTransitions) coveredTids.Add(tid);
+                foreach (var p in sim.CausalPairs) coveredPairs.Add(p);
+            }
+            var excludedPairs = BuildExcludedSet(buc.ExcludedPairs);
             foreach (var tr in buc.Transitions)
             {
-                RecordTransition($"buc:{buc.Id}:{tr.Id}", coveredTids.Contains(tr.Id));
+                RecordTransition((0, buc.Id, "", tr.Id), coveredTids.Contains(tr.Id));
             }
-            foreach (var p in report.Pairs)
-            {
-                RecordPair($"buc:{buc.Id}:{p.FirstId}->{p.SecondId}", p.Status);
-            }
+            AggregatePairs(buc.Transitions, t => t.Id, t => t.From, t => t.To, coveredPairs, excludedPairs, 0, buc.Id, "", RecordPair);
         }
 
         foreach (var sys in model.Systems)
         {
             foreach (var suc in sys.SystemUseCases)
             {
-                var (report, coveredTids) = EvaluateSystemUseCaseCore(model, sys, suc);
+                var ui = context.ResolveUi(sys, suc);
+                var scopeSet = suc.Kind == "user" ? suc.Scope.ToHashSet(StringComparer.Ordinal) : null;
+                var coveredTids = new HashSet<string>(StringComparer.Ordinal);
+                var coveredPairs = new HashSet<(string First, string Second)>();
+                foreach (var sc in suc.Scenarios)
+                {
+                    var analysis = context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet);
+                    if (analysis.Errors.Count > 0) continue;
+                    foreach (var tid in analysis.ExecutedTransitions) coveredTids.Add(tid);
+                    foreach (var p in analysis.CausalPairs) coveredPairs.Add(p);
+                }
+                var excludedPairs = BuildExcludedSet(suc.ExcludedPairs);
+
                 if (suc.Kind == "service")
                 {
                     foreach (var tr in suc.Transitions)
                     {
-                        RecordTransition($"svc:{sys.Id}:{suc.Id}:{tr.Id}", coveredTids.Contains(tr.Id));
+                        RecordTransition((1, sys.Id, suc.Id, tr.Id), coveredTids.Contains(tr.Id));
                     }
-                    foreach (var p in report.Pairs)
-                    {
-                        RecordPair($"svc:{sys.Id}:{suc.Id}:{p.FirstId}->{p.SecondId}", p.Status);
-                    }
+                    AggregatePairs(suc.Transitions, t => t.Id, t => t.From, t => t.To, coveredPairs, excludedPairs, 1, sys.Id, suc.Id, RecordPair);
                 }
                 else
                 {
                     var uiId = suc.Ui ?? "";
-                    foreach (var tid in suc.Scope.Distinct(StringComparer.Ordinal))
+                    foreach (var tid in scopeSet!)
                     {
-                        RecordTransition($"ui:{sys.Id}:{uiId}:{tid}", coveredTids.Contains(tid));
+                        RecordTransition((2, sys.Id, uiId, tid), coveredTids.Contains(tid));
                     }
-                    foreach (var p in report.Pairs)
+                    if (ui is not null)
                     {
-                        RecordPair($"ui:{sys.Id}:{uiId}:{p.FirstId}->{p.SecondId}", p.Status);
+                        var concreteScope = new List<ScreenTransition>();
+                        foreach (var t in ui.Transitions)
+                        {
+                            if (scopeSet.Contains(t.Id) && t.IsConcreteInterScreen)
+                                concreteScope.Add(t);
+                        }
+                        AggregatePairs(concreteScope, t => t.Id, t => t.From, t => t.To, coveredPairs, excludedPairs, 2, sys.Id, uiId, RecordPair);
                     }
                 }
             }
         }
 
-        return new ProductCoverageSummary(
-            transitionCovered.Values.Count(v => v),
-            transitionCovered.Count,
-            pairStatus.Values.Count(s => s == PairCoverageStatus.Covered),
-            pairStatus.Values.Count(s => s == PairCoverageStatus.Excluded),
-            pairStatus.Values.Count(s => s == PairCoverageStatus.Uncovered));
+        var covTr = 0;
+        foreach (var v in transitionCovered.Values) if (v) covTr++;
+        int covPair = 0, exPair = 0, uncovPair = 0;
+        foreach (var s in pairStatus.Values)
+        {
+            switch (s)
+            {
+                case PairCoverageStatus.Covered: covPair++; break;
+                case PairCoverageStatus.Excluded: exPair++; break;
+                default: uncovPair++; break;
+            }
+        }
+        return new ProductCoverageSummary(covTr, transitionCovered.Count, covPair, exPair, uncovPair);
     }
 
     /// <summary>
     /// 画面仕様の入力チェックごとに、違反する入力値（violates）でそれを確かめるシナリオを集める（ADR-47）。
     /// 並びはシステム、ユーザーインターフェースの画面、画面項目の記述順とする。
     /// </summary>
-    public static InputValidationCoverageReport EvaluateInputValidationCoverage(BizSpecModel model)
+    public static InputValidationCoverageReport EvaluateInputValidationCoverage(BizSpecModel model) =>
+        EvaluateInputValidationCoverage(new ModelAnalysisContext(model));
+
+    internal static InputValidationCoverageReport EvaluateInputValidationCoverage(ModelAnalysisContext context)
     {
         var entries = new List<InputValidationEntry>();
-        foreach (var sys in model.Systems)
+        foreach (var sys in context.Model.Systems)
         {
+            var sucsByUi = new Dictionary<string, List<SystemUseCase>>(StringComparer.Ordinal);
+            foreach (var suc in sys.SystemUseCases)
+            {
+                if (suc.Kind == "user" && !string.IsNullOrEmpty(suc.Ui))
+                {
+                    if (!sucsByUi.TryGetValue(suc.Ui, out var list))
+                    {
+                        list = [];
+                        sucsByUi[suc.Ui] = list;
+                    }
+                    list.Add(suc);
+                }
+            }
+            foreach (var list in sucsByUi.Values)
+            {
+                list.Sort((a, b) => StringComparer.Ordinal.Compare(a.Id, b.Id));
+            }
+
             foreach (var ui in sys.UserInterfaces)
             {
                 var confirmations = new Dictionary<(string Screen, string Item, string Validation), List<(SystemUseCase, SystemScenario)>>();
-                foreach (var suc in sys.SystemUseCases.Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal)).OrderBy(u => u.Id, StringComparer.Ordinal))
+                if (sucsByUi.TryGetValue(ui.Id, out var userSucs))
                 {
-                    foreach (var sc in suc.Scenarios)
+                    foreach (var suc in userSucs)
                     {
-                        foreach (var input in ScenarioInputAnalyzer.Analyze(sc, ui).Inputs)
+                        var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
+                        foreach (var sc in suc.Scenarios)
                         {
-                            if (input.Violates is null) continue;
-                            var key = (input.ScreenId, input.Item.Id, input.Violates.Id);
-                            if (!confirmations.TryGetValue(key, out var list)) confirmations[key] = list = [];
-                            if (!list.Any(x => ReferenceEquals(x.Item2, sc))) list.Add((suc, sc));
+                            if (context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet).Errors.Count > 0) continue;
+                            var inputAnalysis = context.AnalyzeScenarioInputs(sc, ui);
+                            if (inputAnalysis.Errors.Count > 0) continue;
+                            foreach (var input in inputAnalysis.Inputs)
+                            {
+                                if (input.Violates is null) continue;
+                                var key = (input.ScreenId, input.Item.Id, input.Violates.Id);
+                                if (!confirmations.TryGetValue(key, out var list))
+                                {
+                                    list = [];
+                                    confirmations[key] = list;
+                                }
+                                if (list.Count == 0 || !ReferenceEquals(list[^1].Item2, sc))
+                                {
+                                    list.Add((suc, sc));
+                                }
+                            }
                         }
                     }
                 }
-                var specs = ToSafeDictionary(ui.ScreenSpecs, s => s.Id);
+                var uiGraph = context.GetUiGraph(ui);
                 foreach (var screen in ui.Screens)
                 {
-                    if (!specs.TryGetValue(screen.Id, out var spec)) continue;
-                    foreach (var item in ModelValidator.FlattenItems(spec.Items))
+                    if (!uiGraph.SpecIndexByScreenId.TryGetValue(screen.Id, out var specIndex)) continue;
+                    foreach (var item in ModelValidator.FlattenItems(specIndex.Spec.Items))
                     {
                         foreach (var v in item.Validations)
                         {
@@ -707,36 +850,104 @@ public static class CoverageEvaluator
         return new(entries);
     }
 
-    private static Dictionary<string, T> ToSafeDictionary<T>(IEnumerable<T> items, Func<T, string> keySelector) =>
-        items.GroupBy(keySelector, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+    private static List<TransitionPairEntry> BuildTransitionPairs<TTransition>(
+        IReadOnlyList<TTransition> transitions,
+        Func<TTransition, string> getId,
+        Func<TTransition, string> getFrom,
+        Func<TTransition, string> getTo,
+        Func<TTransition, string> formatLabel,
+        Func<string, string> formatNodeName,
+        Dictionary<(string First, string Second), UniqueScenarioList> coveredPairMap,
+        Dictionary<(string First, string Second), (string Reason, int Index)> excludedMap)
+    {
+        var byFrom = GroupByFrom(transitions, getFrom);
+        var labelCache = new Dictionary<string, string>(transitions.Count, StringComparer.Ordinal);
+        foreach (var tr in transitions)
+        {
+            labelCache.TryAdd(getId(tr), formatLabel(tr));
+        }
+
+        var pairs = new List<TransitionPairEntry>();
+        foreach (var first in transitions)
+        {
+            var viaNodeId = getTo(first);
+            if (!byFrom.TryGetValue(viaNodeId, out var seconds)) continue;
+            var firstId = getId(first);
+            var firstLabel = labelCache[firstId];
+            var viaLabel = formatNodeName(viaNodeId);
+            foreach (var second in seconds)
+            {
+                var secondId = getId(second);
+                var key = (firstId, secondId);
+                IReadOnlyList<string> coveredBy = coveredPairMap.TryGetValue(key, out var bucket)
+                    ? bucket.Names
+                    : [];
+                var (status, reason, exIdx) = ResolvePairStatus(coveredBy, excludedMap, key);
+                pairs.Add(new TransitionPairEntry(
+                    firstId,
+                    firstLabel,
+                    secondId,
+                    labelCache[secondId],
+                    viaLabel,
+                    status,
+                    coveredBy,
+                    reason,
+                    exIdx));
+            }
+        }
+        return pairs;
+    }
+
+    private static Dictionary<string, List<TTransition>> GroupByFrom<TTransition>(
+        IReadOnlyList<TTransition> transitions,
+        Func<TTransition, string> getFrom)
+    {
+        var byFrom = new Dictionary<string, List<TTransition>>(StringComparer.Ordinal);
+        foreach (var tr in transitions)
+        {
+            var from = getFrom(tr);
+            if (!byFrom.TryGetValue(from, out var list))
+            {
+                list = [];
+                byFrom[from] = list;
+            }
+            list.Add(tr);
+        }
+        return byFrom;
+    }
 
     private static void AddUniqueScenario(
-        Dictionary<(string First, string Second), List<(string Id, string Name)>> map,
+        Dictionary<(string First, string Second), UniqueScenarioList> map,
         (string First, string Second) key,
         string scenarioId,
         string scenarioName)
     {
-        if (!map.TryGetValue(key, out var list))
+        if (!map.TryGetValue(key, out var bucket))
         {
-            list = [];
-            map[key] = list;
+            bucket = new UniqueScenarioList();
+            map[key] = bucket;
         }
-        if (!list.Any(x => string.Equals(x.Id, scenarioId, StringComparison.Ordinal)))
-        {
-            list.Add((scenarioId, scenarioName));
-        }
+        bucket.Add(scenarioId, scenarioName);
     }
 
     private static Dictionary<(string First, string Second), (string Reason, int Index)> BuildExcludedMap(
         IReadOnlyList<ExcludedTransitionPair> excludedPairs)
     {
-        var map = new Dictionary<(string First, string Second), (string Reason, int Index)>();
+        var map = new Dictionary<(string First, string Second), (string Reason, int Index)>(excludedPairs.Count);
         for (var i = 0; i < excludedPairs.Count; i++)
         {
             var ex = excludedPairs[i];
             map.TryAdd((ex.First, ex.Second), (ex.Reason, i));
         }
         return map;
+    }
+
+    private static HashSet<(string First, string Second)> BuildExcludedSet(
+        IReadOnlyList<ExcludedTransitionPair> excludedPairs)
+    {
+        var set = new HashSet<(string First, string Second)>(excludedPairs.Count);
+        foreach (var ex in excludedPairs) set.Add((ex.First, ex.Second));
+        return set;
     }
 
     private static (PairCoverageStatus Status, string? Reason, int? ExIdx) ResolvePairStatus(
@@ -747,5 +958,27 @@ public static class CoverageEvaluator
         if (coveredBy.Count > 0) return (PairCoverageStatus.Covered, null, null);
         if (excludedMap.TryGetValue(key, out var ex)) return (PairCoverageStatus.Excluded, ex.Reason, ex.Index);
         return (PairCoverageStatus.Uncovered, null, null);
+    }
+
+    private sealed class UniqueScenarioList
+    {
+        private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
+        public List<string> Names { get; } = [];
+
+        public void Add(string id, string name)
+        {
+            if (_ids.Add(id)) Names.Add(name);
+        }
+    }
+
+    private sealed class UniqueTupleScenarioList
+    {
+        private readonly HashSet<(string, string)> _keys = [];
+        public List<string> Names { get; } = [];
+
+        public void Add((string, string) key, string name)
+        {
+            if (_keys.Add(key)) Names.Add(name);
+        }
     }
 }

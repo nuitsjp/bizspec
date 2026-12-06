@@ -10,7 +10,7 @@ public static class FileRevision
 
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
-    public static string Read(string path) => File.Exists(path) ? Hash(ReadAllTextShared(path)) : Missing;
+    public static string Read(string path) => ReadVersionAndBom(path).Version;
 
     internal static string ReadAllTextShared(string path)
     {
@@ -24,7 +24,12 @@ public static class FileRevision
         error = null;
         try
         {
-            text = File.Exists(path) ? ReadAllTextShared(path) : null;
+            text = ReadAllTextShared(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            text = null;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -42,13 +47,17 @@ public static class FileRevision
             var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                if (Read(path) != expectedVersion)
+                var (currentVersion, emitBom) = ReadVersionAndBom(path);
+                if (currentVersion != expectedVersion)
                     return ("ほかの場所で仕様が変更されています。最新の内容に更新するので、確かめてからやり直してください。", true, null);
-                var emitBom = HasUtf8Bom(path);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+                var dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 File.WriteAllText(temporary, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: emitBom));
-                if (Read(path) != expectedVersion)
+
+                if (ReadVersionAndBom(path).Version != expectedVersion)
                     return ("保存の途中で、ほかの場所から仕様が変更されました。最新の内容に更新するので、確かめてからやり直してください。", true, null);
+
                 File.Move(temporary, path, overwrite: true);
                 return (null, false, Hash(text));
             }
@@ -70,13 +79,21 @@ public static class FileRevision
         }
     }
 
-    private static bool HasUtf8Bom(string path)
+    private static (string Version, bool HasBom) ReadVersionAndBom(string path)
     {
-        if (!File.Exists(path)) return false;
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (fs.Length < 3) return false;
-        Span<byte> bom = stackalloc byte[3];
-        var read = fs.Read(bom);
-        return read == 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF;
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> prefix = stackalloc byte[3];
+            var read = fs.Read(prefix);
+            var hasBom = read == 3 && prefix[0] == 0xEF && prefix[1] == 0xBB && prefix[2] == 0xBF;
+            fs.Position = 0;
+            using var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return (Hash(reader.ReadToEnd()), hasBom);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (Missing, false);
+        }
     }
 }

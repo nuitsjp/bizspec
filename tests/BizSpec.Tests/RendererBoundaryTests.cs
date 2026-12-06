@@ -323,4 +323,33 @@ public sealed class RendererBoundaryTests
         Assert.Contains("業務1", renderer.Render(model));
         Assert.Contains("登録画面", renderer.RenderSystem(model, model.Systems[0]));
     }
+
+    [Fact]
+    public void StateMachineRenderer_UncoveredTransitionUsesUncoveredMarker()
+    {
+        var ui = new UserInterface
+        {
+            Id = "ui", Name = "未確認遷移UI", InitialScreen = "s1",
+            Screens =
+            [
+                new Screen { Id = "s1", Name = "画面1" },
+                new Screen { Id = "s2", Name = "画面2" },
+            ],
+            Transitions =
+            [
+                new ScreenTransition { Id = "t-cov", From = "s1", Event = "進む", To = "s2" },
+                new ScreenTransition { Id = "t-unc", From = "s2", Event = "戻る", To = "s1" },
+            ],
+        };
+
+        var svg = new StateMachineSvgRenderer().Render(
+            ui,
+            scopeTransitions: new HashSet<string> { "t-cov", "t-unc" },
+            entryTransitionId: "t-cov",
+            coveredTransitions: new HashSet<string> { "t-cov" });
+
+        Assert.Contains("class=\"fmunc\"", svg);
+        Assert.Contains("fl-uncovered", svg);
+        Assert.Contains("marker-end=\"url(#munc-ui__t-cov)\"", svg);
+    }
 }

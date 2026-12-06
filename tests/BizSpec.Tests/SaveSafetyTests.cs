@@ -157,7 +157,7 @@ public sealed class SaveSafetyTests : IDisposable
         var path = Path.Combine(_root, "layouts/class-diagram.yaml");
         var result = patcher.ApplyUpdate(_root, new("all", new() { ["a"] = new(100, 200) }, ExpectedVersion: FileRevision.Missing));
         Assert.True(result.Success, result.ErrorMessage);
-        Assert.Contains("\"a\"", File.ReadAllText(path));
+        Assert.Contains("a: { x: 100, y: 200 }", File.ReadAllText(path));
         result = patcher.ApplyUpdate(_root, new("all", new(), true, FileRevision.Read(path)));
         Assert.True(result.Success, result.ErrorMessage);
         var stream = new YamlDotNet.RepresentationModel.YamlStream();

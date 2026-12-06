@@ -49,13 +49,37 @@ public sealed class ValidationResult
     public IReadOnlyList<Diagnostic> Infos { get; }
     public bool IsValid => Errors.Count == 0 && Model is not null;
 
+    internal ModelAnalysisContext? Analysis { get; }
+
     public ValidationResult(BizSpecModel? model, IEnumerable<Diagnostic> diagnostics)
+        : this(model, diagnostics, analysis: null)
+    {
+    }
+
+    internal ValidationResult(BizSpecModel? model, IEnumerable<Diagnostic> diagnostics, ModelAnalysisContext? analysis)
     {
         Model = model;
+        Analysis = analysis;
         var sorted = diagnostics.Order().ToList();
         Diagnostics = sorted;
-        Errors = sorted.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-        Warnings = sorted.Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
-        Infos = sorted.Where(d => d.Severity == DiagnosticSeverity.Info).ToList();
+
+        var errors = new List<Diagnostic>();
+        var warnings = new List<Diagnostic>();
+        var infos = new List<Diagnostic>();
+        foreach (var d in sorted)
+        {
+            switch (d.Severity)
+            {
+                case DiagnosticSeverity.Error: errors.Add(d); break;
+                case DiagnosticSeverity.Warning: warnings.Add(d); break;
+                default: infos.Add(d); break;
+            }
+        }
+        Errors = errors;
+        Warnings = warnings;
+        Infos = infos;
     }
+
+    internal ValidationResult WithModel(BizSpecModel model, IEnumerable<Diagnostic> diagnostics) =>
+        new(model, diagnostics, Analysis);
 }

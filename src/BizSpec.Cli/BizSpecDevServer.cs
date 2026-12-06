@@ -20,7 +20,12 @@ namespace BizSpec.Cli;
 public sealed class BizSpecDevServer : IAsyncDisposable
 {
     private const long MaxRequestBodyBytes = 2 * 1024 * 1024;
+    private const int MaxIoRetries = 5;
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly record struct SelfWriteEntry(bool InProgress, string? Version, DateTime ExpireUtc);
+    private readonly record struct SseClient(Channel<string> Channel, string? ClientId);
 
     private readonly string _modelDir;
     private readonly ModelValidator _validator = new();
@@ -29,17 +34,28 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     private readonly ClassDiagramLayoutPatcher _layoutPatcher = new();
 
     private readonly Lock _stateLock = new();
-    private readonly Lock _reloadLock = new();
-    private readonly ConcurrentDictionary<Guid, Channel<string>> _clients = new();
+    private readonly SemaphoreSlim _reloadLock = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, SseClient> _clients = new();
+    private readonly ConcurrentDictionary<string, SelfWriteEntry> _selfWrites = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _pendingWatcherPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _shutdownCts = new();
 
     private ValidationResult _latest;
     private BizSpecModel? _lastValidModel;
+    private ModelAnalysisContext? _lastValidAnalysis;
+    private long _generation = 1;
+    private long _cachedDevDocGen;
+    private string? _cachedDevDocHtml;
+    private long _cachedSnapshotGen;
+    private byte[]? _cachedSnapshotBytes;
+
     private WebApplication? _app;
     private FileSystemWatcher? _watcher;
     private Timer? _debounceTimer;
-    private volatile bool _disposed;
-    private (string FullPath, string Version, DateTime ExpireUtc)? _lastSelfWrite;
+    private int _started;
+    private int _disposed;
+    private int _forceWatcherReload;
+    private int _ioRetryCount;
 
     public string Url { get; private set; } = "";
 
@@ -50,11 +66,18 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         if (_latest.IsValid)
         {
             _lastValidModel = _latest.Model;
+            _lastValidAnalysis = _latest.Analysis;
         }
     }
 
     public async Task StartAsync(int port = 0, CancellationToken ct = default)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Interlocked.Exchange(ref _started, 1) != 0)
+        {
+            throw new InvalidOperationException("開発サーバーは既に起動しています。");
+        }
+
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(o =>
@@ -94,126 +117,153 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             await next();
         });
 
-        app.MapGet("/", (HttpContext ctx) =>
+        app.MapGet("/", () =>
         {
-            var (result, lastValid) = GetState();
-            var html = lastValid is not null
-                ? _builder.BuildDocument(lastValid, isDevMode: true)
-                : BuildErrorOnlyPage(result);
+            var html = GetOrBuildDevDocument();
             return Results.Content(html, "text/html; charset=utf-8");
         });
 
         app.MapGet("/favicon.ico", () => Results.NoContent());
 
+        // ADR-55: 開発モードの画面イメージ配信エンドポイント（読み込み済みモデルのみ参照しファイルパス直接参照は行わない）
+        app.MapGet("/api/images/{systemId}/{uiId}/{fileName}", (HttpContext ctx, string systemId, string uiId, string fileName) =>
+        {
+            var (result, lastValid, _, _) = GetState();
+            var model = result.IsValid ? result.Model : lastValid;
+            var image = FindScreenImage(model, systemId, uiId, fileName);
+            if (image is null)
+            {
+                return Results.NotFound();
+            }
+
+            var etag = $"\"{image.ContentHash}\"";
+            ctx.Response.Headers.ETag = etag;
+            var requestedVersion = ctx.Request.Query["v"].FirstOrDefault();
+            ctx.Response.Headers.CacheControl = string.Equals(requestedVersion, image.ContentHash, StringComparison.Ordinal)
+                ? "public, max-age=31536000, immutable"
+                : "no-cache";
+
+            var ifNoneMatch = ctx.Request.Headers.IfNoneMatch.FirstOrDefault();
+            if (string.Equals(ifNoneMatch, etag, StringComparison.Ordinal))
+            {
+                return Results.StatusCode(StatusCodes.Status304NotModified);
+            }
+
+            return Results.Bytes(image.Content, image.MediaType);
+        });
+
         app.MapGet("/api/snapshot", () =>
         {
-            var (result, _) = GetState();
-            var appHtml = result.IsValid ? _builder.BuildAppMarkup(result.Model!, isDevMode: true) : null;
-            return Results.Json(new
-            {
-                ok = result.IsValid,
-                appHtml,
-                errors = result.Errors.Select(d => new { d.FilePath, d.Element, d.Message }),
-                warnings = result.Warnings.Select(d => new { d.FilePath, d.Element, d.Message }),
-                infos = result.Infos.Select(d => new { d.FilePath, d.Element, d.Message }),
-            }, JsonOptions);
+            var jsonBytes = GetOrBuildSnapshotBytes();
+            return Results.Bytes(jsonBytes, "application/json; charset=utf-8");
         });
 
         app.MapGet("/api/export", () =>
         {
-            var (result, lastValid) = GetState();
+            var (result, lastValid, lastValidAnalysis, _) = GetState();
             var target = result.IsValid ? result.Model : lastValid;
+            var analysis = result.IsValid ? result.Analysis : lastValidAnalysis;
             if (target is null)
             {
                 return Results.Problem("有効な論理モデルがないため単一 HTML を書き出せません。", statusCode: 400);
             }
-            var html = _builder.BuildDocument(target, isDevMode: false);
-            var bytes = new UTF8Encoding(false).GetBytes(html.Replace("\r\n", "\n"));
+            var html = _builder.BuildDocument(target, isDevMode: false, analysis: analysis);
+            var normalized = html.Contains('\r') ? html.Replace("\r\n", "\n") : html;
+            var bytes = Utf8NoBom.GetBytes(normalized);
             var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
             return Results.File(bytes, "text/html; charset=utf-8", $"{safeName}-spec.html");
         });
 
         app.MapPost("/api/edit", async (HttpContext ctx) =>
         {
-            YamlEditRequest? req;
+            var (req, parseError) = await TryReadJsonBodyAsync<YamlEditRequest>(ctx);
+            if (parseError is not null) return parseError;
+
+            string? trackedPath = TryResolveModelPath(req!.File);
+            if (trackedPath is not null) BeginSelfWrite(trackedPath);
             try
             {
-                req = await JsonSerializer.DeserializeAsync<YamlEditRequest>(ctx.Request.Body, JsonOptions, ctx.RequestAborted);
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { ok = false, error = $"リクエスト解析エラー: {ex.Message}" }, JsonOptions, statusCode: 400);
-            }
+                var (editResult, validation, fullPath) = _patcher.ApplyEditWithValidation(_modelDir, req, loadImages: true);
+                if (!editResult.Success)
+                {
+                    if (trackedPath is not null) CancelSelfWrite(trackedPath);
+                    return Results.Json(
+                        new { ok = false, conflict = editResult.IsConflict, error = editResult.ErrorMessage },
+                        JsonOptions,
+                        statusCode: editResult.IsConflict ? 409 : 400);
+                }
 
-            if (req is null)
-            {
-                return Results.Json(new { ok = false, error = "リクエストが空です。" }, JsonOptions, statusCode: 400);
-            }
+                var newVersion = editResult.NewVersion ?? FileRevision.Missing;
+                var effectivePath = fullPath ?? trackedPath;
+                if (effectivePath is not null) CompleteSelfWrite(effectivePath, newVersion);
 
-            var editResult = _patcher.ApplyEdit(_modelDir, req);
-            if (!editResult.Success)
-            {
-                return Results.Json(
-                    new { ok = false, conflict = editResult.IsConflict, error = editResult.ErrorMessage },
-                    JsonOptions,
-                    statusCode: editResult.IsConflict ? 409 : 400);
+                var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
+                if (validation is not null)
+                {
+                    ApplyStateAndNotify(validation, sourceClient);
+                }
+                else
+                {
+                    ReloadAndNotify(sourceClient);
+                }
+                return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
             }
-
-            var fullPath = Path.GetFullPath(Path.Combine(_modelDir, req.File.Replace('/', Path.DirectorySeparatorChar)));
-            var newVersion = editResult.NewVersion ?? FileRevision.Missing;
-            RecordSelfWrite(fullPath, newVersion);
-            var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
-            ReloadAndNotify(sourceClient);
-            return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
+            catch
+            {
+                if (trackedPath is not null) CancelSelfWrite(trackedPath);
+                throw;
+            }
         });
 
         app.MapPost("/api/layout/class-diagram", async (HttpContext ctx) =>
         {
-            ClassDiagramLayoutUpdateRequest? req;
+            var (req, parseError) = await TryReadJsonBodyAsync<ClassDiagramLayoutUpdateRequest>(ctx);
+            if (parseError is not null) return parseError;
+
+            var layoutPath = Path.GetFullPath(Path.Combine(_modelDir, "layouts", "class-diagram.yaml"));
+            BeginSelfWrite(layoutPath);
             try
             {
-                req = await JsonSerializer.DeserializeAsync<ClassDiagramLayoutUpdateRequest>(ctx.Request.Body, JsonOptions, ctx.RequestAborted);
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { ok = false, error = $"リクエスト解析エラー: {ex.Message}" }, JsonOptions, statusCode: 400);
-            }
+                var (res, parsedLayout) = _layoutPatcher.ApplyUpdateWithLayout(_modelDir, req!);
+                if (!res.Success)
+                {
+                    CancelSelfWrite(layoutPath);
+                    return Results.Json(
+                        new { ok = false, conflict = res.IsConflict, error = res.ErrorMessage },
+                        JsonOptions,
+                        statusCode: res.IsConflict ? 409 : 400);
+                }
 
-            if (req is null)
-            {
-                return Results.Json(new { ok = false, error = "リクエストが空です。" }, JsonOptions, statusCode: 400);
-            }
+                var newVersion = res.NewVersion ?? FileRevision.Missing;
+                CompleteSelfWrite(layoutPath, newVersion);
 
-            var res = _layoutPatcher.ApplyUpdate(_modelDir, req);
-            if (!res.Success)
-            {
-                return Results.Json(
-                    new { ok = false, conflict = res.IsConflict, error = res.ErrorMessage },
-                    JsonOptions,
-                    statusCode: res.IsConflict ? 409 : 400);
+                var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
+                if (!TryApplyLayoutUpdateInMemory(parsedLayout, newVersion, sourceClient))
+                {
+                    ReloadAndNotify(sourceClient);
+                }
+                return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
             }
-
-            var fullPath = Path.GetFullPath(Path.Combine(_modelDir, "layouts", "class-diagram.yaml"));
-            var newVersion = res.NewVersion ?? FileRevision.Missing;
-            RecordSelfWrite(fullPath, newVersion);
-            var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
-            ReloadAndNotify(sourceClient);
-            return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
+            catch
+            {
+                CancelSelfWrite(layoutPath);
+                throw;
+            }
         });
 
         app.MapGet("/events", async (HttpContext ctx) =>
         {
             ctx.Response.Headers.CacheControl = "no-cache";
-            ctx.Response.Headers.Connection = "keep-alive";
             ctx.Response.ContentType = "text/event-stream; charset=utf-8";
 
             var id = Guid.NewGuid();
+            var clientId = ctx.Request.Query["clientId"].FirstOrDefault();
             var ch = Channel.CreateBounded<string>(new BoundedChannelOptions(1)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
                 SingleReader = true,
             });
-            _clients[id] = ch;
+            _clients[id] = new SseClient(ch, string.IsNullOrEmpty(clientId) ? null : clientId);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, _shutdownCts.Token);
 
             try
@@ -227,7 +277,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
                     await ctx.Response.Body.FlushAsync(linkedCts.Token);
                 }
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is OperationCanceledException or IOException)
             {
             }
             finally
@@ -246,6 +296,196 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         StartFileWatcher();
     }
 
+    private static async Task<(T? Request, IResult? ErrorResult)> TryReadJsonBodyAsync<T>(HttpContext ctx) where T : class
+    {
+        try
+        {
+            var req = await JsonSerializer.DeserializeAsync<T>(ctx.Request.Body, JsonOptions, ctx.RequestAborted);
+            if (req is null)
+            {
+                return (null, Results.Json(new { ok = false, error = "リクエストが空です。" }, JsonOptions, statusCode: 400));
+            }
+            return (req, null);
+        }
+        catch (Exception ex)
+        {
+            return (null, Results.Json(new { ok = false, error = $"リクエスト解析エラー: {ex.Message}" }, JsonOptions, statusCode: 400));
+        }
+    }
+
+    private static ScreenImage? FindScreenImage(BizSpecModel? model, string systemId, string uiId, string fileName)
+    {
+        if (model is null || string.IsNullOrEmpty(fileName)) return null;
+        foreach (var sys in model.Systems)
+        {
+            if (!string.Equals(sys.Id, systemId, StringComparison.Ordinal)) continue;
+            foreach (var ui in sys.UserInterfaces)
+            {
+                if (!string.Equals(ui.Id, uiId, StringComparison.Ordinal)) continue;
+                foreach (var spec in ui.ScreenSpecs)
+                {
+                    if (spec.ImageData is not null && string.Equals(spec.Image, fileName, StringComparison.Ordinal))
+                    {
+                        return spec.ImageData;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private string GetOrBuildDevDocument()
+    {
+        ValidationResult result;
+        BizSpecModel? lastValid;
+        ModelAnalysisContext? lastValidAnalysis;
+        long gen;
+        lock (_stateLock)
+        {
+            if (_cachedDevDocGen == _generation && _cachedDevDocHtml is not null)
+            {
+                return _cachedDevDocHtml;
+            }
+            result = _latest;
+            lastValid = _lastValidModel;
+            lastValidAnalysis = _lastValidAnalysis;
+            gen = _generation;
+        }
+
+        var html = lastValid is not null
+            ? _builder.BuildDocument(lastValid, isDevMode: true, analysis: lastValidAnalysis, diagnostics: result)
+            : BuildErrorOnlyPage(result);
+
+        lock (_stateLock)
+        {
+            if (_generation == gen)
+            {
+                _cachedDevDocGen = gen;
+                _cachedDevDocHtml = html;
+            }
+        }
+        return html;
+    }
+
+    private byte[] GetOrBuildSnapshotBytes()
+    {
+        ValidationResult result;
+        long gen;
+        lock (_stateLock)
+        {
+            if (_cachedSnapshotGen == _generation && _cachedSnapshotBytes is not null)
+            {
+                return _cachedSnapshotBytes;
+            }
+            result = _latest;
+            gen = _generation;
+        }
+
+        var appHtml = result.IsValid ? _builder.BuildAppMarkup(result.Model!, isDevMode: true, analysis: result.Analysis) : null;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            ok = result.IsValid,
+            appHtml,
+            errors = result.Errors.Select(d => new { d.FilePath, d.Element, d.Message }),
+            warnings = result.Warnings.Select(d => new { d.FilePath, d.Element, d.Message }),
+            infos = result.Infos.Select(d => new { d.FilePath, d.Element, d.Message }),
+        }, JsonOptions);
+
+        lock (_stateLock)
+        {
+            if (_generation == gen)
+            {
+                _cachedSnapshotGen = gen;
+                _cachedSnapshotBytes = bytes;
+            }
+        }
+        return bytes;
+    }
+
+    private bool TryApplyLayoutUpdateInMemory(ClassDiagramLayout? parsedLayout, string newVersion, string? sourceClient)
+    {
+        lock (_stateLock)
+        {
+            if (!_latest.IsValid || _latest.Model is null)
+            {
+                return false;
+            }
+
+            var updatedVersions = new Dictionary<string, string>(_latest.Model.FileVersions, StringComparer.Ordinal);
+            if (newVersion == FileRevision.Missing)
+            {
+                updatedVersions.Remove("layouts/class-diagram.yaml");
+            }
+            else
+            {
+                updatedVersions["layouts/class-diagram.yaml"] = newVersion;
+            }
+
+            var updatedModel = _latest.Model.WithClassDiagramLayout(parsedLayout, updatedVersions);
+            var keptDiagnostics = _latest.Diagnostics
+                .Where(d => !string.Equals(d.FilePath, "layouts/class-diagram.yaml", StringComparison.Ordinal))
+                .ToList();
+            var updatedResult = _latest.WithModel(updatedModel, keptDiagnostics);
+
+            CommitStateLocked(updatedResult);
+        }
+
+        BroadcastReload(sourceClient);
+        return true;
+    }
+
+    private void ApplyStateAndNotify(ValidationResult next, string? sourceClient)
+    {
+        lock (_stateLock)
+        {
+            CommitStateLocked(next);
+        }
+        BroadcastReload(sourceClient);
+    }
+
+    private void CommitStateLocked(ValidationResult next)
+    {
+        _latest = next;
+        if (next.IsValid)
+        {
+            _lastValidModel = next.Model;
+            _lastValidAnalysis = next.Analysis;
+        }
+        _generation++;
+        _cachedDevDocHtml = null;
+        _cachedSnapshotBytes = null;
+    }
+
+    private void BroadcastReload(string? sourceClient)
+    {
+        var payload = string.IsNullOrEmpty(sourceClient)
+            ? "{}"
+            : JsonSerializer.Serialize(new { sourceClient }, JsonOptions);
+        foreach (var client in _clients.Values)
+        {
+            // 送信元自身のタブには送らず、1 スロットチャネルの外部通知を取りこぼさないようにする
+            if (!string.IsNullOrEmpty(sourceClient)
+                && string.Equals(client.ClientId, sourceClient, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            client.Channel.Writer.TryWrite(payload);
+        }
+    }
+
+    private string? TryResolveModelPath(string? relativeFile)
+    {
+        if (string.IsNullOrWhiteSpace(relativeFile)) return null;
+        try
+        {
+            return Path.GetFullPath(Path.Combine(_modelDir, relativeFile.Replace('/', Path.DirectorySeparatorChar)));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static bool IsAllowedLoopbackHost(string host) =>
         string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
         || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
@@ -260,64 +500,99 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         return true;
     }
 
-    private (ValidationResult Result, BizSpecModel? LastValid) GetState()
+    private (ValidationResult Result, BizSpecModel? LastValid, ModelAnalysisContext? LastValidAnalysis, long Generation) GetState()
     {
-        lock (_stateLock) return (_latest, _lastValidModel);
+        lock (_stateLock) return (_latest, _lastValidModel, _lastValidAnalysis, _generation);
     }
 
-    private void RecordSelfWrite(string fullPath, string version)
+    private void BeginSelfWrite(string fullPath)
     {
-        lock (_stateLock)
-        {
-            _lastSelfWrite = (fullPath, version, DateTime.UtcNow.AddMilliseconds(600));
-        }
+        _selfWrites[fullPath] = new SelfWriteEntry(InProgress: true, Version: null, DateTime.UtcNow.AddSeconds(5));
     }
 
-    private bool IsOwnRecentWrite(string? changedPath)
+    private void CompleteSelfWrite(string fullPath, string version)
     {
-        if (string.IsNullOrEmpty(changedPath)) return false;
-        (string FullPath, string Version, DateTime ExpireUtc)? selfWrite;
-        lock (_stateLock)
+        _selfWrites[fullPath] = new SelfWriteEntry(InProgress: false, Version: version, DateTime.UtcNow.AddMilliseconds(800));
+    }
+
+    private void CancelSelfWrite(string fullPath)
+    {
+        _selfWrites.TryRemove(fullPath, out _);
+    }
+
+    private bool IsAllPendingFromSelfWrite(List<string> paths)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var pair in _selfWrites)
         {
-            selfWrite = _lastSelfWrite;
+            if (!pair.Value.InProgress && now > pair.Value.ExpireUtc)
+            {
+                _selfWrites.TryRemove(pair.Key, out _);
+            }
         }
-        if (selfWrite is null || DateTime.UtcNow > selfWrite.Value.ExpireUtc) return false;
-        if (!string.Equals(Path.GetFullPath(changedPath), selfWrite.Value.FullPath, StringComparison.OrdinalIgnoreCase))
-            return false;
-        try
+
+        if (paths.Count == 0) return false;
+
+        foreach (var changedPath in paths)
         {
-            return FileRevision.Read(selfWrite.Value.FullPath) == selfWrite.Value.Version;
+            if (!_selfWrites.TryGetValue(changedPath, out var entry))
+                return false;
+            if (entry.InProgress)
+                continue;
+            if (now > entry.ExpireUtc)
+                return false;
+            try
+            {
+                if (FileRevision.Read(changedPath) != entry.Version)
+                    return false;
+            }
+            catch
+            {
+                return false;
+            }
         }
-        catch
-        {
-            return false;
-        }
+        return true;
     }
 
     private void StartFileWatcher()
     {
         if (!Directory.Exists(_modelDir)) return;
-        _watcher = new FileSystemWatcher(_modelDir, "*")
+        var watcher = new FileSystemWatcher(_modelDir, "*")
         {
             IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.CreationTime,
-            EnableRaisingEvents = true,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size,
         };
         FileSystemEventHandler onChange = (_, e) => OnWatcherEvent(e.FullPath);
         RenamedEventHandler onRename = (_, e) => OnWatcherEvent(e.FullPath, e.OldFullPath);
-        _watcher.Changed += onChange;
-        _watcher.Created += onChange;
-        _watcher.Deleted += onChange;
-        _watcher.Renamed += onRename;
-        _watcher.Error += (_, _) => ScheduleReload();
+        watcher.Changed += onChange;
+        watcher.Created += onChange;
+        watcher.Deleted += onChange;
+        watcher.Renamed += onRename;
+        watcher.Error += (_, _) =>
+        {
+            Volatile.Write(ref _forceWatcherReload, 1);
+            ScheduleReload();
+        };
+        watcher.EnableRaisingEvents = true;
+        _watcher = watcher;
     }
 
     private void OnWatcherEvent(string fullPath, string? oldFullPath = null)
     {
-        if (!IsRelevantWatcherPath(fullPath) && (oldFullPath is null || !IsRelevantWatcherPath(oldFullPath)))
+        // FSW コールバック上ではディスク I/O を行わず、パス記録とデバウンス予約だけ行う
+        var relevant = IsRelevantWatcherPath(fullPath);
+        var oldRelevant = oldFullPath is not null && IsRelevantWatcherPath(oldFullPath);
+        if (!relevant && !oldRelevant)
             return;
-        if (IsOwnRecentWrite(fullPath))
-            return;
+
+        if (oldRelevant)
+        {
+            Volatile.Write(ref _forceWatcherReload, 1);
+        }
+        else
+        {
+            _pendingWatcherPaths[Path.GetFullPath(fullPath)] = 0;
+        }
         ScheduleReload();
     }
 
@@ -325,7 +600,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     {
         if (path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return false;
         if (path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) return true;
-        // 画面仕様が指す画面イメージ（ADR-44）
+        // 画面仕様が指す画面イメージ（ADR-44・ADR-55）
         if (Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".svg") return true;
         // ディレクトリー単位の削除・リネーム（拡張子なし）も検知対象にする
         return string.IsNullOrEmpty(Path.GetExtension(path));
@@ -333,50 +608,83 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
     private void ScheduleReload(int delayMs = 120)
     {
-        if (_disposed) return;
+        if (Volatile.Read(ref _disposed) != 0) return;
         lock (_stateLock)
         {
-            if (_disposed) return;
-            _debounceTimer ??= new Timer(_ => ReloadAndNotify(), null, Timeout.Infinite, Timeout.Infinite);
+            if (Volatile.Read(ref _disposed) != 0) return;
+            _debounceTimer ??= new Timer(_ => OnDebounceElapsed(), null, Timeout.Infinite, Timeout.Infinite);
             _debounceTimer.Change(delayMs, Timeout.Infinite);
         }
     }
 
+    private void OnDebounceElapsed()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        var force = Interlocked.Exchange(ref _forceWatcherReload, 0) != 0;
+        var paths = new List<string>();
+        foreach (var key in _pendingWatcherPaths.Keys)
+        {
+            if (_pendingWatcherPaths.TryRemove(key, out _))
+            {
+                paths.Add(key);
+            }
+        }
+
+        if (!force && paths.Count > 0 && IsAllPendingFromSelfWrite(paths))
+        {
+            return;
+        }
+
+        ReloadAndNotify();
+    }
+
     public void ReloadAndNotify(string? sourceClient = null)
     {
-        if (_disposed) return;
-        lock (_reloadLock)
+        if (Volatile.Read(ref _disposed) != 0) return;
+        if (!_reloadLock.Wait(0))
         {
-            if (_disposed) return;
+            // 既に再読み込み中なら完了を待って最新の変更を確実に反映する
+            _reloadLock.Wait();
+        }
+        try
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
             ValidationResult next;
             try
             {
                 next = _validator.LoadAndValidate(_modelDir, rethrowIoErrors: true);
+                _ioRetryCount = 0;
             }
-            catch (IOException)
+            catch (IOException ex)
             {
-                // 外部エディター保存中の一時ロック時は旧状態を保持して短時間後に再試行する
-                ScheduleReload(150);
-                return;
+                var attempt = ++_ioRetryCount;
+                if (attempt <= MaxIoRetries)
+                {
+                    // 外部エディター保存中の一時ロック時は旧状態を保持して指数バックオフで再試行する
+                    var backoffMs = 150 * (1 << Math.Min(attempt - 1, 3));
+                    Volatile.Write(ref _forceWatcherReload, 1);
+                    ScheduleReload(backoffMs);
+                    return;
+                }
+                _ioRetryCount = 0;
+                next = new ValidationResult(
+                    null,
+                    [new Diagnostic(DiagnosticSeverity.Error, "", "", $"モデルファイルの読み込みに失敗しました: {ex.Message}")]);
             }
-            catch
+            catch (Exception ex)
             {
-                return;
+                _ioRetryCount = 0;
+                next = new ValidationResult(
+                    null,
+                    [new Diagnostic(DiagnosticSeverity.Error, "", "", $"再読み込み中に予期しないエラーが発生しました: {ex.Message}")]);
             }
 
-            lock (_stateLock)
-            {
-                _latest = next;
-                if (next.IsValid) _lastValidModel = next.Model;
-            }
-
-            var payload = string.IsNullOrEmpty(sourceClient)
-                ? "{}"
-                : JsonSerializer.Serialize(new { sourceClient }, JsonOptions);
-            foreach (var ch in _clients.Values)
-            {
-                ch.Writer.TryWrite(payload);
-            }
+            ApplyStateAndNotify(next, sourceClient);
+        }
+        finally
+        {
+            _reloadLock.Release();
         }
     }
 
@@ -404,7 +712,9 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
         if (_watcher is not null)
         {
             _watcher.EnableRaisingEvents = false;
@@ -424,16 +734,19 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         }
 
         // Wait for any in-flight reload to finish before callers delete temporary model directories.
-        lock (_reloadLock) { }
+        await _reloadLock.WaitAsync();
+        _reloadLock.Release();
+        _reloadLock.Dispose();
 
         await _shutdownCts.CancelAsync();
-        foreach (var ch in _clients.Values) ch.Writer.TryComplete();
+        foreach (var client in _clients.Values) client.Channel.Writer.TryComplete();
         _clients.Clear();
 
         if (_app is not null)
         {
             await _app.StopAsync();
             await _app.DisposeAsync();
+            _app = null;
         }
         _shutdownCts.Dispose();
     }

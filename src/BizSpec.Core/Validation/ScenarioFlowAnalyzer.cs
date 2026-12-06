@@ -10,25 +10,124 @@ public sealed record ScenarioFlowAnalysis(
     IReadOnlyList<string> Errors,
     IReadOnlySet<(string WriterTaskId, string ReaderTaskId)>? CausalTaskPairs = null);
 
+internal sealed class ServiceFlowGraph
+{
+    public Dictionary<string, ServiceNode> Nodes { get; }
+    public Dictionary<string, ServiceTransition> Transitions { get; }
+    public bool HasDuplicateIds { get; }
+
+    public ServiceFlowGraph(
+        Dictionary<string, ServiceNode> nodes,
+        Dictionary<string, ServiceTransition> transitions,
+        bool hasDuplicateIds)
+    {
+        Nodes = nodes;
+        Transitions = transitions;
+        HasDuplicateIds = hasDuplicateIds;
+    }
+
+    public static ServiceFlowGraph Build(SystemUseCase useCase)
+    {
+        var nodes = useCase.Nodes.ToFirstById(n => n.Id);
+        var transitions = useCase.Transitions.ToFirstById(t => t.Id);
+        return new ServiceFlowGraph(
+            nodes,
+            transitions,
+            nodes.Count != useCase.Nodes.Count || transitions.Count != useCase.Transitions.Count);
+    }
+}
+
+internal sealed class ScreenSpecIndex
+{
+    public ScreenSpec Spec { get; }
+    public Dictionary<string, ScreenItem> ItemsById { get; }
+    public Dictionary<string, ScreenMessage> MessagesById { get; }
+    public Dictionary<string, List<ScreenItem>> OperationsByTransitionId { get; }
+
+    public ScreenSpecIndex(ScreenSpec spec)
+    {
+        Spec = spec;
+        ItemsById = new Dictionary<string, ScreenItem>(StringComparer.Ordinal);
+        OperationsByTransitionId = new Dictionary<string, List<ScreenItem>>(StringComparer.Ordinal);
+        foreach (var item in ModelValidator.FlattenItems(spec.Items))
+        {
+            ItemsById.TryAdd(item.Id, item);
+            foreach (var tid in item.Transitions)
+            {
+                if (!OperationsByTransitionId.TryGetValue(tid, out var list))
+                {
+                    list = [];
+                    OperationsByTransitionId[tid] = list;
+                }
+                if (!list.Contains(item)) list.Add(item);
+            }
+        }
+        MessagesById = spec.Messages.ToFirstById(m => m.Id);
+    }
+}
+
+internal sealed class UiFlowGraph
+{
+    public UserInterface Ui { get; }
+    public Dictionary<string, Screen> ScreensById { get; }
+    public Dictionary<string, ScreenTransition> TransitionsById { get; }
+    public bool HasDuplicateTransitionIds { get; }
+    public Dictionary<string, ScreenSpecIndex> SpecIndexByScreenId { get; }
+
+    private UiFlowGraph(
+        UserInterface ui,
+        Dictionary<string, Screen> screensById,
+        Dictionary<string, ScreenTransition> transitionsById,
+        bool hasDuplicateTransitionIds,
+        Dictionary<string, ScreenSpecIndex> specIndexByScreenId)
+    {
+        Ui = ui;
+        ScreensById = screensById;
+        TransitionsById = transitionsById;
+        HasDuplicateTransitionIds = hasDuplicateTransitionIds;
+        SpecIndexByScreenId = specIndexByScreenId;
+    }
+
+    public static UiFlowGraph Build(UserInterface ui)
+    {
+        var screens = ui.Screens.ToFirstById(s => s.Id);
+        var transitions = ui.Transitions.ToFirstById(t => t.Id);
+        var specs = new Dictionary<string, ScreenSpecIndex>(ui.ScreenSpecs.Count, StringComparer.Ordinal);
+        foreach (var spec in ui.ScreenSpecs)
+        {
+            specs.TryAdd(spec.Id, new ScreenSpecIndex(spec));
+        }
+        return new UiFlowGraph(ui, screens, transitions, transitions.Count != ui.Transitions.Count, specs);
+    }
+}
+
 /// <summary>シナリオの経路解釈を検証・網羅率・表示で共有する。図の配置は扱わない。</summary>
 public static class ScenarioFlowAnalyzer
 {
-    public static ScenarioFlowAnalysis AnalyzeBusiness(BusinessUseCase useCase, BusinessScenario scenario)
+    public static ScenarioFlowAnalysis AnalyzeBusiness(BusinessUseCase useCase, BusinessScenario scenario) =>
+        AnalyzeBusiness(BusinessFlowGraph.Build(useCase), scenario, computeCausalTaskPairs: true);
+
+    internal static ScenarioFlowAnalysis AnalyzeBusiness(
+        BusinessFlowGraph graph,
+        BusinessScenario scenario,
+        bool computeCausalTaskPairs = false,
+        bool suppressDuplicateGraphError = false)
     {
         var errors = new List<string>();
-        var nodes = useCase.Nodes.GroupBy(n => n.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var transitions = useCase.Transitions.GroupBy(t => t.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        if (nodes.Count != useCase.Nodes.Count || transitions.Count != useCase.Transitions.Count)
+        if (graph.HasDuplicateIds && !suppressDuplicateGraphError)
             errors.Add("節点または遷移の ID が重複しています。");
-        if (scenario.Path.Count == 0) errors.Add("シナリオの path が空です。");
+        if (scenario.Path.Count == 0)
+            errors.Add("シナリオの path が空です。");
         foreach (var id in scenario.Path)
         {
-            if (!transitions.TryGetValue(id, out var transition)) errors.Add($"path に未定義の遷移 ID '{id}' が含まれています。");
-            else if (!nodes.ContainsKey(transition.From) || !nodes.ContainsKey(transition.To))
+            if (!graph.Transitions.TryGetValue(id, out var transition))
+                errors.Add($"path に未定義の遷移 ID '{id}' が含まれています。");
+            else if (!graph.Nodes.ContainsKey(transition.From) || !graph.Nodes.ContainsKey(transition.To))
                 errors.Add($"遷移 '{id}' の節点が定義されていません。");
         }
         if (errors.Count > 0) return new([], [], [], null, errors);
-        var result = BusinessFlowSimulator.Simulate(scenario, nodes, transitions);
+
+        var result = BusinessFlowSimulator.Simulate(scenario, graph, computeCausalTaskPairs);
         return result.Errors.Count == 0
             ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors, result.CausalTaskPairs)
             : new([], [], [], null, result.Errors);
@@ -36,92 +135,129 @@ public static class ScenarioFlowAnalyzer
 
     public static ScenarioFlowAnalysis AnalyzeSystem(SystemUseCase useCase, SystemScenario scenario, UserInterface? ui = null)
     {
-        var errors = new List<string>();
-        var executed = new List<string>();
-        var ends = new List<string>();
-        var pairs = new List<(string First, string Second)>();
-        string? outcome = null;
-        if (scenario.Path.Count == 0) return new(executed, pairs, ends, null, ["シナリオの path が空です。"]);
+        if (scenario.Path.Count == 0)
+            return new([], [], [], null, ["シナリオの path が空です。"]);
 
         if (useCase.Kind == "service")
+            return AnalyzeService(ServiceFlowGraph.Build(useCase), scenario);
+
+        if (ui is null)
+            return new([], [], [], null, [$"未定義のユーザーインターフェース '{useCase.Ui}' を参照しています。"]);
+
+        return AnalyzeUser(useCase, UiFlowGraph.Build(ui), useCase.Scope.ToHashSet(StringComparer.Ordinal), scenario);
+    }
+
+    internal static ScenarioFlowAnalysis AnalyzeService(
+        ServiceFlowGraph graph,
+        SystemScenario scenario,
+        bool suppressDuplicateGraphError = false)
+    {
+        if (scenario.Path.Count == 0)
+            return new([], [], [], null, ["シナリオの path が空です。"]);
+
+        var errors = new List<string>();
+        if (graph.HasDuplicateIds && !suppressDuplicateGraphError)
+            errors.Add("節点または遷移の ID が重複しています。");
+        foreach (var id in scenario.Path)
         {
-            var nodes = useCase.Nodes.GroupBy(n => n.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            var transitions = useCase.Transitions.GroupBy(t => t.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            if (nodes.Count != useCase.Nodes.Count || transitions.Count != useCase.Transitions.Count)
-                errors.Add("節点または遷移の ID が重複しています。");
-            foreach (var id in scenario.Path)
-            {
-                if (!transitions.TryGetValue(id, out var transition)) errors.Add($"path に未定義の処理遷移 ID '{id}' が含まれています。");
-                else if (!nodes.ContainsKey(transition.From) || !nodes.ContainsKey(transition.To))
-                    errors.Add($"遷移 '{id}' の節点が定義されていません。");
-            }
-            if (errors.Count > 0) return new(executed, pairs, ends, null, errors);
-            var firstFrom = transitions[scenario.Path[0]].From;
-            if (nodes.TryGetValue(firstFrom, out var firstNode) && firstNode.Kind != "start")
-                errors.Add($"path が開始節点から始まっていません（先頭節点: '{firstFrom}'）。");
-            var lastTo = transitions[scenario.Path[^1]].To;
-            if (nodes.TryGetValue(lastTo, out var lastNode))
-            {
-                if (lastNode.Kind != "end") errors.Add($"path が終了節点で終わっていません（終端節点: '{lastTo}'）。");
-                else
-                {
-                    ends.Add(lastTo);
-                    outcome = lastNode.Outcome;
-                    if (!string.Equals(outcome, scenario.Outcome, StringComparison.Ordinal))
-                        errors.Add($"終端節点の outcome '{outcome}' とシナリオ宣言 '{scenario.Outcome}' が一致しません。");
-                }
-            }
-            for (var i = 0; i < scenario.Path.Count - 1; i++)
-            {
-                var cur = transitions[scenario.Path[i]];
-                var next = transitions[scenario.Path[i + 1]];
-                if (!string.Equals(cur.To, next.From, StringComparison.Ordinal))
-                    errors.Add($"path の遷移 '{cur.Id}' (→{cur.To}) と '{next.Id}' ({next.From}→) が連続していません。");
-                else pairs.Add((cur.Id, next.Id));
-            }
+            if (!graph.Transitions.TryGetValue(id, out var transition))
+                errors.Add($"path に未定義の処理遷移 ID '{id}' が含まれています。");
+            else if (!graph.Nodes.ContainsKey(transition.From) || !graph.Nodes.ContainsKey(transition.To))
+                errors.Add($"遷移 '{id}' の節点が定義されていません。");
+        }
+        if (errors.Count > 0) return new([], [], [], null, errors);
+
+        var firstFrom = graph.Transitions[scenario.Path[0]].From;
+        if (graph.Nodes[firstFrom].Kind != "start")
+            errors.Add($"path が開始節点から始まっていません（先頭節点: '{firstFrom}'）。");
+
+        var ends = new List<string>(1);
+        string? outcome = null;
+        var lastTo = graph.Transitions[scenario.Path[^1]].To;
+        var lastNode = graph.Nodes[lastTo];
+        if (lastNode.Kind != "end")
+        {
+            errors.Add($"path が終了節点で終わっていません（終端節点: '{lastTo}'）。");
         }
         else
         {
-            if (ui is null) return new(executed, pairs, ends, null, [$"未定義のユーザーインターフェース '{useCase.Ui}' を参照しています。"]);
-            var transitions = ui.Transitions.GroupBy(t => t.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            if (transitions.Count != ui.Transitions.Count) errors.Add("画面遷移の ID が重複しています。");
-            var scope = useCase.Scope.ToHashSet(StringComparer.Ordinal);
-            foreach (var id in scenario.Path)
-            {
-                if (!transitions.ContainsKey(id))
-                    errors.Add($"path に UI '{ui.Id}' で未定義の画面遷移 '{id}' が含まれています。");
-                else if (!scope.Contains(id))
-                    errors.Add($"path の画面遷移 '{id}' が scope に含まれていません。");
-            }
-            if (errors.Count > 0) return new(executed, pairs, ends, null, errors);
-            if (!string.IsNullOrWhiteSpace(useCase.Entry) && scenario.Path[0] != useCase.Entry)
-                errors.Add($"path が始点画面遷移 '{useCase.Entry}' から始まっていません。");
-            string? screen = null;
-            string? lastScreenTransitionId = null;
-            for (var i = 0; i < scenario.Path.Count; i++)
-            {
-                var cur = transitions[scenario.Path[i]];
-                if (cur.From == "*" && cur.To == "*") continue;
-                if (cur.From != "*" && screen is not null && screen != cur.From)
-                {
-                    errors.Add($"path の画面遷移 '{lastScreenTransitionId}' (→{screen}) と '{cur.Id}' ({cur.From}→) が連続していません。");
-                }
-                screen = cur.To;
-                lastScreenTransitionId = cur.Id;
-            }
-            if (screen is not null) ends.Add(screen);
-            // UIの1-switchは具体的な画面間遷移の連続だけを対象にする。
-            for (var i = 0; i < scenario.Path.Count - 1; i++)
-            {
-                var a = transitions[scenario.Path[i]];
-                var b = transitions[scenario.Path[i + 1]];
-                if (a.From != "*" && a.To != "*" && a.From != a.To
-                    && b.From != "*" && b.To != "*" && b.From != b.To && a.To == b.From)
-                    pairs.Add((a.Id, b.Id));
-            }
-            outcome = scenario.Outcome;
+            ends.Add(lastTo);
+            outcome = lastNode.Outcome;
+            if (!string.Equals(outcome, scenario.Outcome, StringComparison.Ordinal))
+                errors.Add($"終端節点の outcome '{outcome}' とシナリオ宣言 '{scenario.Outcome}' が一致しません。");
         }
-        if (errors.Count == 0) executed.AddRange(scenario.Path);
-        return errors.Count == 0 ? new(executed, pairs, ends, outcome, errors) : new([], [], [], null, errors);
+
+        var pairs = new List<(string First, string Second)>(Math.Max(0, scenario.Path.Count - 1));
+        for (var i = 0; i < scenario.Path.Count - 1; i++)
+        {
+            var cur = graph.Transitions[scenario.Path[i]];
+            var next = graph.Transitions[scenario.Path[i + 1]];
+            if (!string.Equals(cur.To, next.From, StringComparison.Ordinal))
+                errors.Add($"path の遷移 '{cur.Id}' (→{cur.To}) と '{next.Id}' ({next.From}→) が連続していません。");
+            else
+                pairs.Add((cur.Id, next.Id));
+        }
+
+        return errors.Count == 0
+            ? new(scenario.Path.ToArray(), pairs, ends, outcome, errors)
+            : new([], [], [], null, errors);
+    }
+
+    internal static ScenarioFlowAnalysis AnalyzeUser(
+        SystemUseCase useCase,
+        UiFlowGraph uiGraph,
+        HashSet<string> scope,
+        SystemScenario scenario,
+        bool suppressDuplicateGraphError = false)
+    {
+        if (scenario.Path.Count == 0)
+            return new([], [], [], null, ["シナリオの path が空です。"]);
+
+        var errors = new List<string>();
+        if (uiGraph.HasDuplicateTransitionIds && !suppressDuplicateGraphError)
+            errors.Add("画面遷移の ID が重複しています。");
+
+        foreach (var id in scenario.Path)
+        {
+            if (!uiGraph.TransitionsById.ContainsKey(id))
+                errors.Add($"path に UI '{uiGraph.Ui.Id}' で未定義の画面遷移 '{id}' が含まれています。");
+            else if (!scope.Contains(id))
+                errors.Add($"path の画面遷移 '{id}' が scope に含まれていません。");
+        }
+        if (errors.Count > 0) return new([], [], [], null, errors);
+
+        if (!string.IsNullOrWhiteSpace(useCase.Entry) && scenario.Path[0] != useCase.Entry)
+            errors.Add($"path が始点画面遷移 '{useCase.Entry}' から始まっていません。");
+
+        string? screen = null;
+        string? lastScreenTransitionId = null;
+        for (var i = 0; i < scenario.Path.Count; i++)
+        {
+            var cur = uiGraph.TransitionsById[scenario.Path[i]];
+            if (cur.From == "*" && cur.To == "*") continue;
+            if (cur.From != "*" && screen is not null && screen != cur.From)
+            {
+                errors.Add($"path の画面遷移 '{lastScreenTransitionId}' (→{screen}) と '{cur.Id}' ({cur.From}→) が連続していません。");
+            }
+            screen = cur.To;
+            lastScreenTransitionId = cur.Id;
+        }
+
+        if (errors.Count > 0) return new([], [], [], null, errors);
+
+        var ends = screen is not null ? (IReadOnlyList<string>)[screen] : [];
+        // UIの1-switchは具体的な画面間遷移の連続だけを対象にする。
+        var pairs = new List<(string First, string Second)>();
+        for (var i = 0; i < scenario.Path.Count - 1; i++)
+        {
+            var a = uiGraph.TransitionsById[scenario.Path[i]];
+            var b = uiGraph.TransitionsById[scenario.Path[i + 1]];
+            if (a.IsConcreteInterScreen && b.IsConcreteInterScreen
+                && string.Equals(a.To, b.From, StringComparison.Ordinal))
+            {
+                pairs.Add((a.Id, b.Id));
+            }
+        }
+        return new(scenario.Path.ToArray(), pairs, ends, scenario.Outcome, errors);
     }
 }
