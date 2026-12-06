@@ -206,4 +206,89 @@ public sealed class DevServerTests : IDisposable
         Assert.Contains("_getViewState", rootHtml);
         Assert.Contains("_setViewState", rootHtml);
     }
+
+    [Fact]
+    public async Task DevServer_ServesScreenImagesViaEndpointAndEmbedsInExport()
+    {
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+
+        // ADR-55: 開発モードの HTML とスナップショットは data URI ではなく /api/images/... を参照する
+        var devHtml = await http.GetStringAsync("/");
+        Assert.DoesNotContain("data:image/", devHtml);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            devHtml,
+            @"(/api/images/bizspec-tool/bizspec-cli-viewer/business-objects\.png\?v=[0-9a-f]+)");
+        Assert.True(match.Success, "開発モード HTML に /api/images/ の参照が含まれていません。");
+        var imgUrl = match.Groups[1].Value;
+
+        var snap = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+        var appHtml = snap.GetProperty("appHtml").GetString()!;
+        Assert.Contains(imgUrl, appHtml);
+        Assert.DoesNotContain("data:image/", appHtml);
+
+        // 画像配信エンドポイントが PNG バイト列・ETag・長期キャッシュヘッダーを返すこと
+        var imgResp = await http.GetAsync(imgUrl);
+        Assert.Equal(System.Net.HttpStatusCode.OK, imgResp.StatusCode);
+        Assert.Equal("image/png", imgResp.Content.Headers.ContentType?.MediaType);
+        Assert.NotNull(imgResp.Headers.ETag);
+        Assert.Contains("immutable", imgResp.Headers.CacheControl?.ToString() ?? "");
+        var expectedBytes = await File.ReadAllBytesAsync(
+            Path.Combine(modelDir, "systems", "bizspec-tool", "ui", "bizspec-cli-viewer", "business-objects.png"));
+        Assert.Equal(expectedBytes, await imgResp.Content.ReadAsByteArrayAsync());
+
+        // If-None-Match が一致する場合は 304 Not Modified を返すこと
+        using var conditionalReq = new HttpRequestMessage(HttpMethod.Get, imgUrl);
+        conditionalReq.Headers.IfNoneMatch.Add(imgResp.Headers.ETag!);
+        var notModResp = await http.SendAsync(conditionalReq);
+        Assert.Equal(System.Net.HttpStatusCode.NotModified, notModResp.StatusCode);
+
+        // 存在しない画像・不正なパスは 404 を返すこと
+        var missingResp = await http.GetAsync("/api/images/bizspec-tool/bizspec-cli-viewer/missing.png");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, missingResp.StatusCode);
+
+        // ADR-44: /api/export の配布用単一 HTML は従来通り data:image/png;base64, を埋め込むこと
+        var exportHtml = await http.GetStringAsync("/api/export");
+        Assert.Contains("src=\"data:image/png;base64,", exportHtml);
+        Assert.DoesNotContain("/api/images/", exportHtml);
+    }
+
+    [Fact]
+    public async Task DevServer_EmbedsInitialDiagnosticsPreservesUtf8LayoutKeysAndDisposesIdempotently()
+    {
+        var modelDir = CreateTempModelCopy();
+        var layoutFile = Path.Combine(modelDir, "layouts", "class-diagram.yaml");
+        await File.WriteAllTextAsync(layoutFile, "views: [broken\n");
+
+        var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+
+        // 初期表示 HTML に警告が埋め込まれていること
+        var devHtml = await http.GetStringAsync("/");
+        Assert.Contains("data-initial-diagnostics=", devHtml);
+        Assert.Contains("layouts/class-diagram.yaml", devHtml);
+
+        // レイアウトファイルを削除して日本語ビュー名を保存したとき \uXXXX へエスケープされないこと
+        File.Delete(layoutFile);
+        server.ReloadAndNotify();
+        var saveResp = await http.PostAsJsonAsync("/api/layout/class-diagram", new
+        {
+            view = "group:モデル全体・成果物",
+            expectedVersion = FileRevision.Missing,
+            nodes = new Dictionary<string, object> { ["logical-model"] = new { x = 100, y = 120 } },
+            reset = false,
+        });
+        saveResp.EnsureSuccessStatusCode();
+
+        var savedYaml = await File.ReadAllTextAsync(layoutFile);
+        Assert.Contains("\"group:モデル全体・成果物\":", savedYaml);
+        Assert.DoesNotContain("\\u", savedYaml);
+
+        // DisposeAsync の二重呼び出しが安全に冪等であること
+        await server.DisposeAsync();
+        await server.DisposeAsync();
+    }
 }

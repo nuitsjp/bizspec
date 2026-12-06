@@ -10,7 +10,8 @@ public sealed record ResolvedScenarioInput(
     string ScreenId,
     ScreenItem Item,
     ScenarioInputValue Value,
-    ItemValidation? Violates);
+    ItemValidation? Violates,
+    ScreenMessage? ViolatedMessage = null);
 
 /// <summary>シナリオが通る画面遷移1件と、その時点の画面・入力値・操作の画面項目。画面が決まっていなければ ScreenId は null。</summary>
 public sealed record ScenarioScreenStep(
@@ -32,28 +33,43 @@ public sealed record ScenarioInputAnalysis(IReadOnlyList<ResolvedScenarioInput> 
 /// </summary>
 public static class ScenarioInputAnalyzer
 {
-    public static ScenarioInputAnalysis Analyze(SystemScenario scenario, UserInterface ui)
+    public static ScenarioInputAnalysis Analyze(SystemScenario scenario, UserInterface ui) =>
+        Analyze(scenario, UiFlowGraph.Build(ui));
+
+    internal static ScenarioInputAnalysis Analyze(
+        SystemScenario scenario,
+        UiFlowGraph uiGraph,
+        IReadOnlyList<string?>? screensAtStep = null)
     {
         var resolved = new List<ResolvedScenarioInput>();
         var errors = new List<string>();
         if (scenario.Inputs.Count == 0) return new(resolved, errors);
 
-        var specs = ui.ScreenSpecs.GroupBy(s => s.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var screensAtStep = ScreensAtSteps(scenario, ui);
+        screensAtStep ??= ScreensAtSteps(scenario, uiGraph);
         if (screensAtStep is null)
         {
             errors.Add("path に定義されていない画面遷移があるため、入力値を解決できません。");
             return new(resolved, errors);
         }
 
+        // path を 1 パスで索引化して O(Inputs * |Path|) を回避する
+        var positionsByTransition = new Dictionary<string, List<int>>(scenario.Path.Count, StringComparer.Ordinal);
+        for (var p = 0; p < scenario.Path.Count; p++)
+        {
+            var tid = scenario.Path[p];
+            if (!positionsByTransition.TryGetValue(tid, out var posList))
+            {
+                posList = [];
+                positionsByTransition[tid] = posList;
+            }
+            posList.Add(p);
+        }
+
         var seenSteps = new HashSet<int>();
         for (var i = 0; i < scenario.Inputs.Count; i++)
         {
             var input = scenario.Inputs[i];
-            var positions = Enumerable.Range(0, scenario.Path.Count)
-                .Where(p => string.Equals(scenario.Path[p], input.Transition, StringComparison.Ordinal))
-                .ToList();
-            if (positions.Count == 0)
+            if (!positionsByTransition.TryGetValue(input.Transition, out var positions) || positions.Count == 0)
             {
                 errors.Add($"入力値の画面遷移 '{input.Transition}' が path にありません。");
                 continue;
@@ -61,7 +77,7 @@ public static class ScenarioInputAnalyzer
             int position;
             if (input.Occurrence is { } occurrence)
             {
-                if (occurrence > positions.Count)
+                if (occurrence < 1 || occurrence > positions.Count)
                 {
                     errors.Add($"画面遷移 '{input.Transition}' は path に {positions.Count} 回しかありません（occurrence: {occurrence}）。");
                     continue;
@@ -89,19 +105,16 @@ public static class ScenarioInputAnalyzer
                 errors.Add($"画面遷移 '{input.Transition}' を起こす時点の画面を特定できません。");
                 continue;
             }
-            if (!specs.TryGetValue(screenId, out var spec))
+            if (!uiGraph.SpecIndexByScreenId.TryGetValue(screenId, out var specIndex))
             {
                 errors.Add($"入力値を書いた画面 '{screenId}' に画面仕様がありません。");
                 continue;
             }
-            var items = ModelValidator.FlattenItems(spec.Items)
-                .GroupBy(x => x.Id, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             var seenItems = new HashSet<string>(StringComparer.Ordinal);
             for (var v = 0; v < input.Values.Count; v++)
             {
                 var value = input.Values[v];
-                if (!items.TryGetValue(value.Item, out var item) || item.Kind != "input")
+                if (!specIndex.ItemsById.TryGetValue(value.Item, out var item) || item.Kind != "input")
                 {
                     errors.Add($"画面 '{screenId}' の画面仕様に入力の画面項目 '{value.Item}' がありません。");
                     continue;
@@ -112,16 +125,28 @@ public static class ScenarioInputAnalyzer
                     continue;
                 }
                 ItemValidation? violates = null;
+                ScreenMessage? violatedMessage = null;
                 if (!string.IsNullOrEmpty(value.Violates))
                 {
-                    violates = item.Validations.FirstOrDefault(x => string.Equals(x.Id, value.Violates, StringComparison.Ordinal));
+                    foreach (var cand in item.Validations)
+                    {
+                        if (string.Equals(cand.Id, value.Violates, StringComparison.Ordinal))
+                        {
+                            violates = cand;
+                            break;
+                        }
+                    }
                     if (violates is null)
                     {
                         errors.Add($"画面項目 '{value.Item}' に入力チェック '{value.Violates}' がありません。");
                         continue;
                     }
+                    if (!string.IsNullOrEmpty(violates.Message))
+                    {
+                        specIndex.MessagesById.TryGetValue(violates.Message, out violatedMessage);
+                    }
                 }
-                resolved.Add(new(position, i, v, screenId, item, value, violates));
+                resolved.Add(new(position, i, v, screenId, item, value, violates, violatedMessage));
             }
         }
         return new(resolved, errors);
@@ -132,21 +157,50 @@ public static class ScenarioInputAnalyzer
     /// 文書の「画面と操作」の表とテストケースの書き出し（ADR-48）で共有する。
     /// path に未定義の画面遷移があれば null を返す。
     /// </summary>
-    public static IReadOnlyList<ScenarioScreenStep>? ScreenSteps(SystemScenario scenario, UserInterface ui)
+    public static IReadOnlyList<ScenarioScreenStep>? ScreenSteps(SystemScenario scenario, UserInterface ui) =>
+        ScreenSteps(scenario, UiFlowGraph.Build(ui));
+
+    internal static IReadOnlyList<ScenarioScreenStep>? ScreenSteps(
+        SystemScenario scenario,
+        UiFlowGraph uiGraph,
+        ScenarioInputAnalysis? precomputedInputAnalysis = null)
     {
-        var screens = ScreensAtSteps(scenario, ui);
+        var screens = ScreensAtSteps(scenario, uiGraph);
         if (screens is null) return null;
-        var transitions = ui.Transitions.GroupBy(t => t.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var specs = ui.ScreenSpecs.GroupBy(s => s.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var inputsByStep = Analyze(scenario, ui).Inputs.ToLookup(x => x.Step);
-        return scenario.Path.Select((id, step) =>
+
+        var analysis = precomputedInputAnalysis ?? Analyze(scenario, uiGraph, screens);
+        Dictionary<int, List<ResolvedScenarioInput>>? inputsByStep = null;
+        if (analysis.Inputs.Count > 0)
         {
+            inputsByStep = new Dictionary<int, List<ResolvedScenarioInput>>();
+            foreach (var inp in analysis.Inputs)
+            {
+                if (!inputsByStep.TryGetValue(inp.Step, out var list))
+                {
+                    list = [];
+                    inputsByStep[inp.Step] = list;
+                }
+                list.Add(inp);
+            }
+        }
+
+        var steps = new ScenarioScreenStep[scenario.Path.Count];
+        for (var step = 0; step < scenario.Path.Count; step++)
+        {
+            var id = scenario.Path[step];
             var screenId = screens[step];
-            IReadOnlyList<ScreenItem> operations = screenId is not null && specs.TryGetValue(screenId, out var spec)
-                ? ModelValidator.FlattenItems(spec.Items).Where(i => i.Transitions.Contains(id, StringComparer.Ordinal)).ToList()
+            IReadOnlyList<ScreenItem> operations = screenId is not null
+                && uiGraph.SpecIndexByScreenId.TryGetValue(screenId, out var specIndex)
+                && specIndex.OperationsByTransitionId.TryGetValue(id, out var ops)
+                ? ops
                 : [];
-            return new ScenarioScreenStep(step, transitions[id], screenId, inputsByStep[step].ToList(), operations);
-        }).ToList();
+            IReadOnlyList<ResolvedScenarioInput> stepInputs = inputsByStep is not null
+                && inputsByStep.TryGetValue(step, out var inps)
+                ? inps
+                : [];
+            steps[step] = new ScenarioScreenStep(step, uiGraph.TransitionsById[id], screenId, stepInputs, operations);
+        }
+        return steps;
     }
 
     /// <summary>
@@ -154,15 +208,17 @@ public static class ScenarioInputAnalyzer
     /// 遷移元が "*" で、それまでに画面が決まっていない位置は null とする。
     /// path に未定義の画面遷移があれば null を返す。
     /// </summary>
-    public static IReadOnlyList<string?>? ScreensAtSteps(SystemScenario scenario, UserInterface ui)
+    public static IReadOnlyList<string?>? ScreensAtSteps(SystemScenario scenario, UserInterface ui) =>
+        ScreensAtSteps(scenario, UiFlowGraph.Build(ui));
+
+    internal static IReadOnlyList<string?>? ScreensAtSteps(SystemScenario scenario, UiFlowGraph uiGraph)
     {
-        var transitions = ui.Transitions.GroupBy(t => t.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var screens = new List<string?>();
+        var screens = new string?[scenario.Path.Count];
         string? current = null;
-        foreach (var id in scenario.Path)
+        for (var i = 0; i < scenario.Path.Count; i++)
         {
-            if (!transitions.TryGetValue(id, out var t)) return null;
-            screens.Add(t.From == "*" ? current : t.From);
+            if (!uiGraph.TransitionsById.TryGetValue(scenario.Path[i], out var t)) return null;
+            screens[i] = t.From == "*" ? current : t.From;
             if (t.To != "*") current = t.To;
         }
         return screens;

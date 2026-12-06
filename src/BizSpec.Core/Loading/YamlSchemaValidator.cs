@@ -1,7 +1,10 @@
+using System.Buffers;
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using BizSpec.Core.Validation;
 using Json.Schema;
@@ -11,10 +14,20 @@ using YamlDotNet.RepresentationModel;
 namespace BizSpec.Core.Loading;
 
 /// <summary>Validates parsed YAML values against the same embedded schemas used by editors.</summary>
-public static class YamlSchemaValidator
+public static partial class YamlSchemaValidator
 {
     private const int MaxYamlNodes = 100_000;
     private static readonly Lazy<IReadOnlyDictionary<string, JsonSchema>> Schemas = new(LoadSchemas);
+
+    private static readonly EvaluationOptions FlagOptions = new() { OutputFormat = OutputFormat.Flag };
+    private static readonly EvaluationOptions HierarchicalOptions = new() { OutputFormat = OutputFormat.Hierarchical };
+
+    internal static readonly JsonSerializerOptions ModelJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = false,
+        Converters = { new FlexibleScalarStringConverter() },
+    };
 
     private static readonly HashSet<string> ContainerOnlyKeywords = new(StringComparer.Ordinal)
     {
@@ -29,41 +42,87 @@ public static class YamlSchemaValidator
         "propertyNames",
     };
 
-    private static readonly Regex HexIntRegex = new(@"^0x[0-9a-fA-F]+\z", RegexOptions.Compiled);
-    private static readonly Regex OctIntRegex = new(@"^0o[0-7]+\z", RegexOptions.Compiled);
-    private static readonly Regex DecIntRegex = new(@"^[+-]?[0-9]+\z", RegexOptions.Compiled);
-    private static readonly Regex FloatRegex = new(@"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z", RegexOptions.Compiled);
-    private static readonly Regex NonZeroDigitRegex = new(@"[1-9]", RegexOptions.Compiled);
+    [GeneratedRegex(@"^0x[0-9a-fA-F]+\z")]
+    private static partial Regex HexIntRegex();
+
+    [GeneratedRegex(@"^0o[0-7]+\z")]
+    private static partial Regex OctIntRegex();
+
+    [GeneratedRegex(@"^[+-]?[0-9]+\z")]
+    private static partial Regex DecIntRegex();
+
+    [GeneratedRegex(@"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z")]
+    private static partial Regex FloatRegex();
+
+    [GeneratedRegex(@"[1-9]")]
+    private static partial Regex NonZeroDigitRegex();
 
     public static IReadOnlyList<Diagnostic> Validate(string relativeFile, string text,
         DiagnosticSeverity severity = DiagnosticSeverity.Error)
     {
-        var normalized = relativeFile.Replace('\\', '/');
+        var (doc, diagnostics) = ValidateAndParse(relativeFile, text, severity);
+        doc?.Dispose();
+        return diagnostics;
+    }
+
+    internal static (JsonDocument? Document, IReadOnlyList<Diagnostic> Diagnostics) ValidateAndParse(
+        string relativeFile,
+        string text,
+        DiagnosticSeverity severity = DiagnosticSeverity.Error)
+    {
+        var normalized = relativeFile.Contains('\\') ? relativeFile.Replace('\\', '/') : relativeFile;
         var name = SchemaName(normalized);
         if (name is null)
-            return [new Diagnostic(severity, relativeFile, "", "このモデルファイルに対応するスキーマが定義されていません。")];
+            return (null, [new Diagnostic(severity, relativeFile, "", "このモデルファイルに対応するスキーマが定義されていません。")]);
+
+        JsonDocument? doc = null;
         try
         {
             var yaml = new YamlStream();
             yaml.Load(new StringReader(text));
             if (yaml.Documents.Count != 1)
-                return [new Diagnostic(severity, relativeFile, "", "YAML ファイルにはちょうど 1 つのドキュメントが必要です。")];
-            var nodeCount = 0;
-            var value = ConvertNode(yaml.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance), ref nodeCount);
-            var result = Schemas.Value[name].Evaluate(JsonSerializer.SerializeToElement(value),
-                new EvaluationOptions { OutputFormat = OutputFormat.Hierarchical });
-            return CollectErrors(result)
-                .Select(e => new Diagnostic(severity, relativeFile, e.Location, FormatSchemaError(e.Keyword, e.Detail, e.EvaluationPath)))
-                .Distinct()
-                .ToList();
+                return (null, [new Diagnostic(severity, relativeFile, "", "YAML ファイルにはちょうど 1 つのドキュメントが必要です。")]);
+
+            var buffer = new ArrayBufferWriter<byte>(Math.Max(256, text.Length));
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                var nodeCount = 0;
+                WriteNode(writer, yaml.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance), ref nodeCount);
+            }
+
+            doc = JsonDocument.Parse(buffer.WrittenMemory);
+            var schema = Schemas.Value[name];
+            var fastResult = schema.Evaluate(doc.RootElement, FlagOptions);
+            if (fastResult.IsValid)
+                return (doc, []);
+
+            var detailed = schema.Evaluate(doc.RootElement, HierarchicalOptions);
+            var rawErrors = new List<(string Location, string Keyword, string Detail, string EvaluationPath)>();
+            CollectErrors(detailed, rawErrors);
+            var diagnostics = new List<Diagnostic>(rawErrors.Count);
+            var seen = new HashSet<Diagnostic>();
+            foreach (var e in rawErrors)
+            {
+                var diag = new Diagnostic(severity, relativeFile, e.Location, FormatSchemaError(e.Keyword, e.Detail, e.EvaluationPath));
+                if (seen.Add(diag)) diagnostics.Add(diag);
+            }
+            doc.Dispose();
+            return (null, diagnostics);
         }
         catch (YamlException ex)
         {
-            return [new Diagnostic(severity, relativeFile, $"line {ex.Start.Line}", $"YAML 構文またはスキーマエラー: {ex.Message}")];
+            doc?.Dispose();
+            return (null, [new Diagnostic(severity, relativeFile, $"line {ex.Start.Line}", $"YAML 構文またはスキーマエラー: {ex.Message}")]);
         }
         catch (InvalidDataException ex)
         {
-            return [new Diagnostic(severity, relativeFile, "", ex.Message)];
+            doc?.Dispose();
+            return (null, [new Diagnostic(severity, relativeFile, "", ex.Message)]);
+        }
+        catch
+        {
+            doc?.Dispose();
+            throw;
         }
     }
 
@@ -84,15 +143,18 @@ public static class YamlSchemaValidator
             "uniqueItems" => $"スキーマ違反 (uniqueItems): 要素が重複しています（{detail}）",
             "anyOf" => $"スキーマ違反 (anyOf): いずれかの条件を満たす必要があります（{detail}）",
             "propertyNames" => $"スキーマ違反 (propertyNames): キー名の形式が仕様を満たしていません（{detail}）",
+            "minimum" => $"スキーマ違反 (minimum): 下限以上の値が必要です（{detail}）",
             "exclusiveMinimum" => $"スキーマ違反 (exclusiveMinimum): 下限を超過する値が必要です（{detail}）",
             "" => $"スキーマ違反 (false): この種別では指定できない項目です（{detail}）",
             _ => $"スキーマ違反 ({keyword}): {detail}",
         };
     }
 
-    private static IEnumerable<(string Location, string Keyword, string Detail, string EvaluationPath)> CollectErrors(EvaluationResults result)
+    private static void CollectErrors(
+        EvaluationResults result,
+        List<(string Location, string Keyword, string Detail, string EvaluationPath)> output)
     {
-        if (result.IsValid) yield break;
+        if (result.IsValid) return;
 
         var hasAnyOfError = result.Errors is not null && result.Errors.ContainsKey("anyOf");
         var emittedChildAdditionalProperty = false;
@@ -103,19 +165,29 @@ public static class YamlSchemaValidator
             foreach (var child in result.Details)
             {
                 if (child.IsValid) continue;
-                var childEvalPath = child.EvaluationPath.ToString();
-                if (hasAnyOfError && (childEvalPath.Contains("/anyOf/", StringComparison.Ordinal) || childEvalPath.EndsWith("/anyOf", StringComparison.Ordinal)))
+                if (hasAnyOfError)
                 {
-                    continue;
+                    var childEvalPath = child.EvaluationPath.ToString();
+                    if (childEvalPath.Contains("/anyOf/", StringComparison.Ordinal)
+                        || childEvalPath.EndsWith("/anyOf", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
                 }
-                foreach (var error in CollectErrors(child))
+                var before = output.Count;
+                CollectErrors(child, output);
+                if (output.Count > before)
                 {
                     emittedAnyChild = true;
-                    if (error.Keyword == "" && error.EvaluationPath.EndsWith("/additionalProperties", StringComparison.Ordinal))
+                    for (var i = before; i < output.Count; i++)
                     {
-                        emittedChildAdditionalProperty = true;
+                        if (output[i].Keyword == ""
+                            && output[i].EvaluationPath.EndsWith("/additionalProperties", StringComparison.Ordinal))
+                        {
+                            emittedChildAdditionalProperty = true;
+                            break;
+                        }
                     }
-                    yield return error;
                 }
             }
         }
@@ -128,22 +200,22 @@ public static class YamlSchemaValidator
             {
                 if (emittedAnyChild && ContainerOnlyKeywords.Contains(keyword)) continue;
                 if (keyword == "additionalProperties" && emittedChildAdditionalProperty) continue;
-                yield return (location, keyword, detail, evalPath);
+                output.Add((location, keyword, detail, evalPath));
             }
         }
     }
 
-    private static JsonNode? ConvertNode(YamlNode node, HashSet<YamlNode> ancestors, ref int nodeCount)
+    private static void WriteNode(Utf8JsonWriter writer, YamlNode node, HashSet<YamlNode> ancestors, ref int nodeCount)
     {
         if (++nodeCount > MaxYamlNodes)
             throw new InvalidDataException("YAML のノード数が上限を超えています（多重エイリアス展開または過大なファイル）。");
         if (!ancestors.Add(node))
             throw new InvalidDataException("循環参照する YAML エイリアスは JSON として表現できません。");
-        try { return ConvertValue(node, ancestors, ref nodeCount); }
+        try { WriteValue(writer, node, ancestors, ref nodeCount); }
         finally { ancestors.Remove(node); }
     }
 
-    private static JsonNode? ConvertValue(YamlNode node, HashSet<YamlNode> ancestors, ref int nodeCount)
+    private static void WriteValue(Utf8JsonWriter writer, YamlNode node, HashSet<YamlNode> ancestors, ref int nodeCount)
     {
         var tag = node.Tag.IsEmpty ? null : node.Tag.Value;
 
@@ -151,66 +223,93 @@ public static class YamlSchemaValidator
         {
             if (tag is not null && tag != "tag:yaml.org,2002:map")
                 throw new InvalidDataException($"未対応の YAML マッピングタグです: {tag}");
-            var obj = new JsonObject();
+            writer.WriteStartObject();
+            var seenKeys = map.Children.Count > 1
+                ? new HashSet<string>(map.Children.Count, StringComparer.Ordinal)
+                : null;
             foreach (var (key, value) in map.Children)
             {
                 if (key is not YamlScalarNode scalar || scalar.Value is null)
                     throw new InvalidDataException("YAML マッピングのキーは文字列である必要があります。");
-                if (obj.ContainsKey(scalar.Value))
+                if (seenKeys is not null && !seenKeys.Add(scalar.Value))
                     throw new InvalidDataException($"YAML マッピングのキー '{scalar.Value}' が重複しています。");
-                obj.Add(scalar.Value, ConvertNode(value, ancestors, ref nodeCount));
+                writer.WritePropertyName(scalar.Value);
+                WriteNode(writer, value, ancestors, ref nodeCount);
             }
-            return obj;
+            writer.WriteEndObject();
+            return;
         }
+
         if (node is YamlSequenceNode sequence)
         {
             if (tag is not null && tag != "tag:yaml.org,2002:seq")
                 throw new InvalidDataException($"未対応の YAML シーケンスタグです: {tag}");
-            var arr = new JsonArray();
+            writer.WriteStartArray();
             foreach (var itemNode in sequence.Children)
             {
-                arr.Add(ConvertNode(itemNode, ancestors, ref nodeCount));
+                WriteNode(writer, itemNode, ancestors, ref nodeCount);
             }
-            return arr;
+            writer.WriteEndArray();
+            return;
         }
 
         var item = (YamlScalarNode)node;
         var str = item.Value;
-        if (tag == "tag:yaml.org,2002:str") return JsonValue.Create(str ?? "");
+        if (tag == "tag:yaml.org,2002:str")
+        {
+            writer.WriteStringValue(str ?? "");
+            return;
+        }
         if (tag is not null && tag is not ("tag:yaml.org,2002:int" or "tag:yaml.org,2002:float" or "tag:yaml.org,2002:bool" or "tag:yaml.org,2002:null"))
             throw new InvalidDataException($"未対応の YAML スカラータグです: {tag}");
+
         if (tag == "tag:yaml.org,2002:bool")
         {
             if (!TryParseYamlBool(str, out var taggedBoolean))
                 throw new InvalidDataException("無効な YAML 真偽値です。");
-            return JsonValue.Create(taggedBoolean);
+            writer.WriteBooleanValue(taggedBoolean);
+            return;
         }
         if (tag == "tag:yaml.org,2002:null")
         {
             if (str is not (null or "" or "~" or "null" or "Null" or "NULL"))
                 throw new InvalidDataException("無効な YAML null 値です。");
-            return null;
+            writer.WriteNullValue();
+            return;
         }
         if (tag == "tag:yaml.org,2002:int")
         {
-            if (str is null || !TryParseYamlInt(str, out var taggedInt))
+            if (str is null || !TryWriteYamlInt(writer, str))
                 throw new InvalidDataException("無効な YAML 整数値です。");
-            return taggedInt;
+            return;
         }
         if (tag == "tag:yaml.org,2002:float")
         {
-            if (str is null || !TryParseYamlFloat(str, out var taggedFloat))
+            if (str is null || !TryWriteYamlFloat(writer, str))
                 throw new InvalidDataException("無効な YAML 浮動小数点値です。");
-            return taggedFloat;
+            return;
         }
+
         if (item.Style is ScalarStyle.Plain or ScalarStyle.Any)
         {
-            if (str is null or "" or "~" or "null" or "Null" or "NULL") return null;
-            if (TryParseYamlBool(str, out var boolean)) return JsonValue.Create(boolean);
-            if (TryParseYamlInt(str, out var intNode)) return intNode;
-            if (TryParseYamlFloat(str, out var floatNode)) return floatNode;
+            if (str is null or "" or "~" or "null" or "Null" or "NULL")
+            {
+                writer.WriteNullValue();
+                return;
+            }
+            if (TryParseYamlBool(str, out var boolean))
+            {
+                writer.WriteBooleanValue(boolean);
+                return;
+            }
+            var first = str[0];
+            if ((first >= '0' && first <= '9') || first is '+' or '-' or '.')
+            {
+                if (TryWriteYamlInt(writer, str)) return;
+                if (TryWriteYamlFloat(writer, str)) return;
+            }
         }
-        return JsonValue.Create(str ?? "");
+        writer.WriteStringValue(str ?? "");
     }
 
     private static bool TryParseYamlBool(string? str, out bool value)
@@ -229,28 +328,38 @@ public static class YamlSchemaValidator
         return false;
     }
 
-    private static bool TryParseYamlInt(string str, out JsonNode? node)
+    private static bool TryWriteYamlInt(Utf8JsonWriter writer, string str)
     {
-        if (HexIntRegex.IsMatch(str))
+        if (str.Length >= 3 && str[0] == '0')
         {
-            node = ParseRadix(str[2..], 16);
+            if (str[1] == 'x' && HexIntRegex().IsMatch(str))
+            {
+                WriteRadix(writer, str.AsSpan(2), 16);
+                return true;
+            }
+            if (str[1] == 'o' && OctIntRegex().IsMatch(str))
+            {
+                WriteRadix(writer, str.AsSpan(2), 8);
+                return true;
+            }
+        }
+        if (DecIntRegex().IsMatch(str))
+        {
+            if (long.TryParse(str, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var longVal))
+            {
+                writer.WriteNumberValue(longVal);
+            }
+            else
+            {
+                var big = BigInteger.Parse(str, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+                writer.WriteRawValue(big.ToString(CultureInfo.InvariantCulture), skipInputValidation: true);
+            }
             return true;
         }
-        if (OctIntRegex.IsMatch(str))
-        {
-            node = ParseRadix(str[2..], 8);
-            return true;
-        }
-        if (DecIntRegex.IsMatch(str))
-        {
-            node = JsonNode.Parse(BigInteger.Parse(str, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture));
-            return true;
-        }
-        node = null;
         return false;
     }
 
-    private static JsonNode? ParseRadix(string digits, int radix)
+    private static void WriteRadix(Utf8JsonWriter writer, ReadOnlySpan<char> digits, int radix)
     {
         BigInteger integer = 0;
         foreach (var digit in digits)
@@ -258,10 +367,17 @@ public static class YamlSchemaValidator
             var value = digit <= '9' ? digit - '0' : char.ToLowerInvariant(digit) - 'a' + 10;
             integer = integer * radix + value;
         }
-        return JsonNode.Parse(integer.ToString(CultureInfo.InvariantCulture));
+        if (integer >= long.MinValue && integer <= long.MaxValue)
+        {
+            writer.WriteNumberValue((long)integer);
+        }
+        else
+        {
+            writer.WriteRawValue(integer.ToString(CultureInfo.InvariantCulture), skipInputValidation: true);
+        }
     }
 
-    private static bool TryParseYamlFloat(string str, out JsonNode? node)
+    private static bool TryWriteYamlFloat(Utf8JsonWriter writer, string str)
     {
         if (str is ".nan" or ".NaN" or ".NAN"
             or ".inf" or ".Inf" or ".INF"
@@ -269,38 +385,35 @@ public static class YamlSchemaValidator
             or "-.inf" or "-.Inf" or "-.INF")
             throw new InvalidDataException("無限大や NaN などの非有限 YAML 数値は JSON として表現できません。");
 
-        if (!FloatRegex.IsMatch(str))
-        {
-            node = null;
+        if (!FloatRegex().IsMatch(str))
             return false;
-        }
 
         if (decimal.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
-            && (number != 0m || !NonZeroDigitRegex.IsMatch(str)))
+            && (number != 0m || !NonZeroDigitRegex().IsMatch(str)))
         {
-            node = JsonValue.Create(number);
+            writer.WriteNumberValue(number);
             return true;
         }
         if (double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var floating))
         {
             if (!double.IsFinite(floating))
                 throw new InvalidDataException("無限大や NaN などの非有限 YAML 数値は JSON として表現できません。");
-            node = JsonValue.Create(floating);
+            writer.WriteNumberValue(floating);
             return true;
         }
-        node = null;
         return false;
     }
 
-    public static bool IsKnownModelFile(string relativePath) => SchemaName(relativePath.Replace('\\', '/')) is not null;
+    public static bool IsKnownModelFile(string relativePath) =>
+        SchemaName(relativePath.Contains('\\') ? relativePath.Replace('\\', '/') : relativePath) is not null;
 
     private static string? SchemaName(string path)
     {
-        var parts = path.Split('/');
         if (path == "bizspec.yaml") return "manifest";
         if (path == "business/actors.yaml") return "actors";
         if (path == "business/objects.yaml") return "objects";
         if (path == "layouts/class-diagram.yaml") return "class-diagram";
+        var parts = path.Split('/');
         if (parts.Length == 3 && parts[0] == "business" && IsYamlFileName(parts[2]))
             return parts[1] switch { "tasks" => "task", "use-cases" => "business-use-case", _ => null };
         if (parts.Length == 3 && parts[0] == "systems" && !string.IsNullOrEmpty(parts[1]) && parts[2] == "system.yaml")
@@ -319,9 +432,11 @@ public static class YamlSchemaValidator
     private static IReadOnlyDictionary<string, JsonSchema> LoadSchemas()
     {
         var assembly = typeof(YamlSchemaValidator).Assembly;
+        var resourceNames = assembly.GetManifestResourceNames();
         string ReadWithVirtualId(string name)
         {
-            var resource = assembly.GetManifestResourceNames().Single(n => n.EndsWith("." + name + ".schema.json", StringComparison.Ordinal));
+            var suffix = "." + name + ".schema.json";
+            var resource = resourceNames.Single(n => n.EndsWith(suffix, StringComparison.Ordinal));
             using var stream = assembly.GetManifestResourceStream(resource)!;
             using var reader = new StreamReader(stream);
             var node = JsonNode.Parse(reader.ReadToEnd())!.AsObject();
@@ -331,6 +446,25 @@ public static class YamlSchemaValidator
         var options = new BuildOptions { Dialect = Dialect.Draft202012, SchemaRegistry = new SchemaRegistry() };
         JsonSchema.FromText(ReadWithVirtualId("common"), options);
         return new[] { "manifest", "actors", "objects", "task", "business-use-case", "system", "ui", "screen", "system-use-case", "class-diagram" }
-            .ToDictionary(name => name, name => JsonSchema.FromText(ReadWithVirtualId(name), options));
+            .ToDictionary(name => name, name => JsonSchema.FromText(ReadWithVirtualId(name), options), StringComparer.Ordinal);
+    }
+
+    private sealed class FlexibleScalarStringConverter : JsonConverter<string>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType switch
+            {
+                JsonTokenType.String => reader.GetString(),
+                JsonTokenType.Number => reader.HasValueSequence
+                    ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
+                    : Encoding.UTF8.GetString(reader.ValueSpan),
+                JsonTokenType.True => "true",
+                JsonTokenType.False => "false",
+                JsonTokenType.Null => null,
+                _ => throw new JsonException($"文字列に変換できないトークンです: {reader.TokenType}"),
+            };
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value);
     }
 }

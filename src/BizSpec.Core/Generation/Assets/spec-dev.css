@@ -1,0 +1,32 @@
+.dev-tools{display:flex;flex-direction:column;gap:6px;padding:10px;margin-bottom:12px;background:#f8fafc;border:1px solid var(--line);border-radius:8px}
+.dev-badge{font-size:11.5px;font-weight:700;color:var(--accent)}
+.edit-toggle{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;text-align:left}
+.edit-toggle:hover{border-color:#ca8a04}
+.edit-toggle.is-on{background:#fef9c3;border-color:#ca8a04;color:#854d0e}
+.export-btn{display:block;text-align:center;font-size:12px;font-weight:600;color:#fff;background:var(--accent);padding:6px 10px;border-radius:6px}
+.export-btn:hover{text-decoration:none;opacity:.92}
+.banner-stack{position:sticky;top:0;z-index:5000}
+.error-banner{background:var(--err-soft);border-bottom:2px solid var(--err);color:#7f1d1d;padding:12px 20px;font-size:13px}
+.error-banner h4{margin:0 0 6px;font-size:14px;color:var(--err)}
+.error-banner ul{margin:0;padding-left:18px}
+.warning-banner{background:var(--warn-soft);border-bottom:2px solid var(--warn);color:#78350f;padding:10px 20px;font-size:13px}
+.warning-banner h4{margin:0 0 6px;font-size:13.5px;color:#b45309}
+.warning-banner ul{margin:0;padding-left:18px}
+.edit-only{display:none}
+body.is-edit-mode .edit-only{display:inline}
+body.is-edit-mode .view-only{display:none}
+body.is-edit-mode .editable{border-bottom:1.5px dotted #94a3b8;cursor:text;padding-bottom:1px;transition:background .12s,border-color .12s}
+body.is-edit-mode .editable:hover{background:#fef9c3;border-bottom-color:#ca8a04;border-radius:3px}
+body.is-edit-mode .editable.is-empty::before{content:"（未入力）";color:#94a3b8;font-style:italic}
+.inline-editor{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;max-width:680px}
+.inline-editor input,.inline-editor textarea{font:inherit;padding:4px 8px;border:1.5px solid var(--accent);border-radius:6px;flex:1;min-width:220px;background:#fff;color:var(--ink)}
+.inline-editor button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}
+.inline-editor button.save-btn{background:var(--accent);color:#fff;border-color:var(--accent)}
+.toast{position:fixed;bottom:18px;right:18px;z-index:9999;background:#0f172a;color:#fff;padding:8px 14px;border-radius:8px;font-size:12.5px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.toolbar-sep{display:inline-block;width:1px;height:18px;background:var(--line);margin:0 4px}
+.diagram-controls button.layout-btn.is-on{background:#fef9c3;border-color:#ca8a04;color:#854d0e;font-weight:700}
+.diagram-controls button.layout-save{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.diagram-controls button.layout-save:hover{background:#115e59;color:#fff}
+.is-layout-edit .cd-box[data-node-id]{cursor:move}
+.is-layout-edit .cd-box[data-node-id]:hover .cd-rect{stroke:var(--hi);stroke-width:2.2;fill:var(--hi-soft)}
+.is-layout-edit .cd-box.is-dragging-box .cd-rect{stroke:var(--hi);stroke-width:2.5;fill:var(--hi-soft)}

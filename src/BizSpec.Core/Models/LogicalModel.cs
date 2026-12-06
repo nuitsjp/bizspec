@@ -1,9 +1,14 @@
+using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using YamlDotNet.Serialization;
 
 namespace BizSpec.Core.Models;
 
 public sealed class BizSpecModel
 {
+    private UserInterface[]? _userInterfaces;
+    private SystemUseCase[]? _systemUseCases;
+
     public IReadOnlyDictionary<string, string> FileVersions { get; init; } = new Dictionary<string, string>();
     public required Manifest Manifest { get; init; }
     public required IReadOnlyList<Actor> Actors { get; init; }
@@ -13,8 +18,25 @@ public sealed class BizSpecModel
     public required IReadOnlyList<SystemDefinition> Systems { get; init; }
     public ClassDiagramLayout? ClassDiagramLayout { get; init; }
 
-    public IReadOnlyList<UserInterface> UserInterfaces => Systems.SelectMany(s => s.UserInterfaces).ToList();
-    public IReadOnlyList<SystemUseCase> SystemUseCases => Systems.SelectMany(s => s.SystemUseCases).ToList();
+    public IReadOnlyList<UserInterface> UserInterfaces =>
+        _userInterfaces ??= Systems.SelectMany(s => s.UserInterfaces).ToArray();
+
+    public IReadOnlyList<SystemUseCase> SystemUseCases =>
+        _systemUseCases ??= Systems.SelectMany(s => s.SystemUseCases).ToArray();
+
+    internal BizSpecModel WithClassDiagramLayout(
+        ClassDiagramLayout? layout,
+        IReadOnlyDictionary<string, string> fileVersions) => new()
+    {
+        FileVersions = fileVersions,
+        Manifest = Manifest,
+        Actors = Actors,
+        Objects = Objects,
+        Tasks = Tasks,
+        BusinessUseCases = BusinessUseCases,
+        Systems = Systems,
+        ClassDiagramLayout = layout,
+    };
 }
 
 public sealed class ClassDiagramLayout
@@ -78,9 +100,9 @@ public sealed class SystemDefinition
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Summary { get; set; } = "";
-    public List<UserInterface> UserInterfaces { get; set; } = [];
-    public List<SystemUseCase> SystemUseCases { get; set; } = [];
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public List<UserInterface> UserInterfaces { get; set; } = [];
+    [YamlIgnore, JsonIgnore] public List<SystemUseCase> SystemUseCases { get; set; } = [];
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class Manifest
@@ -88,7 +110,7 @@ public sealed class Manifest
     public string SchemaVersion { get; set; } = "";
     public string Name { get; set; } = "";
     public string Summary { get; set; } = "";
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class ActorsFile
@@ -101,7 +123,7 @@ public sealed class Actor
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Role { get; set; } = "";
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class ObjectsFile
@@ -120,7 +142,7 @@ public sealed class BusinessObject
     public string? Extends { get; set; }
     public List<ObjectRelation> Relations { get; set; } = [];
     public List<StateAxis> StateAxes { get; set; } = [];
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class ObjectAttribute
@@ -161,7 +183,7 @@ public sealed class BusinessTask
     public List<string> Preconditions { get; set; } = [];
     public List<TaskObjectRef> Objects { get; set; } = [];
     public List<TaskOutcome> Outcomes { get; set; } = [];
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class TaskObjectRef
@@ -210,7 +232,7 @@ public sealed class BusinessUseCase
     public List<BusinessTransition> Transitions { get; set; } = [];
     public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     public List<BusinessScenario> Scenarios { get; set; } = [];
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class BusinessNode
@@ -250,9 +272,9 @@ public sealed class UserInterface
     public string InitialScreen { get; set; } = "";
     public List<Screen> Screens { get; set; } = [];
     public List<ScreenTransition> Transitions { get; set; } = [];
-    [YamlIgnore] public List<ScreenSpec> ScreenSpecs { get; set; } = [];
-    public string SystemId { get; set; } = "";
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public List<ScreenSpec> ScreenSpecs { get; set; } = [];
+    [YamlIgnore, JsonIgnore] public string SystemId { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 /// <summary>画面仕様（systems/&lt;system-id&gt;/ui/&lt;ui-id&gt;/&lt;screen-id&gt;.yaml）。</summary>
@@ -262,12 +284,21 @@ public sealed class ScreenSpec
     public string? Image { get; set; }
     public List<ScreenItem> Items { get; set; } = [];
     public List<ScreenMessage> Messages { get; set; } = [];
-    [YamlIgnore] public ScreenImage? ImageData { get; set; }
-    [YamlIgnore] public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public ScreenImage? ImageData { get; set; }
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
-/// <summary>画面イメージの内容。単一 HTML へ埋め込むため読み込み時にバイト列で保持する。</summary>
-public sealed record ScreenImage(string MediaType, byte[] Content);
+/// <summary>画面イメージの内容。配布モードではデータ URI として埋め込み、開発モードではローカルサーバーから配信する（ADR-44、ADR-55）。</summary>
+public sealed record ScreenImage(string MediaType, byte[] Content)
+{
+    private string? _contentHash;
+    private string? _dataUri;
+
+    [YamlIgnore, JsonIgnore]
+    public string ContentHash => _contentHash ??= Convert.ToHexString(SHA256.HashData(Content))[..16].ToLowerInvariant();
+
+    public string ToDataUri() => _dataUri ??= $"data:{MediaType};base64,{Convert.ToBase64String(Content)}";
+}
 
 public sealed class ScreenItem
 {
@@ -318,6 +349,12 @@ public sealed class ScreenTransition
     public string? Effect { get; set; }
     public string To { get; set; } = "";
 
+    [YamlIgnore, JsonIgnore]
+    public bool IsConcreteInterScreen =>
+        !string.Equals(From, "*", StringComparison.Ordinal)
+        && !string.Equals(To, "*", StringComparison.Ordinal)
+        && !string.Equals(From, To, StringComparison.Ordinal);
+
     public string FormatLabel() =>
         string.IsNullOrWhiteSpace(Effect) ? Event : $"{Event} / {Effect}";
 }
@@ -344,8 +381,8 @@ public sealed class SystemUseCase
 
     public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     public List<SystemScenario> Scenarios { get; set; } = [];
-    public string SystemId { get; set; } = "";
-    public string SourceFile { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SystemId { get; set; } = "";
+    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class SystemObjectUsage
@@ -361,6 +398,18 @@ public sealed class ServiceNode
     public string? Name { get; set; }
     public string? Description { get; set; }
     public string? Outcome { get; set; }
+
+    public string FormatDisplayName(IReadOnlyDictionary<string, string>? outcomeNames = null, bool includeEndOutcome = false) =>
+        Kind switch
+        {
+            "start" => "開始",
+            "end" => includeEndOutcome && !string.IsNullOrEmpty(Outcome)
+                ? $"終了（{(outcomeNames is not null && outcomeNames.TryGetValue(Outcome, out var oname) ? oname : Outcome)}）"
+                : "終了",
+            "decision" => string.IsNullOrWhiteSpace(Name) ? "分岐" : Name,
+            "merge" => string.IsNullOrWhiteSpace(Name) ? "合流" : Name,
+            _ => string.IsNullOrWhiteSpace(Name) ? Id : Name,
+        };
 }
 
 public sealed class ServiceTransition

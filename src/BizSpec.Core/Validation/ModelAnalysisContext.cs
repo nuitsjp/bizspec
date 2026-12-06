@@ -1,0 +1,189 @@
+using BizSpec.Core.Models;
+
+namespace BizSpec.Core.Validation;
+
+/// <summary>
+/// 論理モデルに対するフローグラフ・シナリオ解析・入力解析・網羅率評価の結果を 1 回だけ計算して共有するコンテキスト。
+/// ModelValidator・CoverageEvaluator・CliApp・SingleFileHtmlBuilder・TestCaseCsvBuilder で再利用する。
+/// </summary>
+internal sealed class ModelAnalysisContext
+{
+    public BizSpecModel Model { get; }
+    public Dictionary<string, Actor> ActorsById { get; }
+    public Dictionary<string, BusinessObject> ObjectsById { get; }
+    public Dictionary<string, BusinessTask> TasksById { get; }
+    public Dictionary<string, SystemUseCase> SystemUseCaseByTaskId { get; }
+
+    private readonly Dictionary<BusinessUseCase, BusinessFlowGraph> _businessGraphs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SystemUseCase, ServiceFlowGraph> _serviceGraphs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<UserInterface, UiFlowGraph> _uiGraphs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, UserInterface> _uisById;
+    private readonly Dictionary<BusinessScenario, ScenarioFlowAnalysis> _businessAnalyses = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SystemScenario, ScenarioFlowAnalysis> _systemAnalyses = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SystemScenario, ScenarioInputAnalysis> _inputAnalyses = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<BusinessUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _bucCoverage = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SystemUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _sucCoverage = new(ReferenceEqualityComparer.Instance);
+    private BusinessCrossCoverageReport? _businessCrossCoverage;
+    private ProductCoverageSummary? _productCoverage;
+    private InputValidationCoverageReport? _inputValidationCoverage;
+
+    public ModelAnalysisContext(BizSpecModel model)
+    {
+        Model = model;
+        ActorsById = model.Actors.ToFirstById(a => a.Id);
+        ObjectsById = model.Objects.ToFirstById(o => o.Id);
+        TasksById = model.Tasks.ToFirstById(t => t.Id);
+        SystemUseCaseByTaskId = model.SystemUseCases.ToFirstById(s => s.Refines);
+        _uisById = model.UserInterfaces.ToFirstById(u => u.Id);
+    }
+
+    public BusinessFlowGraph GetBusinessGraph(BusinessUseCase buc)
+    {
+        if (!_businessGraphs.TryGetValue(buc, out var graph))
+        {
+            graph = BusinessFlowGraph.Build(buc);
+            _businessGraphs[buc] = graph;
+        }
+        return graph;
+    }
+
+    internal void RegisterBusinessGraph(BusinessUseCase buc, BusinessFlowGraph graph) =>
+        _businessGraphs[buc] = graph;
+
+    public ServiceFlowGraph GetServiceGraph(SystemUseCase suc)
+    {
+        if (!_serviceGraphs.TryGetValue(suc, out var graph))
+        {
+            graph = ServiceFlowGraph.Build(suc);
+            _serviceGraphs[suc] = graph;
+        }
+        return graph;
+    }
+
+    internal void RegisterServiceGraph(SystemUseCase suc, ServiceFlowGraph graph) =>
+        _serviceGraphs[suc] = graph;
+
+    public UiFlowGraph GetUiGraph(UserInterface ui)
+    {
+        if (!_uiGraphs.TryGetValue(ui, out var graph))
+        {
+            graph = UiFlowGraph.Build(ui);
+            _uiGraphs[ui] = graph;
+        }
+        return graph;
+    }
+
+    public UserInterface? ResolveUi(SystemDefinition sys, SystemUseCase suc)
+    {
+        if (suc.Kind != "user" || string.IsNullOrEmpty(suc.Ui)) return null;
+        if (_uisById.TryGetValue(suc.Ui, out var ui) && string.Equals(ui.SystemId, sys.Id, StringComparison.Ordinal))
+            return ui;
+        foreach (var cand in sys.UserInterfaces)
+        {
+            if (string.Equals(cand.Id, suc.Ui, StringComparison.Ordinal)) return cand;
+        }
+        return null;
+    }
+
+    public ScenarioFlowAnalysis AnalyzeBusinessScenario(
+        BusinessUseCase buc,
+        BusinessScenario sc,
+        bool computeCausalTaskPairs = false,
+        bool suppressDuplicateGraphError = false)
+    {
+        if (!suppressDuplicateGraphError
+            && _businessAnalyses.TryGetValue(sc, out var cached)
+            && (!computeCausalTaskPairs || cached.CausalTaskPairs is not null || cached.Errors.Count > 0))
+        {
+            return cached;
+        }
+        var graph = GetBusinessGraph(buc);
+        var analysis = ScenarioFlowAnalyzer.AnalyzeBusiness(graph, sc, computeCausalTaskPairs, suppressDuplicateGraphError);
+        if (!suppressDuplicateGraphError)
+        {
+            _businessAnalyses[sc] = analysis;
+        }
+        return analysis;
+    }
+
+    internal void CacheBusinessScenarioAnalysis(BusinessScenario sc, ScenarioFlowAnalysis analysis) =>
+        _businessAnalyses[sc] = analysis;
+
+    public ScenarioFlowAnalysis AnalyzeSystemScenario(
+        SystemDefinition sys,
+        SystemUseCase suc,
+        SystemScenario sc,
+        UserInterface? ui = null,
+        HashSet<string>? scopeSet = null,
+        bool suppressDuplicateGraphError = false)
+    {
+        if (!suppressDuplicateGraphError && _systemAnalyses.TryGetValue(sc, out var cached))
+            return cached;
+
+        ScenarioFlowAnalysis analysis;
+        if (suc.Kind == "service")
+        {
+            analysis = ScenarioFlowAnalyzer.AnalyzeService(GetServiceGraph(suc), sc, suppressDuplicateGraphError);
+        }
+        else
+        {
+            ui ??= ResolveUi(sys, suc);
+            if (ui is null)
+            {
+                analysis = new([], [], [], null, [$"未定義のユーザーインターフェース '{suc.Ui}' を参照しています。"]);
+            }
+            else
+            {
+                scopeSet ??= suc.Scope.ToHashSet(StringComparer.Ordinal);
+                analysis = ScenarioFlowAnalyzer.AnalyzeUser(suc, GetUiGraph(ui), scopeSet, sc, suppressDuplicateGraphError);
+            }
+        }
+        if (!suppressDuplicateGraphError)
+        {
+            _systemAnalyses[sc] = analysis;
+        }
+        return analysis;
+    }
+
+    internal void CacheSystemScenarioAnalysis(SystemScenario sc, ScenarioFlowAnalysis analysis) =>
+        _systemAnalyses[sc] = analysis;
+
+    public ScenarioInputAnalysis AnalyzeScenarioInputs(SystemScenario sc, UserInterface ui)
+    {
+        if (_inputAnalyses.TryGetValue(sc, out var cached))
+            return cached;
+        var analysis = ScenarioInputAnalyzer.Analyze(sc, GetUiGraph(ui));
+        _inputAnalyses[sc] = analysis;
+        return analysis;
+    }
+
+    public (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions) GetBusinessCoverage(BusinessUseCase buc)
+    {
+        if (!_bucCoverage.TryGetValue(buc, out var result))
+        {
+            result = CoverageEvaluator.EvaluateBusinessUseCaseCore(this, buc);
+            _bucCoverage[buc] = result;
+        }
+        return result;
+    }
+
+    public (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions) GetSystemCoverage(SystemDefinition sys, SystemUseCase suc)
+    {
+        if (!_sucCoverage.TryGetValue(suc, out var result))
+        {
+            result = CoverageEvaluator.EvaluateSystemUseCaseCore(this, sys, suc);
+            _sucCoverage[suc] = result;
+        }
+        return result;
+    }
+
+    public BusinessCrossCoverageReport GetBusinessCrossCoverage() =>
+        _businessCrossCoverage ??= CoverageEvaluator.EvaluateBusinessCrossCoverage(this);
+
+    public ProductCoverageSummary GetProductCoverage() =>
+        _productCoverage ??= CoverageEvaluator.EvaluateProductCoverage(this);
+
+    public InputValidationCoverageReport GetInputValidationCoverage() =>
+        _inputValidationCoverage ??= CoverageEvaluator.EvaluateInputValidationCoverage(this);
+}

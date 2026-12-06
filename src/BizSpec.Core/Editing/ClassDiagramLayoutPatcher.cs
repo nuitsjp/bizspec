@@ -1,11 +1,8 @@
 using System.Globalization;
-using System.Text.Json;
+using System.Text;
 using BizSpec.Core.Loading;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
-using YamlDotNet.RepresentationModel;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
 
 namespace BizSpec.Core.Editing;
 
@@ -25,20 +22,21 @@ public sealed record LayoutWriteResult(bool Success, string? ErrorMessage = null
 /// </summary>
 public sealed class ClassDiagramLayoutPatcher
 {
-    private static readonly IDeserializer Deserializer = new DeserializerBuilder()
-        .WithNamingConvention(UnderscoredNamingConvention.Instance)
-        .Build();
+    public LayoutWriteResult ApplyUpdate(string modelRootDir, ClassDiagramLayoutUpdateRequest req) =>
+        ApplyUpdateWithLayout(modelRootDir, req).Result;
 
-    public LayoutWriteResult ApplyUpdate(string modelRootDir, ClassDiagramLayoutUpdateRequest req)
+    internal (LayoutWriteResult Result, ClassDiagramLayout? ParsedLayout) ApplyUpdateWithLayout(
+        string modelRootDir,
+        ClassDiagramLayoutUpdateRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.View))
         {
-            return new LayoutWriteResult(false, "ビュー名が空です。");
+            return (new LayoutWriteResult(false, "ビュー名が空です。"), null);
         }
         var nodesInput = req.Nodes;
         if (!req.Reset && nodesInput is null)
         {
-            return new LayoutWriteResult(false, "ノード配置情報が指定されていません。");
+            return (new LayoutWriteResult(false, "ノード配置情報が指定されていません。"), null);
         }
         nodesInput ??= [];
 
@@ -46,81 +44,36 @@ public sealed class ClassDiagramLayoutPatcher
         var layoutPath = Path.Combine(fullRoot, "layouts", "class-diagram.yaml");
         if (!FileRevision.TryReadText(layoutPath, out var original, out var readError))
         {
-            return new LayoutWriteResult(false, readError);
+            return (new LayoutWriteResult(false, readError), null);
         }
         var version = original is null ? FileRevision.Missing : FileRevision.Hash(original);
         if (req.ExpectedVersion is null || req.ExpectedVersion != version)
-            return new LayoutWriteResult(false, "ほかの場所でクラス図の配置が変更されています。最新の内容に更新するので、確かめてから配置し直してください。", IsConflict: true);
+            return (new LayoutWriteResult(false, "ほかの場所でクラス図の配置が変更されています。最新の内容に更新するので、確かめてから配置し直してください。", IsConflict: true), null);
+
+        ClassDiagramLayout? existingLayout = null;
         if (original is not null)
         {
-            var existingErrors = YamlSchemaValidator.Validate("layouts/class-diagram.yaml", original)
-                .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+            var (parsed, existingDiags) = ModelLoader.ParseClassDiagramLayout(original, DiagnosticSeverity.Error);
+            var existingErrors = existingDiags.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             if (existingErrors.Count > 0)
-                return new LayoutWriteResult(false, string.Join("\n", existingErrors.Select(d => d.Message)));
+                return (new LayoutWriteResult(false, string.Join("\n", existingErrors.Select(d => d.Message))), null);
+            existingLayout = parsed ?? new ClassDiagramLayout();
         }
+
         if (nodesInput.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value is null ||
             !double.IsFinite(p.Value.X) || !double.IsFinite(p.Value.Y) ||
             (p.Value.W.HasValue && (!double.IsFinite(p.Value.W.Value) || p.Value.W.Value <= 0)) ||
             (p.Value.H.HasValue && (!double.IsFinite(p.Value.H.Value) || p.Value.H.Value <= 0))))
-            return new LayoutWriteResult(false, "座標は有限の数値、幅と高さは正の数値で指定してください。");
+            return (new LayoutWriteResult(false, "座標は有限の数値、幅と高さは正の数値で指定してください。"), null);
 
         // レイアウトファイル未存在時のリセットまたは空ノード更新では空ファイルを作成しない
         if (original is null && (req.Reset || nodesInput.Count == 0))
         {
-            return new LayoutWriteResult(true, NewVersion: FileRevision.Missing);
-        }
-
-        ClassDiagramLayout layout;
-        if (original is not null)
-        {
-            try
-            {
-                layout = Deserializer.Deserialize<ClassDiagramLayout>(original) ?? new ClassDiagramLayout();
-            }
-            catch (Exception ex)
-            {
-                return new LayoutWriteResult(false, $"既存レイアウトの読み込みに失敗しました: {ex.Message}");
-            }
-        }
-        else
-        {
-            layout = new ClassDiagramLayout();
-        }
-
-        var existingViewNodes = layout.Views.TryGetValue(req.View, out var existingView)
-            ? existingView.Nodes.ToDictionary(
-                p => p.Key,
-                p => new NodeLayout { X = p.Value.X, Y = p.Value.Y, W = p.Value.W, H = p.Value.H },
-                StringComparer.Ordinal)
-            : new Dictionary<string, NodeLayout>(StringComparer.Ordinal);
-
-        if (req.Reset)
-        {
-            layout.Views.Remove(req.View);
-        }
-        else
-        {
-            if (!layout.Views.TryGetValue(req.View, out var view))
-            {
-                view = new ClassDiagramViewLayout();
-                layout.Views[req.View] = view;
-            }
-
-            foreach (var (id, pos) in nodesInput)
-            {
-                if (string.IsNullOrWhiteSpace(id)) continue;
-                var existingNode = view.Nodes.GetValueOrDefault(id);
-                view.Nodes[id] = new NodeLayout
-                {
-                    X = NormalizeCoord(pos.X),
-                    Y = NormalizeCoord(pos.Y),
-                    W = pos.W.HasValue ? NormalizeSize(pos.W.Value) : existingNode?.W,
-                    H = pos.H.HasValue ? NormalizeSize(pos.H.Value) : existingNode?.H,
-                };
-            }
+            return (new LayoutWriteResult(true, NewVersion: FileRevision.Missing), null);
         }
 
         var serialized = original ?? "views: {}\n";
+        ClassDiagramLayout? verified;
         try
         {
             if (req.Reset)
@@ -129,76 +82,101 @@ public sealed class ClassDiagramLayoutPatcher
             }
             else
             {
-                var existingKeys = ReadExistingNodeKeys(serialized, req.View);
+                var layout = existingLayout ?? new ClassDiagramLayout();
+                layout.Views.TryGetValue(req.View, out var existingView);
+                var existingViewNodes = existingView is not null
+                    ? existingView.Nodes.ToDictionary(
+                        p => p.Key,
+                        p => new NodeLayout { X = p.Value.X, Y = p.Value.Y, W = p.Value.W, H = p.Value.H },
+                        StringComparer.Ordinal)
+                    : new Dictionary<string, NodeLayout>(StringComparer.Ordinal);
+
+                var updatedNodes = new Dictionary<string, NodeLayout>(existingViewNodes, StringComparer.Ordinal);
                 var movedDeltas = new Dictionary<string, (double Dx, double Dy)>(StringComparer.Ordinal);
-                foreach (var (id, _) in nodesInput)
+                var batch = new List<YamlMappingPatcher.BatchEdit>();
+
+                foreach (var (id, pos) in nodesInput)
                 {
-                    var node = layout.Views[req.View].Nodes[id];
-                    if (existingKeys.Contains(id) && existingViewNodes.TryGetValue(id, out var prev))
+                    var nx = NormalizeCoord(pos.X);
+                    var ny = NormalizeCoord(pos.Y);
+                    var existingNode = existingViewNodes.GetValueOrDefault(id);
+                    var nw = pos.W.HasValue ? NormalizeSize(pos.W.Value) : existingNode?.W;
+                    var nh = pos.H.HasValue ? NormalizeSize(pos.H.Value) : existingNode?.H;
+                    var node = new NodeLayout { X = nx, Y = ny, W = nw, H = nh };
+                    updatedNodes[id] = node;
+
+                    if (existingNode is not null)
                     {
-                        var dx = node.X - NormalizeCoord(prev.X);
-                        var dy = node.Y - NormalizeCoord(prev.Y);
+                        var prevX = NormalizeCoord(existingNode.X);
+                        var prevY = NormalizeCoord(existingNode.Y);
+                        var dx = nx - prevX;
+                        var dy = ny - prevY;
                         if (dx != 0 || dy != 0)
                         {
                             movedDeltas[id] = (dx, dy);
                         }
                         // Patch only changed scalar fields individually so comments and untouched decimal coords survive.
-                        if (NormalizeCoord(prev.X) != node.X)
-                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "x"],
-                                FormatNum(node.X));
-                        if (NormalizeCoord(prev.Y) != node.Y)
-                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "y"],
-                                FormatNum(node.Y));
-                        if (node.W.HasValue && (!prev.W.HasValue || NormalizeSize(prev.W.Value) != node.W.Value))
-                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "w"],
-                                FormatNum(node.W.Value));
-                        if (node.H.HasValue && (!prev.H.HasValue || NormalizeSize(prev.H.Value) != node.H.Value))
-                            serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id, "h"],
-                                FormatNum(node.H.Value));
+                        if (prevX != nx)
+                            batch.Add(new(["views", req.View, "nodes", id, "x"], FormatNum(nx)));
+                        if (prevY != ny)
+                            batch.Add(new(["views", req.View, "nodes", id, "y"], FormatNum(ny)));
+                        if (nw.HasValue && (!existingNode.W.HasValue || NormalizeSize(existingNode.W.Value) != nw.Value))
+                            batch.Add(new(["views", req.View, "nodes", id, "w"], FormatNum(nw.Value)));
+                        if (nh.HasValue && (!existingNode.H.HasValue || NormalizeSize(existingNode.H.Value) != nh.Value))
+                            batch.Add(new(["views", req.View, "nodes", id, "h"], FormatNum(nh.Value)));
                     }
                     else
                     {
-                        var values = new Dictionary<string, double> { ["x"] = node.X, ["y"] = node.Y };
-                        if (node.W.HasValue) values["w"] = node.W.Value;
-                        if (node.H.HasValue) values["h"] = node.H.Value;
-                        serialized = YamlMappingPatcher.Set(serialized, ["views", req.View, "nodes", id], JsonSerializer.Serialize(values));
-                        existingKeys.Add(id);
+                        batch.Add(new(["views", req.View, "nodes", id], FormatNodeFlow(node)));
                     }
                 }
 
                 if (existingView is not null && movedDeltas.Count > 0)
                 {
-                    serialized = FollowBands(serialized, req.View, existingView, existingViewNodes, layout.Views[req.View].Nodes, movedDeltas);
-                    serialized = FollowEdges(serialized, req.View, existingView, movedDeltas);
-                    serialized = FollowInheritances(serialized, req.View, existingView, movedDeltas);
+                    CollectBandEdits(batch, req.View, existingView, existingViewNodes, updatedNodes, movedDeltas);
+                    CollectEdgeEdits(batch, req.View, existingView, movedDeltas);
+                    CollectInheritanceEdits(batch, req.View, existingView, movedDeltas);
                 }
+
+                serialized = YamlMappingPatcher.ApplyBatch(serialized, batch);
             }
-            var errors = YamlSchemaValidator.Validate("layouts/class-diagram.yaml", serialized)
-                .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+
+            var (parsedVerified, diags) = ModelLoader.ParseClassDiagramLayout(serialized, DiagnosticSeverity.Error);
+            var errors = diags.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             if (errors.Count > 0)
-                return new LayoutWriteResult(false, string.Join("\n", errors.Select(d => d.Message)));
-            var verified = Deserializer.Deserialize<ClassDiagramLayout>(serialized);
+                return (new LayoutWriteResult(false, string.Join("\n", errors.Select(d => d.Message))), null);
+            verified = parsedVerified;
             if (verified is null)
             {
-                return new LayoutWriteResult(false, "書き出し前検証に失敗しました: レイアウトが空として解析されました。");
+                return (new LayoutWriteResult(false, "書き出し前検証に失敗しました: レイアウトが空として解析されました。"), null);
             }
         }
         catch (Exception ex)
         {
-            return new LayoutWriteResult(false, $"書き出し前検証に失敗しました: {ex.Message}");
+            return (new LayoutWriteResult(false, $"書き出し前検証に失敗しました: {ex.Message}"), null);
         }
 
         if (original is not null && string.Equals(serialized, original, StringComparison.Ordinal))
         {
-            return new LayoutWriteResult(true, NewVersion: version);
+            return (new LayoutWriteResult(true, NewVersion: version), verified);
         }
 
         var (saveError, isConflict, newVersion) = FileRevision.Commit(layoutPath, req.ExpectedVersion, serialized);
-        return new LayoutWriteResult(saveError is null, saveError, isConflict, newVersion);
+        return (new LayoutWriteResult(saveError is null, saveError, isConflict, newVersion), saveError is null ? verified : null);
     }
 
-    private static string FollowBands(
-        string serialized,
+    private static string FormatNodeFlow(NodeLayout node)
+    {
+        var sb = new StringBuilder();
+        sb.Append("{ x: ").Append(FormatNum(node.X)).Append(", y: ").Append(FormatNum(node.Y));
+        if (node.W.HasValue) sb.Append(", w: ").Append(FormatNum(node.W.Value));
+        if (node.H.HasValue) sb.Append(", h: ").Append(FormatNum(node.H.Value));
+        sb.Append(" }");
+        return sb.ToString();
+    }
+
+    private static void CollectBandEdits(
+        List<YamlMappingPatcher.BatchEdit> batch,
         string viewKey,
         ClassDiagramViewLayout existingView,
         Dictionary<string, NodeLayout> oldNodes,
@@ -259,20 +237,18 @@ public sealed class ClassDiagramLayoutPatcher
             var nextH = NormalizeSize((newMaxY + padB) - nextY);
 
             if (NormalizeCoord(band.X) != nextX)
-                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "x"], FormatNum(nextX));
+                batch.Add(new(["views", viewKey, "bands", bandName, "x"], FormatNum(nextX)));
             if (NormalizeCoord(band.Y) != nextY)
-                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "y"], FormatNum(nextY));
+                batch.Add(new(["views", viewKey, "bands", bandName, "y"], FormatNum(nextY)));
             if (NormalizeSize(band.W) != nextW)
-                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "w"], FormatNum(nextW));
+                batch.Add(new(["views", viewKey, "bands", bandName, "w"], FormatNum(nextW)));
             if (NormalizeSize(band.H) != nextH)
-                serialized = YamlMappingPatcher.Set(serialized, ["views", viewKey, "bands", bandName, "h"], FormatNum(nextH));
+                batch.Add(new(["views", viewKey, "bands", bandName, "h"], FormatNum(nextH)));
         }
-
-        return serialized;
     }
 
-    private static string FollowEdges(
-        string serialized,
+    private static void CollectEdgeEdits(
+        List<YamlMappingPatcher.BatchEdit> batch,
         string viewKey,
         ClassDiagramViewLayout existingView,
         Dictionary<string, (double Dx, double Dy)> movedDeltas)
@@ -293,10 +269,7 @@ public sealed class ClassDiagramLayoutPatcher
                 var delta = fromSide is "top" or "bottom" ? fd.Dx : fd.Dy;
                 if (delta != 0)
                 {
-                    serialized = YamlMappingPatcher.Set(
-                        serialized,
-                        ["views", viewKey, "edges", idxStr, "from_pos"],
-                        FormatNum(NormalizeCoord(fp + delta)));
+                    batch.Add(new(["views", viewKey, "edges", idxStr, "from_pos"], FormatNum(NormalizeCoord(fp + delta))));
                 }
             }
 
@@ -305,20 +278,14 @@ public sealed class ClassDiagramLayoutPatcher
                 var delta = toSide is "top" or "bottom" ? td.Dx : td.Dy;
                 if (delta != 0)
                 {
-                    serialized = YamlMappingPatcher.Set(
-                        serialized,
-                        ["views", viewKey, "edges", idxStr, "to_pos"],
-                        FormatNum(NormalizeCoord(tp + delta)));
+                    batch.Add(new(["views", viewKey, "edges", idxStr, "to_pos"], FormatNum(NormalizeCoord(tp + delta))));
                 }
             }
 
             if (edge.Points.Count > 0 && edge.Points.All(p => p.Count >= 2))
             {
                 var newPts = ShiftEdgePoints(edge.Points, fromSide, toSide, fd, td);
-                serialized = YamlMappingPatcher.Set(
-                    serialized,
-                    ["views", viewKey, "edges", idxStr, "points"],
-                    FormatPoints(newPts));
+                batch.Add(new(["views", viewKey, "edges", idxStr, "points"], FormatPoints(newPts)));
             }
 
             if (edge.LabelPos is { Count: 2 })
@@ -329,15 +296,10 @@ public sealed class ClassDiagramLayoutPatcher
                 {
                     var nx = NormalizeCoord(edge.LabelPos[0] + ldx);
                     var ny = NormalizeCoord(edge.LabelPos[1] + ldy);
-                    serialized = YamlMappingPatcher.Set(
-                        serialized,
-                        ["views", viewKey, "edges", idxStr, "label_pos"],
-                        FormatPoint(nx, ny));
+                    batch.Add(new(["views", viewKey, "edges", idxStr, "label_pos"], FormatPoint(nx, ny)));
                 }
             }
         }
-
-        return serialized;
     }
 
     private static List<(double X, double Y)> ShiftEdgePoints(
@@ -403,8 +365,8 @@ public sealed class ClassDiagramLayoutPatcher
         return result;
     }
 
-    private static string FollowInheritances(
-        string serialized,
+    private static void CollectInheritanceEdits(
+        List<YamlMappingPatcher.BatchEdit> batch,
         string viewKey,
         ClassDiagramViewLayout existingView,
         Dictionary<string, (double Dx, double Dy)> movedDeltas)
@@ -419,10 +381,7 @@ public sealed class ClassDiagramLayoutPatcher
                     var delta = side is "top" or "bottom" ? pd.Dx : pd.Dy;
                     if (delta != 0)
                     {
-                        serialized = YamlMappingPatcher.Set(
-                            serialized,
-                            ["views", viewKey, "inheritances", parentId, "anchor"],
-                            FormatNum(NormalizeCoord(anchor + delta)));
+                        batch.Add(new(["views", viewKey, "inheritances", parentId, "anchor"], FormatNum(NormalizeCoord(anchor + delta))));
                     }
                 }
                 if (inh.Bus is double bus)
@@ -430,27 +389,18 @@ public sealed class ClassDiagramLayoutPatcher
                     var delta = side is "left" or "right" ? pd.Dx : pd.Dy;
                     if (delta != 0)
                     {
-                        serialized = YamlMappingPatcher.Set(
-                            serialized,
-                            ["views", viewKey, "inheritances", parentId, "bus"],
-                            FormatNum(NormalizeCoord(bus + delta)));
+                        batch.Add(new(["views", viewKey, "inheritances", parentId, "bus"], FormatNum(NormalizeCoord(bus + delta))));
                     }
                 }
                 if (inh.BusX is double busX && pd.Dx != 0)
                 {
-                    serialized = YamlMappingPatcher.Set(
-                        serialized,
-                        ["views", viewKey, "inheritances", parentId, "bus_x"],
-                        FormatNum(NormalizeCoord(busX + pd.Dx)));
+                    batch.Add(new(["views", viewKey, "inheritances", parentId, "bus_x"], FormatNum(NormalizeCoord(busX + pd.Dx))));
                 }
                 if (inh.LabelPos is { Count: 2 })
                 {
                     var nx = NormalizeCoord(inh.LabelPos[0] + pd.Dx);
                     var ny = NormalizeCoord(inh.LabelPos[1] + pd.Dy);
-                    serialized = YamlMappingPatcher.Set(
-                        serialized,
-                        ["views", viewKey, "inheritances", parentId, "label_pos"],
-                        FormatPoint(nx, ny));
+                    batch.Add(new(["views", viewKey, "inheritances", parentId, "label_pos"], FormatPoint(nx, ny)));
                 }
             }
 
@@ -471,16 +421,11 @@ public sealed class ClassDiagramLayoutPatcher
                     var delta = isVertEdge ? cd.Dx : cd.Dy;
                     if (delta != 0)
                     {
-                        serialized = YamlMappingPatcher.Set(
-                            serialized,
-                            ["views", viewKey, "inheritances", parentId, "child_anchors", childId],
-                            FormatNum(NormalizeCoord(anchorVal + delta)));
+                        batch.Add(new(["views", viewKey, "inheritances", parentId, "child_anchors", childId], FormatNum(NormalizeCoord(anchorVal + delta))));
                     }
                 }
             }
         }
-
-        return serialized;
     }
 
     private static string FormatNum(double value) => value.ToString(CultureInfo.InvariantCulture);
@@ -497,27 +442,4 @@ public sealed class ClassDiagramLayoutPatcher
     }
 
     private static double NormalizeSize(double value) => Math.Max(1.0, Math.Round(value));
-
-    private static HashSet<string> ReadExistingNodeKeys(string yaml, string viewKey)
-    {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var stream = new YamlStream();
-        stream.Load(new StringReader(yaml));
-        if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root)
-            return keys;
-        if (root.Children.TryGetValue(new YamlScalarNode("views"), out var viewsNode)
-            && viewsNode is YamlMappingNode views
-            && views.Children.TryGetValue(new YamlScalarNode(viewKey), out var viewNode)
-            && viewNode is YamlMappingNode viewMap
-            && viewMap.Children.TryGetValue(new YamlScalarNode("nodes"), out var nodesNode)
-            && nodesNode is YamlMappingNode nodesMap)
-        {
-            foreach (var key in nodesMap.Children.Keys)
-            {
-                if (key is YamlScalarNode s && s.Value is not null)
-                    keys.Add(s.Value);
-            }
-        }
-        return keys;
-    }
 }

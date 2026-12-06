@@ -1,6 +1,7 @@
 using BizSpec.Core.Editing;
 using BizSpec.Core.Generation;
 using BizSpec.Core.Loading;
+using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -487,6 +488,41 @@ public sealed class ScreenSpecTests : IDisposable
     {
         var result = YamlSchemaValidator.Validate("systems/oms/use-cases/x.yaml", "id: x\nname: X\n" + body);
         Assert.Contains(result, d => d.Message.Contains(keyword));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ScenarioInputAnalyzer_NonPositiveOccurrence_ReturnsErrorWithoutThrowing(int occurrence)
+    {
+        var ui = new UserInterface
+        {
+            Id = "portal",
+            Name = "ポータル",
+            InitialScreen = "form",
+            Screens = [new Screen { Id = "form", Name = "入力画面" }],
+            Transitions = [new ScreenTransition { Id = "submit", From = "form", Event = "送信", To = "form" }],
+        };
+        var sc = new SystemScenario
+        {
+            Id = "s1",
+            Name = "不正な occurrence",
+            Outcome = "ok",
+            Path = ["submit"],
+            Inputs =
+            [
+                new ScenarioInput
+                {
+                    Transition = "submit",
+                    Occurrence = occurrence,
+                    Values = [new ScenarioInputValue { Item = "amount", Value = "1" }],
+                },
+            ],
+        };
+
+        var analysis = ScenarioInputAnalyzer.Analyze(sc, ui);
+        Assert.NotEmpty(analysis.Errors);
+        Assert.Contains(analysis.Errors, e => e.Contains($"occurrence: {occurrence}"));
     }
 
     private static string PageHtml(string html, string route)

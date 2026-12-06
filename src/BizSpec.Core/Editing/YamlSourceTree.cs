@@ -56,7 +56,7 @@ internal sealed record YamlResolveResult(
 /// <summary>
 /// YamlDotNet のイベントストリームから、アンカー・エイリアス・タグのソース位置を保持した構文ツリーを構築する。
 /// </summary>
-internal static class YamlSourceTree
+internal static partial class YamlSourceTree
 {
     private static readonly HashSet<string> YamlReservedScalars = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -64,9 +64,17 @@ internal static class YamlSourceTree
         ".nan", ".inf", "+.inf", "-.inf",
     };
 
-    private static readonly Regex YamlNumericPrefixRegex = new(
-        @"^[+-]?(?:0[xXoO][0-9a-fA-F]+|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\.[0-9]+(?:[eE][+-]?[0-9]+)?)\z",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"^[+-]?(?:0[xXoO][0-9a-fA-F]+|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\.[0-9]+(?:[eE][+-]?[0-9]+)?)\z")]
+    private static partial Regex YamlNumericPrefixRegex();
+
+    public static string DetectNewline(string text) =>
+        text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+
+    public static string NormalizeLineEndings(string value) =>
+        value.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    public static string FormatKey(string key) =>
+        !key.Contains(':') && CanBePlainScalar(key) ? key : FormatDoubleQuoted(key);
 
     public static YamlSourceDocument Parse(string yamlText)
     {
@@ -122,86 +130,87 @@ internal static class YamlSourceTree
             return aliasNode;
         }
 
-        if (ev is Scalar scalarEv)
+        if (ev is NodeEvent nodeEv)
         {
-            var anchor = scalarEv.Anchor.IsEmpty ? null : scalarEv.Anchor.Value;
-            var tag = scalarEv.Tag.IsEmpty ? null : scalarEv.Tag.Value;
-            var ancStart = LocateAnchorToken(yamlText, (int)scalarEv.Start.Index, anchor);
-            var node = new YamlSourceScalar
-            {
-                StartIndex = (int)scalarEv.Start.Index,
-                EndIndex = (int)scalarEv.End.Index,
-                StartColumn = (int)scalarEv.Start.Column,
-                Anchor = anchor,
-                Tag = tag,
-                AnchorTokenStart = ancStart,
-                Value = scalarEv.Value,
-                Style = scalarEv.Style,
-            };
-            if (anchor is not null) anchors[anchor] = node;
-            return node;
-        }
+            var anchor = nodeEv.Anchor.IsEmpty ? null : nodeEv.Anchor.Value;
+            var tag = nodeEv.Tag.IsEmpty ? null : nodeEv.Tag.Value;
+            var startIdx = (int)nodeEv.Start.Index;
+            var endIdx = (int)nodeEv.End.Index;
+            var startCol = (int)nodeEv.Start.Column;
+            var ancStart = LocateAnchorToken(yamlText, startIdx, anchor);
 
-        if (ev is MappingStart mapEv)
-        {
-            var anchor = mapEv.Anchor.IsEmpty ? null : mapEv.Anchor.Value;
-            var tag = mapEv.Tag.IsEmpty ? null : mapEv.Tag.Value;
-            var ancStart = LocateAnchorToken(yamlText, (int)mapEv.Start.Index, anchor);
-            var map = new YamlSourceMapping
+            if (ev is Scalar scalarEv)
             {
-                StartIndex = (int)mapEv.Start.Index,
-                EndIndex = (int)mapEv.End.Index,
-                StartColumn = (int)mapEv.Start.Column,
-                Anchor = anchor,
-                Tag = tag,
-                AnchorTokenStart = ancStart,
-                Style = mapEv.Style,
-            };
-            if (anchor is not null) anchors[anchor] = map;
-
-            while (parser.MoveNext())
-            {
-                if (parser.Current is MappingEnd endEv)
+                var node = new YamlSourceScalar
                 {
-                    map.EndIndex = (int)endEv.End.Index;
-                    break;
-                }
-                var key = ReadNode(parser, yamlText, anchors, aliases);
-                if (!parser.MoveNext())
-                    throw new InvalidOperationException("YAML マッピングの値が不足しています。");
-                var val = ReadNode(parser, yamlText, anchors, aliases);
-                map.Entries.Add((key, val));
+                    StartIndex = startIdx,
+                    EndIndex = endIdx,
+                    StartColumn = startCol,
+                    Anchor = anchor,
+                    Tag = tag,
+                    AnchorTokenStart = ancStart,
+                    Value = scalarEv.Value,
+                    Style = scalarEv.Style,
+                };
+                if (anchor is not null) anchors[anchor] = node;
+                return node;
             }
-            return map;
-        }
 
-        if (ev is SequenceStart seqEv)
-        {
-            var anchor = seqEv.Anchor.IsEmpty ? null : seqEv.Anchor.Value;
-            var tag = seqEv.Tag.IsEmpty ? null : seqEv.Tag.Value;
-            var ancStart = LocateAnchorToken(yamlText, (int)seqEv.Start.Index, anchor);
-            var seq = new YamlSourceSequence
+            if (ev is MappingStart mapEv)
             {
-                StartIndex = (int)seqEv.Start.Index,
-                EndIndex = (int)seqEv.End.Index,
-                StartColumn = (int)seqEv.Start.Column,
-                Anchor = anchor,
-                Tag = tag,
-                AnchorTokenStart = ancStart,
-                Style = seqEv.Style,
-            };
-            if (anchor is not null) anchors[anchor] = seq;
-
-            while (parser.MoveNext())
-            {
-                if (parser.Current is SequenceEnd endEv)
+                var map = new YamlSourceMapping
                 {
-                    seq.EndIndex = (int)endEv.End.Index;
-                    break;
+                    StartIndex = startIdx,
+                    EndIndex = endIdx,
+                    StartColumn = startCol,
+                    Anchor = anchor,
+                    Tag = tag,
+                    AnchorTokenStart = ancStart,
+                    Style = mapEv.Style,
+                };
+                if (anchor is not null) anchors[anchor] = map;
+
+                while (parser.MoveNext())
+                {
+                    if (parser.Current is MappingEnd endEv)
+                    {
+                        map.EndIndex = (int)endEv.End.Index;
+                        break;
+                    }
+                    var key = ReadNode(parser, yamlText, anchors, aliases);
+                    if (!parser.MoveNext())
+                        throw new InvalidOperationException("YAML マッピングの値が不足しています。");
+                    var val = ReadNode(parser, yamlText, anchors, aliases);
+                    map.Entries.Add((key, val));
                 }
-                seq.Items.Add(ReadNode(parser, yamlText, anchors, aliases));
+                return map;
             }
-            return seq;
+
+            if (ev is SequenceStart seqEv)
+            {
+                var seq = new YamlSourceSequence
+                {
+                    StartIndex = startIdx,
+                    EndIndex = endIdx,
+                    StartColumn = startCol,
+                    Anchor = anchor,
+                    Tag = tag,
+                    AnchorTokenStart = ancStart,
+                    Style = seqEv.Style,
+                };
+                if (anchor is not null) anchors[anchor] = seq;
+
+                while (parser.MoveNext())
+                {
+                    if (parser.Current is SequenceEnd endEv)
+                    {
+                        seq.EndIndex = (int)endEv.End.Index;
+                        break;
+                    }
+                    seq.Items.Add(ReadNode(parser, yamlText, anchors, aliases));
+                }
+                return seq;
+            }
         }
 
         throw new InvalidOperationException($"想定外の YAML イベントです: {ev.GetType().Name}");
@@ -221,11 +230,10 @@ internal static class YamlSourceTree
             return limit;
         }
 
-        var searchStart = Math.Max(0, limit - 256);
         var pos = limit;
-        while (pos > searchStart)
+        while (pos > 0)
         {
-            var idx = yamlText.LastIndexOf(token, pos - 1, pos - searchStart, StringComparison.Ordinal);
+            var idx = yamlText.LastIndexOf(token, pos - 1, pos, StringComparison.Ordinal);
             if (idx < 0) break;
             var after = idx + token.Length;
             var okBefore = idx == 0 || IsYamlTokenDelimiter(yamlText[idx - 1]) || yamlText[idx - 1] is ':' or '[' or '{' or ',' or '-';
@@ -255,7 +263,7 @@ internal static class YamlSourceTree
 
     public static YamlResolveResult Resolve(YamlSourceNode root, IReadOnlyList<string> segments)
     {
-        var ancestors = new List<YamlSourceNode>();
+        var ancestors = new List<YamlSourceNode>(segments.Count);
         YamlSourceAlias? firstAlias = null;
         var aliasIdx = -1;
         YamlSourceNode current = root;
@@ -351,6 +359,31 @@ internal static class YamlSourceTree
     }
 
     /// <summary>
+    /// 祖先および対象ノード群からアンカー定義を収集し、指定範囲外にある外部エイリアスを展開したテキストを返す。
+    /// </summary>
+    public static string DetachAffectedExternalAliases(
+        string yamlText,
+        YamlSourceDocument doc,
+        IEnumerable<YamlSourceNode> ancestors,
+        int editRangeStart,
+        int editRangeEnd,
+        params YamlSourceNode?[] extraSubtrees)
+    {
+        if (doc.Aliases.Count == 0) return yamlText;
+
+        var affected = new HashSet<YamlSourceNode>(ReferenceEqualityComparer.Instance);
+        foreach (var anc in ancestors)
+        {
+            if (!string.IsNullOrEmpty(anc.Anchor)) affected.Add(anc);
+        }
+        foreach (var subtree in extraSubtrees)
+        {
+            if (subtree is not null) CollectAnchoredNodes(subtree, affected);
+        }
+        return DetachExternalAliases(yamlText, doc, affected, editRangeStart, editRangeEnd);
+    }
+
+    /// <summary>
     /// 指定されたアンカー定義ノード群を参照するエイリアスのうち、指定範囲外にあるものを実体値（フロー YAML）へ展開する。
     /// アンカー名文字列ではなく参照同一性で照合するため、同名アンカーの再定義（shadowing）でも誤展開しない。
     /// </summary>
@@ -361,23 +394,33 @@ internal static class YamlSourceTree
         int editRangeStart,
         int editRangeEnd)
     {
-        if (anchoredNodes.Count == 0) return yamlText;
+        if (anchoredNodes.Count == 0 || doc.Aliases.Count == 0) return yamlText;
 
-        var toReplace = doc.Aliases
-            .Where(a => anchoredNodes.Contains(a.Target)
-                && (a.EndIndex <= editRangeStart || a.StartIndex >= editRangeEnd))
-            .OrderByDescending(a => a.StartIndex)
-            .ToList();
-
+        var toReplace = new List<YamlSourceAlias>();
+        foreach (var a in doc.Aliases)
+        {
+            if (anchoredNodes.Contains(a.Target) && (a.EndIndex <= editRangeStart || a.StartIndex >= editRangeEnd))
+                toReplace.Add(a);
+        }
         if (toReplace.Count == 0) return yamlText;
 
-        var result = yamlText;
+        toReplace.Sort((a, b) => a.StartIndex.CompareTo(b.StartIndex));
+        var serializedCache = new Dictionary<YamlSourceNode, string>(ReferenceEqualityComparer.Instance);
+        var sb = new StringBuilder(yamlText.Length + 64);
+        var cursor = 0;
         foreach (var alias in toReplace)
         {
-            var expanded = SerializeFlow(alias.Target, new HashSet<YamlSourceNode>(ReferenceEqualityComparer.Instance));
-            result = string.Concat(result.AsSpan(0, alias.StartIndex), expanded, result.AsSpan(alias.EndIndex));
+            if (!serializedCache.TryGetValue(alias.Target, out var expanded))
+            {
+                expanded = SerializeFlow(alias.Target, new HashSet<YamlSourceNode>(ReferenceEqualityComparer.Instance));
+                serializedCache[alias.Target] = expanded;
+            }
+            sb.Append(yamlText, cursor, alias.StartIndex - cursor);
+            sb.Append(expanded);
+            cursor = alias.EndIndex;
         }
-        return result;
+        sb.Append(yamlText, cursor, yamlText.Length - cursor);
+        return sb.ToString();
     }
 
     public static void CollectAnchoredNodes(YamlSourceNode node, HashSet<YamlSourceNode> result)
@@ -398,6 +441,126 @@ internal static class YamlSourceTree
                 CollectAnchoredNodes(item, result);
             }
         }
+    }
+
+    /// <summary>
+    /// 既存マッピング（Flow / Block）の末尾へ新しいエントリ（formattedKey: formattedValue）を最小差分で挿入する。
+    /// </summary>
+    public static string InsertMappingEntry(
+        string yamlText,
+        YamlSourceMapping parentMap,
+        string formattedKey,
+        string formattedValue,
+        string newline,
+        bool padEmptyFlow = false)
+    {
+        if (parentMap.Style == MappingStyle.Flow)
+        {
+            var closeBrace = FindMatchingFlowEnd(yamlText, parentMap.StartIndex, '{', '}') - 1;
+            var insertPos = closeBrace;
+            while (insertPos > 0 && (yamlText[insertPos - 1] == ' ' || yamlText[insertPos - 1] == '\t'))
+            {
+                insertPos--;
+            }
+            var prevNonWs = insertPos - 1;
+            while (prevNonWs >= 0 && char.IsWhiteSpace(yamlText[prevNonWs]))
+            {
+                prevNonWs--;
+            }
+            string insertion;
+            if (parentMap.Entries.Count == 0)
+            {
+                insertion = padEmptyFlow
+                    ? $" {formattedKey}: {formattedValue} "
+                    : $"{formattedKey}: {formattedValue}";
+            }
+            else if (prevNonWs >= 0 && yamlText[prevNonWs] == ',')
+            {
+                insertion = $" {formattedKey}: {formattedValue}";
+            }
+            else
+            {
+                insertion = $", {formattedKey}: {formattedValue}";
+            }
+            return string.Concat(yamlText.AsSpan(0, insertPos), insertion, yamlText.AsSpan(insertPos));
+        }
+
+        // Block mapping
+        var position = Math.Clamp(ComputeEnd(yamlText, parentMap), 0, yamlText.Length);
+        var indentCol = parentMap.Entries.Count > 0 ? parentMap.Entries[0].Key.StartColumn : parentMap.StartColumn;
+        var indentation = new string(' ', Math.Max(0, indentCol - 1));
+
+        if (!(position > 0 && yamlText[position - 1] == '\n'))
+        {
+            var lineEnd = yamlText.IndexOf('\n', position);
+            position = lineEnd >= 0 ? lineEnd + 1 : yamlText.Length;
+        }
+        var leadingNewline = position > 0 && yamlText[position - 1] != '\n' ? newline : "";
+        var sb = new StringBuilder(yamlText.Length + indentation.Length + formattedKey.Length + formattedValue.Length + 8);
+        sb.Append(yamlText, 0, position);
+        sb.Append(leadingNewline).Append(indentation).Append(formattedKey).Append(": ").Append(formattedValue).Append(newline);
+        sb.Append(yamlText, position, yamlText.Length - position);
+        return sb.ToString();
+    }
+
+    public static int FindMatchingFlowEnd(string text, int startIndex, char open, char close)
+    {
+        var depth = 0;
+        var inSingle = false;
+        var inDouble = false;
+        var escaped = false;
+        for (var i = Math.Clamp(startIndex, 0, text.Length); i < text.Length; i++)
+        {
+            var ch = text[i];
+            if (inSingle)
+            {
+                if (ch == '\'')
+                {
+                    if (i + 1 < text.Length && text[i + 1] == '\'') i++;
+                    else inSingle = false;
+                }
+                continue;
+            }
+            if (inDouble)
+            {
+                if (escaped) { escaped = false; continue; }
+                if (ch == '\\') { escaped = true; continue; }
+                if (ch == '"') inDouble = false;
+                continue;
+            }
+            if (ch == '\'') { inSingle = true; continue; }
+            if (ch == '"') { inDouble = true; continue; }
+            if (ch == '#' && (i == 0 || text[i - 1] is ' ' or '\t' or '\r' or '\n'))
+            {
+                while (i < text.Length && text[i] != '\n') i++;
+                continue;
+            }
+            if (ch == open) depth++;
+            else if (ch == close && --depth == 0) return i + 1;
+        }
+        throw new InvalidOperationException($"フロー構造 '{open}...{close}' の終端を特定できませんでした。");
+    }
+
+    public static string ExtractHeaderInlineComment(string text, int startIndex)
+    {
+        var lineEnd = text.IndexOf('\n', Math.Clamp(startIndex, 0, text.Length));
+        if (lineEnd < 0) lineEnd = text.Length;
+        if (lineEnd > startIndex && text[lineEnd - 1] == '\r') lineEnd--;
+        var slice = text.AsSpan(startIndex, lineEnd - startIndex);
+        var hash = FindCommentHash(slice);
+        if (hash < 0) return "";
+        var ws = hash;
+        while (ws > 0 && (slice[ws - 1] == ' ' || slice[ws - 1] == '\t')) ws--;
+        return slice[ws..].ToString();
+    }
+
+    public static int FindCommentHash(ReadOnlySpan<char> slice)
+    {
+        for (var i = 0; i < slice.Length; i++)
+        {
+            if (slice[i] == '#' && (i == 0 || slice[i - 1] is ' ' or '\t')) return i;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -453,9 +616,9 @@ internal static class YamlSourceTree
     {
         if (node is YamlSourceAlias) return node.EndIndex;
         if (node is YamlSourceMapping { Style: MappingStyle.Flow })
-            return YamlMappingPatcher.FindMatchingFlowEnd(text, node.StartIndex, '{', '}');
+            return FindMatchingFlowEnd(text, node.StartIndex, '{', '}');
         if (node is YamlSourceSequence { Style: SequenceStyle.Flow })
-            return YamlMappingPatcher.FindMatchingFlowEnd(text, node.StartIndex, '[', ']');
+            return FindMatchingFlowEnd(text, node.StartIndex, '[', ']');
 
         // ブロックコレクションの MappingEnd / SequenceEnd は次の兄弟トークンの開始位置（インデント後）を
         // 指すため、子要素の終端の最大値から正確な末尾位置を求める。
@@ -478,7 +641,7 @@ internal static class YamlSourceTree
 
     public static string FormatScalar(string value, string originalSlice)
     {
-        var singleLine = value.Replace("\r\n", "\n").Replace('\r', '\n');
+        var singleLine = NormalizeLineEndings(value);
         var forceQuotes = originalSlice.Length >= 2 && (originalSlice[0] == '"' || originalSlice[0] == '\'');
 
         if (!forceQuotes && CanBePlainScalar(singleLine))
@@ -487,6 +650,11 @@ internal static class YamlSourceTree
         }
         return FormatDoubleQuoted(singleLine);
     }
+
+    private static bool IsReservedOrNumericScalar(string s) =>
+        YamlReservedScalars.Contains(s)
+        || YamlNumericPrefixRegex().IsMatch(s)
+        || double.TryParse(s, CultureInfo.InvariantCulture, out _);
 
     public static bool CanBePlainScalar(string s)
     {
@@ -497,10 +665,8 @@ internal static class YamlSourceTree
         {
             if (char.IsControl(ch) || ch is '\u0085' or '\u2028' or '\u2029') return false;
         }
-        if (YamlReservedScalars.Contains(s)) return false;
         if (s is "..." or "---") return false;
-        if (YamlNumericPrefixRegex.IsMatch(s)) return false;
-        if (double.TryParse(s, CultureInfo.InvariantCulture, out _)) return false;
+        if (IsReservedOrNumericScalar(s)) return false;
 
         if ("-?:,[]{}#&*!|>'\"%@`".Contains(s[0])) return false;
         if (s.Contains(": ") || s.EndsWith(':') || s.Contains(" #") || s.Contains(',') || s.Contains('[') || s.Contains(']') || s.Contains('{') || s.Contains('}'))
@@ -553,7 +719,7 @@ internal static class YamlSourceTree
                 return new ClonedScalar(sc.Value, sc.Style, sc.Tag);
             if (actual is YamlSourceMapping map)
             {
-                var entries = new List<(string Key, object Value)>();
+                var entries = new List<(string Key, object Value)>(map.Entries.Count);
                 foreach (var (k, v) in map.Entries)
                 {
                     if (Unwrap(k) is not YamlSourceScalar ks)
@@ -564,7 +730,7 @@ internal static class YamlSourceTree
             }
             if (actual is YamlSourceSequence seq)
             {
-                var items = new List<object>();
+                var items = new List<object>(seq.Items.Count);
                 foreach (var item in seq.Items)
                     items.Add(CloneValue(item, ancestors));
                 return items;
@@ -739,8 +905,7 @@ internal static class YamlSourceTree
             for (var i = 0; i < entries.Count; i++)
             {
                 if (i > 0) sb.Append(", ");
-                var keyText = CanBePlainScalar(entries[i].Key) ? entries[i].Key : FormatDoubleQuoted(entries[i].Key);
-                sb.Append(keyText).Append(": ").Append(SerializeClonedFlow(entries[i].Value));
+                sb.Append(FormatKey(entries[i].Key)).Append(": ").Append(SerializeClonedFlow(entries[i].Value));
             }
             sb.Append('}');
             return sb.ToString();
@@ -768,9 +933,7 @@ internal static class YamlSourceTree
         if (cs.Style is ScalarStyle.Plain or ScalarStyle.Any)
         {
             if (string.IsNullOrEmpty(cs.Value)) return "null";
-            if (YamlReservedScalars.Contains(cs.Value)
-                || YamlNumericPrefixRegex.IsMatch(cs.Value)
-                || double.TryParse(cs.Value, CultureInfo.InvariantCulture, out _))
+            if (IsReservedOrNumericScalar(cs.Value))
             {
                 return cs.Value;
             }

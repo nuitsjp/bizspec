@@ -15,11 +15,11 @@ public sealed class UseCaseDiagramSvgRenderer
 
     public string Render(BizSpecModel model)
     {
-        var actors = model.Actors.ToList();
+        var actors = model.Actors;
         var bucs = model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal).ToList();
-        var tasksById = model.Tasks.ToDictionary(t => t.Id, StringComparer.Ordinal);
+        var tasksById = model.Tasks.ToFirstById(t => t.Id);
 
-        var entries = new List<UseCaseEntry>();
+        var entries = new List<UseCaseEntry>(bucs.Count);
         foreach (var buc in bucs)
         {
             var set = new HashSet<string>(StringComparer.Ordinal);
@@ -42,11 +42,11 @@ public sealed class UseCaseDiagramSvgRenderer
 
     public string RenderSystem(BizSpecModel model, SystemDefinition system)
     {
-        var tasksById = model.Tasks.ToDictionary(t => t.Id, StringComparer.Ordinal);
+        var tasksById = model.Tasks.ToFirstById(t => t.Id);
         var sucs = system.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
 
         var involvedActorIds = new HashSet<string>(StringComparer.Ordinal);
-        var entries = new List<UseCaseEntry>();
+        var entries = new List<UseCaseEntry>(sucs.Count);
         foreach (var suc in sucs)
         {
             var set = new HashSet<string>(StringComparer.Ordinal);
@@ -70,11 +70,11 @@ public sealed class UseCaseDiagramSvgRenderer
     private static string RenderDiagram(
         string ariaLabel,
         string boundaryTitle,
-        List<Actor> actors,
+        IReadOnlyList<Actor> actors,
         List<UseCaseEntry> entries)
     {
         // 各ユースケース楕円のサイズ算出
-        var ovalSpecs = new List<(UseCaseEntry Entry, List<string> Lines, double Rx, double Ry)>();
+        var ovalSpecs = new List<(UseCaseEntry Entry, List<string> Lines, double Rx, double Ry)>(entries.Count);
         double maxRx = 120;
         foreach (var entry in entries)
         {
@@ -102,9 +102,9 @@ public sealed class UseCaseDiagramSvgRenderer
         var boundaryX = actors.Count > 0
             ? actorColCenterX + Math.Max(68, maxActorNameW / 2.0 + 24) + 74
             : framePad + 36;
-        var boundaryPadX = 36.0;
-        var boundaryTopPad = 42.0;
-        var boundaryBottomPad = 28.0;
+        const double boundaryPadX = 36.0;
+        const double boundaryTopPad = 42.0;
+        const double boundaryBottomPad = 28.0;
         const double ovalGapY = 26.0;
 
         var ovalsHeight = ovalSpecs.Count > 0
@@ -121,7 +121,7 @@ public sealed class UseCaseDiagramSvgRenderer
         var boundaryY = topPad + (contentH - boundaryH) / 2.0;
         var actorStartY = topPad + (contentH - actorsTotalH) / 2.0 + 24;
 
-        var actorCenters = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
+        var actorCenters = new Dictionary<string, (double X, double Y)>(actors.Count, StringComparer.Ordinal);
         for (var i = 0; i < actors.Count; i++)
         {
             actorCenters[actors[i].Id] = (actorColCenterX, actorStartY + i * actorStepY);
@@ -129,7 +129,7 @@ public sealed class UseCaseDiagramSvgRenderer
 
         var ovalCenterX = boundaryX + boundaryW / 2.0;
         var ovalStartY = boundaryY + boundaryTopPad + (boundaryH - boundaryTopPad - boundaryBottomPad - ovalsHeight) / 2.0;
-        var ovalCenters = new List<(UseCaseEntry Entry, List<string> Lines, double Cx, double Cy, double Rx, double Ry)>();
+        var ovalCenters = new List<(UseCaseEntry Entry, List<string> Lines, double Cx, double Cy, double Rx, double Ry)>(ovalSpecs.Count);
         var curY = ovalStartY;
         foreach (var o in ovalSpecs)
         {
@@ -139,7 +139,7 @@ public sealed class UseCaseDiagramSvgRenderer
         }
 
         var sb = new StringBuilder();
-        sb.Append($"<svg class=\"diagram-svg\" style=\"max-width:{SvgHelper.F(totalW)}px;margin:0 auto\" viewBox=\"0 0 {SvgHelper.F(totalW)} {SvgHelper.F(totalH)}\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{SvgHelper.Esc(ariaLabel)}\">");
+        sb.Append($"<svg class=\"diagram-svg\" style=\"max-width:{SvgHelper.F(totalW)}px;margin:0 auto\" viewBox=\"0 0 {SvgHelper.F(totalW)} {SvgHelper.F(totalH)}\" role=\"img\" aria-label=\"{SvgHelper.Esc(ariaLabel)}\">");
 
         // 境界ボックス
         sb.Append($"<rect class=\"uc-boundary\" x=\"{SvgHelper.F(boundaryX)}\" y=\"{SvgHelper.F(boundaryY)}\" width=\"{SvgHelper.F(boundaryW)}\" height=\"{SvgHelper.F(boundaryH)}\" rx=\"6\"/>");
@@ -182,12 +182,9 @@ public sealed class UseCaseDiagramSvgRenderer
         {
             sb.Append($"<g class=\"uc-link\" data-nav=\"{SvgHelper.Esc(oc.Entry.Href)}\" role=\"link\" tabindex=\"0\" aria-label=\"{SvgHelper.Esc(oc.Entry.Name)} を開く\">");
             sb.Append($"<ellipse class=\"uc-oval\" cx=\"{SvgHelper.F(oc.Cx)}\" cy=\"{SvgHelper.F(oc.Cy)}\" rx=\"{SvgHelper.F(oc.Rx)}\" ry=\"{SvgHelper.F(oc.Ry)}\"/>");
-            var lineH = 17.5;
+            const double lineH = 17.5;
             var textStartY = oc.Cy - (oc.Lines.Count - 1) * lineH / 2.0 + 4.5;
-            for (var i = 0; i < oc.Lines.Count; i++)
-            {
-                sb.Append($"<text class=\"fn\" x=\"{SvgHelper.F(oc.Cx)}\" y=\"{SvgHelper.F(textStartY + i * lineH)}\" text-anchor=\"middle\">{SvgHelper.Esc(oc.Lines[i])}</text>");
-            }
+            SvgHelper.AppendCenteredTextLines(sb, oc.Cx, textStartY, lineH, oc.Lines, "fn");
             sb.Append("</g>");
         }
 
