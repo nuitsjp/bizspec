@@ -147,11 +147,16 @@ internal static class SvgHelper
     private static bool IsKatakana(char ch) =>
         (ch >= '\u30A1' && ch <= '\u30FA') || ch == '\u30FC';
 
+    // LabelPill / LabelPillLines が描くラベルの幅と高さ
+    public static (double Width, double Height) LabelPillSize(IReadOnlyList<string> lines) =>
+        lines.Count == 1
+            ? (EstimateTextWidth(lines[0], 11.5) + 10, 18.0)
+            : (lines.Max(l => EstimateTextWidth(l, 11.0)) + 12, lines.Count * 14.5 + 6);
+
     public static string LabelPill(double x, double y, string text, string cssClass = "ft")
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
-        var w = EstimateTextWidth(text, 11.5) + 10;
-        var h = 18.0;
+        var (w, h) = LabelPillSize([text]);
         var rx = x - w / 2.0;
         var ry = y - h / 2.0;
         return $"<g class=\"pill\"><rect x=\"{F(rx)}\" y=\"{F(ry)}\" width=\"{F(w)}\" height=\"{F(h)}\" rx=\"4\"/><text class=\"{cssClass}\" x=\"{F(x)}\" y=\"{F(y + 4)}\" text-anchor=\"middle\">{Esc(text)}</text></g>";
@@ -162,9 +167,7 @@ internal static class SvgHelper
         if (lines.Count == 0 || lines.All(string.IsNullOrWhiteSpace)) return "";
         if (lines.Count == 1) return LabelPill(x, y, lines[0], cssClass);
         const double lineH = 14.5;
-        var maxW = lines.Max(l => EstimateTextWidth(l, 11.0));
-        var w = maxW + 12;
-        var h = lines.Count * lineH + 6;
+        var (w, h) = LabelPillSize(lines);
         var rx = x - w / 2.0;
         var ry = y - h / 2.0;
         var sb = new StringBuilder();

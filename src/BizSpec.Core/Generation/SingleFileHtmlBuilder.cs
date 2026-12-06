@@ -2570,6 +2570,11 @@ public sealed class SingleFileHtmlBuilder
         .fno{font-size:12.5px;fill:#94a3b8;font-weight:600}
         .fl{fill:none;stroke:#1e293b;stroke-width:1.7}
         .fl-local{stroke:#475569;stroke-width:1.5}
+        .stm-menu rect{fill:#f1f5f9;stroke:#475569;stroke-width:1.2}
+        .stm-menu path{fill:none;stroke:#475569;stroke-width:1.4;stroke-linecap:round}
+        .stm-menu.is-out rect{fill:#f8fafc;stroke:#cbd5e1}
+        .stm-menu.is-out path{stroke:#cbd5e1}
+        .stm-menu-lg{font-size:11px;font-weight:500;fill:#475569}
         .fl-loop{stroke:#64748b;stroke-width:1.3;stroke-opacity:.65;stroke-dasharray:5 3}
         .fl2{fill:none;stroke:#0f766e;stroke-width:2.2}
         .fo{fill:none;stroke:#cbd5e1;stroke-width:1.3}

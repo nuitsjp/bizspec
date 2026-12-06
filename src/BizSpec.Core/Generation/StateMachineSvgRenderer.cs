@@ -7,6 +7,12 @@ public sealed class StateMachineSvgRenderer
 {
     private enum WallSide { Left, Right }
 
+    // サイドメニューからのローカル遷移は、複合状態の内壁に置くメニューの印（≡）と、ラベルのない短い矢印で描く
+    private const double MenuBadgeSize = 16;
+    private const double MenuStubPad = 52;
+    private const double MenuStubStep = 22;
+    private const string MenuLegend = "サイドメニューから直接開ける画面";
+
     private sealed class ScreenBox
     {
         public required Screen Screen { get; init; }
@@ -160,12 +166,12 @@ public sealed class StateMachineSvgRenderer
             }
         }
 
-        var leftLocalPad = leftLocals.Count > 0
-            ? Math.Max(192, leftLocals.Max(t => TransitionLabelWidth(t, 11.0)) + 48)
-            : (hasComposite ? Math.Max(32.0, leftAdjExtraPad + 20.0) : 0.0);
-        var rightLocalPad = rightLocals.Count > 0
-            ? Math.Max(192, rightLocals.Max(t => TransitionLabelWidth(t, 11.0)) + 48)
-            : (hasComposite ? 32.0 : 0.0);
+        var leftLocalPad = hasComposite
+            ? Math.Max(leftLocals.Count > 0 ? MenuStubPad : 32.0, leftAdjExtraPad + 20.0)
+            : 0.0;
+        var rightLocalPad = hasComposite
+            ? (rightLocals.Count > 0 ? MenuStubPad : 32.0)
+            : 0.0;
 
         double longTrackExtraRight = 0;
         if (sameColLong.Count > 0)
@@ -270,8 +276,7 @@ public sealed class StateMachineSvgRenderer
                 var scLocals = localTransitions.Where(t => string.Equals(t.To, sc.Id, StringComparison.Ordinal)).ToList();
                 if (scLocals.Count >= 2)
                 {
-                    var stepY = scLocals.Any(t => !string.IsNullOrWhiteSpace(t.Effect)) ? 38.0 : 28.0;
-                    h = Math.Max(h, (scLocals.Count - 1) * stepY + 30.0);
+                    h = Math.Max(h, (scLocals.Count - 1) * MenuStubStep + 30.0);
                 }
             }
 
@@ -341,6 +346,12 @@ public sealed class StateMachineSvgRenderer
             sb.Append($"<rect class=\"stm-comp\" x=\"{SvgHelper.F(compX)}\" y=\"{SvgHelper.F(compY)}\" width=\"{SvgHelper.F(compW)}\" height=\"{SvgHelper.F(compH)}\" rx=\"12\"/>");
             sb.Append($"<path class=\"stm-comp-hdr\" d=\"M{SvgHelper.F(compX + 12)},{SvgHelper.F(compY)} H{SvgHelper.F(compX + compW - 12)} Q{SvgHelper.F(compX + compW)},{SvgHelper.F(compY)} {SvgHelper.F(compX + compW)},{SvgHelper.F(compY + 12)} V{SvgHelper.F(compY + compHeaderH)} H{SvgHelper.F(compX)} V{SvgHelper.F(compY + 12)} Q{SvgHelper.F(compX)},{SvgHelper.F(compY)} {SvgHelper.F(compX + 12)},{SvgHelper.F(compY)} Z\"/>");
             sb.Append($"<text class=\"stm-comp-title\" x=\"{SvgHelper.F(compX + 14)}\" y=\"{SvgHelper.F(compY + 18.5)}\">{SvgHelper.Esc(ui.Name)}</text>");
+            if (localTransitions.Count > 0)
+            {
+                var legendX = compX + compW - 14 - SvgHelper.EstimateTextWidth(MenuLegend, 11.0);
+                sb.Append(MenuBadge(legendX - MenuBadgeSize - 6, compY + compHeaderH / 2.0, "stm-menu"));
+                sb.Append($"<text class=\"stm-menu-lg\" x=\"{SvgHelper.F(legendX)}\" y=\"{SvgHelper.F(compY + 18.5)}\">{MenuLegend}</text>");
+            }
             sb.Append($"<line class=\"stm-comp-div\" x1=\"{SvgHelper.F(compX)}\" y1=\"{SvgHelper.F(compY + compHeaderH)}\" x2=\"{SvgHelper.F(compX + compW)}\" y2=\"{SvgHelper.F(compY + compHeaderH)}\"/>");
 
             if (commonInternal.Count > 0)
@@ -421,6 +432,14 @@ public sealed class StateMachineSvgRenderer
         var labels = new List<string>();
         var markers = new List<string>();
 
+        // 同じ列の長い遷移のラベルをほかのラベルと重ならない位置に置くため、置いたラベルの範囲を記録する
+        var labelRects = new List<(double X1, double Y1, double X2, double Y2)>();
+        void AddTransitionLabel(double x, double y, List<string> lines, string mainCls, string effCls)
+        {
+            labels.Add(SvgHelper.LabelPillLines(x, y, lines, mainCls, effCls));
+            labelRects.Add(LabelRect(x, y, lines));
+        }
+
         string EdgeClass(string tid, bool inScope, bool isLocal = false)
         {
             var baseCls = isScoped ? (inScope ? "fl2" : "fo") : (isLocal ? "fl fl-local" : "fl");
@@ -460,6 +479,7 @@ public sealed class StateMachineSvgRenderer
         }
 
         // 0. UML 2.5 Local Transitions strictly from Left / Right inner borders (supports multiple local transitions per target)
+        //    サイドメニューの操作名は矢印の先の画面名の言い換えになるため、図にはラベルを描かず、ツールチップと図の下の表で示す。
         var localGroupsByTarget = localTransitions
             .GroupBy(t => t.To, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -472,48 +492,46 @@ public sealed class StateMachineSvgRenderer
             var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
             var cls = EdgeClass(tr.Id, inScope, isLocal: true);
             var marker = EdgeMarker(tr.Id, inScope);
-            var mainCls = LabelMainClass(tr.Id, inScope);
-            var effCls = LabelEffClass(tr.Id, inScope);
-            var lines = TransitionLines(tr);
 
             var group = localGroupsByTarget[tr.To];
             var idxInGroup = group.IndexOf(tr);
             var groupCount = group.Count;
-            var stepY = group.Any(g => !string.IsNullOrWhiteSpace(g.Effect)) ? 38.0 : 28.0;
             var trackY = groupCount == 1
                 ? b.Cy
-                : b.Cy + (idxInGroup - (groupCount - 1) / 2.0) * stepY;
+                : b.Cy + (idxInGroup - (groupCount - 1) / 2.0) * MenuStubStep;
             var maxPortOffset = Math.Max(4.0, b.H / 2.0 - 10.0);
             var portY = groupCount == 1
                 ? b.Cy
                 : b.Cy + Math.Clamp((idxInGroup - (groupCount - 1) / 2.0) * (2.0 * maxPortOffset / Math.Max(1, groupCount - 1)), -maxPortOffset, maxPortOffset);
 
-            double x1, x2, lx, entryX;
-            List<(double X, double Y)> pts;
+            double badgeX, x1, x2, crankX, entryX;
             if (wall == WallSide.Left)
             {
-                x1 = compX;
+                badgeX = compX + 4;
+                x1 = badgeX + MenuBadgeSize;
                 x2 = b.Cx - b.W / 2.0 - 2;
-                var crankX = x2 - 14;
-                pts = Math.Abs(trackY - portY) < 1.0
-                    ? [(x1, trackY), (x2, trackY)]
-                    : [(x1, trackY), (crankX, trackY), (crankX, portY), (x2, portY)];
-                lx = (x1 + (Math.Abs(trackY - portY) < 1.0 ? x2 : crankX)) / 2.0;
-                entryX = x1 + 14;
+                crankX = x2 - 14;
+                entryX = x1 + 10;
             }
             else
             {
-                x1 = compX + compW;
+                badgeX = compX + compW - 4 - MenuBadgeSize;
+                x1 = badgeX;
                 x2 = b.Cx + b.W / 2.0 + 2;
-                var crankX = x2 + 14;
-                pts = Math.Abs(trackY - portY) < 1.0
-                    ? [(x1, trackY), (x2, trackY)]
-                    : [(x1, trackY), (crankX, trackY), (crankX, portY), (x2, portY)];
-                lx = (x1 + (Math.Abs(trackY - portY) < 1.0 ? x2 : crankX)) / 2.0;
-                entryX = x1 - 14;
+                crankX = x2 + 14;
+                entryX = x1 - 10;
             }
+            List<(double X, double Y)> pts = Math.Abs(trackY - portY) < 1.0
+                ? [(x1, trackY), (x2, trackY)]
+                : [(x1, trackY), (crankX, trackY), (crankX, portY), (x2, portY)];
 
+            var badgeCls = "stm-menu";
+            if (isScoped && !inScope) badgeCls += " is-out";
+            if (highlightTransitions is not null && !highlightTransitions.Contains(tr.Id)) badgeCls += " is-dimmed";
+            sb.Append($"<g><title>{SvgHelper.Esc(string.Join(" ", TransitionLines(tr)))}</title>");
             sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
+            sb.Append(MenuBadge(badgeX, trackY, badgeCls));
+            sb.Append("</g>");
 
             if (isScoped && tr.Id == entryTransitionId)
             {
@@ -521,8 +539,6 @@ public sealed class StateMachineSvgRenderer
                 markers.Add($"<circle class=\"{(dimEntry ? "fa2c is-dimmed" : "fa2c")}\" cx=\"{SvgHelper.F(entryX)}\" cy=\"{SvgHelper.F(trackY)}\" r=\"5.5\"/>");
                 labels.Add(SvgHelper.LabelPill(entryX, trackY - 17, "始点", dimEntry ? "ft is-dimmed" : "ft"));
             }
-
-            labels.Add(SvgHelper.LabelPillLines(lx, trackY, lines, mainCls, effCls));
         }
 
         // 1. Cross-column transitions (between Left Col 0 and Right Col 1 across center gap)
@@ -649,7 +665,7 @@ public sealed class StateMachineSvgRenderer
                 labels.Add(SvgHelper.LabelPill(mx, my - 19, "始点", dimEntry ? "ft is-dimmed" : "ft"));
             }
 
-            labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
+            AddTransitionLabel(lx, ly, lines, mainCls, effCls);
         }
 
         // 2. Same-column adjacent-slot vertical transitions (supports multiple parallel transitions)
@@ -730,7 +746,7 @@ public sealed class StateMachineSvgRenderer
                 var sideStepY = lines.Count > 1 ? 34.0 : 24.0;
                 ly = midY + (sidePos - (sideIndices.Count - 1) / 2.0) * sideStepY;
             }
-            labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
+            AddTransitionLabel(lx, ly, lines, mainCls, effCls);
         }
 
         // 3. Same-column long-span transitions routed cleanly via inner side of center channel
@@ -743,21 +759,13 @@ public sealed class StateMachineSvgRenderer
             .GroupBy(t => (t.From, t.To))
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var orderedLong = sameColLong
-            .Select((tr, idx) => (Transition: tr, TrackIndex: idx))
-            .OrderBy(x => highlightTransitions is not null && highlightTransitions.Contains(x.Transition.Id) ? 1 : 0)
-            .ThenBy(x => x.TrackIndex)
-            .ToList();
-
-        foreach (var (tr, i) in orderedLong)
+        // 経路とラベルの位置は、強調表示による描画順の入れ替えに左右されないよう、定義順に決める
+        var longRoutes = new (List<(double X, double Y)> Pts, double LaneX, double Y1, double Lx, double Ly)[sameColLong.Count];
+        for (var i = 0; i < sameColLong.Count; i++)
         {
+            var tr = sameColLong[i];
             var f = boxes[tr.From];
             var t = boxes[tr.To];
-            var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
-            var cls = EdgeClass(tr.Id, inScope);
-            var marker = EdgeMarker(tr.Id, inScope);
-            var mainCls = LabelMainClass(tr.Id, inScope);
-            var effCls = LabelEffClass(tr.Id, inScope);
             var lines = TransitionLines(tr);
 
             var dirGroup = sameLongGroups[(tr.From, tr.To)];
@@ -792,39 +800,55 @@ public sealed class StateMachineSvgRenderer
                 (laneBaseX, y2),
                 (edgeXTo, y2),
             };
-            sb.Append(SvgHelper.PolylinePath(pts, cls, marker, tr.Id));
 
-            // Pick a clean vertical position for the label: prefer an intermediate slot where the opposite column is empty
+            // Pick a clean vertical position for the label: prefer an intermediate slot where the opposite column is empty.
+            // ほかのラベルと重なる場合は、反対の列が空いている別の段、画面と画面の間の高さの順に移す。
             var minS = Math.Min(f.Slot, t.Slot);
             var maxS = Math.Max(f.Slot, t.Slot);
             var oppCol = f.Col == 0 ? 1 : 0;
-            var freeOppSlot = Enumerable.Range(minS + 1, Math.Max(0, maxS - minS - 1))
-                .FirstOrDefault(s => !occupiedSlotsByCol[oppCol].Contains(s), -1);
+            var freeOppSlots = Enumerable.Range(minS + 1, Math.Max(0, maxS - minS - 1))
+                .Where(s => !occupiedSlotsByCol[oppCol].Contains(s))
+                .ToList();
 
-            double ly;
-            double lx;
             var labelW = TransitionLabelWidth(tr, 11.0);
             var labelStepY = lines.Count > 1 ? 36.0 : 26.0;
             var labelDeltaY = dirCount > 1 ? (dirIdx - (dirCount - 1) / 2.0) * labelStepY : 0.0;
-            if (freeOppSlot >= 0)
+            double LabelX(double gap) => f.Col == 0 ? laneBaseX + labelW / 2.0 + gap : laneBaseX - labelW / 2.0 - gap;
+            var candidates = freeOppSlots.Select(s => (X: LabelX(12), Y: slotCy[s] + labelDeltaY)).ToList();
+            if (candidates.Count == 0)
             {
-                ly = slotCy[freeOppSlot] + labelDeltaY;
-                lx = f.Col == 0 ? laneBaseX + labelW / 2.0 + 12 : laneBaseX - labelW / 2.0 - 12;
+                candidates.Add((LabelX(10), (y1 + y2) / 2.0 + labelDeltaY));
             }
-            else
-            {
-                ly = (y1 + y2) / 2.0 + labelDeltaY;
-                lx = f.Col == 0 ? laneBaseX + labelW / 2.0 + 10 : laneBaseX - labelW / 2.0 - 10;
-            }
+            candidates.AddRange(Enumerable.Range(minS, maxS - minS)
+                .Select(s => (X: LabelX(10), Y: (slotCy[s] + slotCy[s + 1]) / 2.0 + labelDeltaY)));
+            var (lx, ly) = candidates.FirstOrDefault(
+                c => !labelRects.Any(r => Overlaps(r, LabelRect(c.X, c.Y, lines))),
+                candidates[0]);
+            labelRects.Add(LabelRect(lx, ly, lines));
+
+            longRoutes[i] = (pts, laneBaseX, y1, lx, ly);
+        }
+
+        var orderedLong = sameColLong
+            .Select((tr, idx) => (Transition: tr, TrackIndex: idx))
+            .OrderBy(x => highlightTransitions is not null && highlightTransitions.Contains(x.Transition.Id) ? 1 : 0)
+            .ThenBy(x => x.TrackIndex)
+            .ToList();
+
+        foreach (var (tr, i) in orderedLong)
+        {
+            var inScope = !isScoped || scopeTransitions!.Contains(tr.Id);
+            var route = longRoutes[i];
+            sb.Append(SvgHelper.PolylinePath(route.Pts, EdgeClass(tr.Id, inScope), EdgeMarker(tr.Id, inScope), tr.Id));
 
             if (isScoped && tr.Id == entryTransitionId)
             {
                 var dimEntry = highlightTransitions is not null && !highlightTransitions.Contains(tr.Id);
-                markers.Add($"<circle class=\"{(dimEntry ? "fa2c is-dimmed" : "fa2c")}\" cx=\"{SvgHelper.F(laneBaseX)}\" cy=\"{SvgHelper.F(y1)}\" r=\"5.5\"/>");
-                labels.Add(SvgHelper.LabelPill(laneBaseX, y1 - 17, "始点", dimEntry ? "ft is-dimmed" : "ft"));
+                markers.Add($"<circle class=\"{(dimEntry ? "fa2c is-dimmed" : "fa2c")}\" cx=\"{SvgHelper.F(route.LaneX)}\" cy=\"{SvgHelper.F(route.Y1)}\" r=\"5.5\"/>");
+                labels.Add(SvgHelper.LabelPill(route.LaneX, route.Y1 - 17, "始点", dimEntry ? "ft is-dimmed" : "ft"));
             }
 
-            labels.Add(SvgHelper.LabelPillLines(lx, ly, lines, mainCls, effCls));
+            labels.Add(SvgHelper.LabelPillLines(route.Lx, route.Ly, TransitionLines(tr), LabelMainClass(tr.Id, inScope), LabelEffClass(tr.Id, inScope)));
         }
 
         // 4. Draw screen boxes (substates) — including internal transition compartment when screen has self transitions
@@ -1066,6 +1090,24 @@ public sealed class StateMachineSvgRenderer
             boxes[id].Col = 1;
             boxes[id].Slot = slot;
         }
+    }
+
+    private static (double X1, double Y1, double X2, double Y2) LabelRect(double x, double y, IReadOnlyList<string> lines)
+    {
+        var (w, h) = SvgHelper.LabelPillSize(lines);
+        return (x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0);
+    }
+
+    private static bool Overlaps((double X1, double Y1, double X2, double Y2) a, (double X1, double Y1, double X2, double Y2) b) =>
+        a.X1 < b.X2 && b.X1 < a.X2 && a.Y1 < b.Y2 && b.Y1 < a.Y2;
+
+    // メニューの印（≡）。x は左端、cy は中心の y
+    private static string MenuBadge(double x, double cy, string cssClass)
+    {
+        var x1 = SvgHelper.F(x + 4);
+        var x2 = SvgHelper.F(x + 12);
+        return $"<g class=\"{cssClass}\"><rect x=\"{SvgHelper.F(x)}\" y=\"{SvgHelper.F(cy - MenuBadgeSize / 2.0)}\" width=\"{SvgHelper.F(MenuBadgeSize)}\" height=\"{SvgHelper.F(MenuBadgeSize)}\" rx=\"3\"/>"
+            + $"<path d=\"M{x1} {SvgHelper.F(cy - 4)} H{x2} M{x1} {SvgHelper.F(cy)} H{x2} M{x1} {SvgHelper.F(cy + 4)} H{x2}\"/></g>";
     }
 
     private static string SanitizeId(string id) =>
