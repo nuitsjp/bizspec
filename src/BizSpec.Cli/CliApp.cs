@@ -52,7 +52,10 @@ public static class CliApp
         var productCov = analysis.GetProductCoverage();
         var cross = analysis.GetBusinessCrossCoverage();
         var inputCov = analysis.GetInputValidationCoverage();
+        var bizCov = productCov.BusinessLayer;
+        var sysCov = productCov.SystemLayer;
         stdout.WriteLine($"網羅状況: 遷移={productCov.CoveredTransitions}/{productCov.TotalTransitions}, 連続2遷移={productCov.CoveredPairs}/{productCov.EffectiveTotalPairs} (対象外={productCov.ExcludedPairs}), オブジェクト変更→参照={cross.CoveredDefUse}/{cross.TotalDefUse}, 状態到達={cross.CoveredStates}/{cross.TotalStates}, 入力チェック確認={inputCov.Covered}/{inputCov.EffectiveTotal} (対象外={inputCov.Excluded})");
+        stdout.WriteLine($"  内訳: ビジネス(遷移={bizCov.CoveredTransitions}/{bizCov.TotalTransitions}, 連続2遷移={bizCov.CoveredPairs}/{bizCov.EffectiveTotalPairs}, 対象外={bizCov.ExcludedPairs}) / システム(遷移={sysCov.CoveredTransitions}/{sysCov.TotalTransitions}, 連続2遷移={sysCov.CoveredPairs}/{sysCov.EffectiveTotalPairs}, 対象外={sysCov.ExcludedPairs})");
         return 0;
     }
 

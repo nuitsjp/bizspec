@@ -72,6 +72,16 @@ function renderWarnings(warnings){
   banner.hidden = false;
 }
 
+function renderInfos(infos){
+  var banner = document.getElementById('info-banner');
+  if (!banner) return;
+  if (!infos || infos.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
+  var prevDetails = banner.querySelector('details');
+  var openAttr = prevDetails && prevDetails.open ? ' open' : '';
+  banner.innerHTML = '<details' + openAttr + '><summary>情報（' + infos.length + '件）</summary><ul>' + formatDiagnosticItems(infos) + '</ul></details>';
+  banner.hidden = false;
+}
+
 function flushPendingReload(){
   if (pendingReload && !isEditingActive()){
     refreshSnapshot(true, function(){ showToast('仕様の変更を反映しました'); });
@@ -111,6 +121,7 @@ function refreshSnapshot(force, onUpdated){
     pendingReload = false;
     renderErrors(data.errors || []);
     renderWarnings(data.warnings || []);
+    renderInfos(data.infos || []);
     if (data.ok && data.appHtml){
       var scrollY = window.scrollY;
       exitAllFullscreen();
@@ -457,6 +468,7 @@ function bindDevEditing(root){
     var data = JSON.parse(holder.getAttribute('data-initial-diagnostics') || '{}');
     renderErrors(data.errors || []);
     renderWarnings(data.warnings || []);
+    renderInfos(data.infos || []);
   } catch (_err) {}
 })();
 

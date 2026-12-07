@@ -98,6 +98,13 @@ items:
         object: system-use-case
         attribute: 名前
         description: 詳細化するシステムユースケースを表示する。マニュアル作業は対象外と表示する。
+  - id: product-coverage
+    name: 全体の網羅状況
+    kind: display
+    control: 折りたたみ表
+    object: coverage-report
+    initial: 閉じた状態
+    description: ビジネスとシステムを統合した全体の網羅状況と、ビジネス・システムそれぞれの内訳を表示する。
   - id: cross-coverage
     name: ビジネスレイヤー横断の網羅状況
     kind: display

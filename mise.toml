@@ -12,7 +12,7 @@ description = "テストを実行する"
 run = "dotnet test bizspec.slnx"
 
 [tasks.ci]
-description = "CI と同等のビルド・テスト・仕様検証・HTML 出力を一括実行する"
+description = "CI と同等のビルド・テスト・仕様検証・HTML 出力・用語検査を一括実行する"
 run = [
   "dotnet restore bizspec.slnx",
   "dotnet build bizspec.slnx --no-restore --configuration Release",
@@ -20,6 +20,7 @@ run = [
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate spec",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export spec -o out/spec.html",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export-tests spec -o out/test-cases.csv",
+  "python scripts/check-terms.py",
 ]
 
 [tasks."spec:validate"]
@@ -49,18 +50,6 @@ description = "自己モデルの画面イメージ（spec/systems/bizspec-tool/
 depends = ["build", "npm:install"]
 run = "node scripts/capture-screens.mjs"
 
-[tasks."docs:overview"]
-description = "概念モデルの概要ページ（bizspec-concept-overview.html）を再生成する"
-dir = "docs/concept-overview"
-sources = [
-  "template.html",
-  "gen.js",
-  "ex.py",
-  "sysex.py",
-]
-outputs = ["bizspec-concept-overview.html"]
-run = [
-  "node gen.js",
-  "python ex.py",
-  "python sysex.py",
-]
+[tasks."docs:check"]
+description = "文書・仕様モデルに禁止用語が含まれていないか検査する"
+run = "python scripts/check-terms.py"

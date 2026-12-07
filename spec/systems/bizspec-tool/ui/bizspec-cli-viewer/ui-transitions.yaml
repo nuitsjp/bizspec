@@ -89,6 +89,12 @@ items:
         kind: display
         object: screen-transition
         attribute: イベント
+  - id: ui-coverage
+    name: UI 全体の網羅状況
+    kind: display
+    control: 折りたたみ表
+    object: coverage-report
+    description: 画面遷移全体の単一遷移網羅、連続する2遷移（1-switch）、どのユーザーユースケースにも属さない画面遷移をまとめて表示する。
   - id: input-check-coverage
     name: 入力チェックの確認状況
     kind: display
@@ -111,8 +117,8 @@ items:
       - id: check-rule
         name: 入力チェック
         kind: display
-        object: screen-item
-        attribute: 入力チェック
+        object: item-validation
+        attribute: 規則
       - id: check-status
         name: 状態
         kind: display

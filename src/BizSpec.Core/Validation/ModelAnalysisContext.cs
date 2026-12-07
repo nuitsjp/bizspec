@@ -24,6 +24,7 @@ internal sealed class ModelAnalysisContext
 
     private readonly Dictionary<BusinessUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _bucCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _sucCoverage = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<UserInterface, (UiCoverageReport Report, HashSet<string> CoveredTransitions)> _uiCoverage = new(ReferenceEqualityComparer.Instance);
     private BusinessCrossCoverageReport? _businessCrossCoverage;
     private ProductCoverageSummary? _productCoverage;
     private InputValidationCoverageReport? _inputValidationCoverage;
@@ -174,6 +175,16 @@ internal sealed class ModelAnalysisContext
         {
             result = CoverageEvaluator.EvaluateSystemUseCaseCore(this, sys, suc);
             _sucCoverage[suc] = result;
+        }
+        return result;
+    }
+
+    public (UiCoverageReport Report, HashSet<string> CoveredTransitions) GetUiCoverage(SystemDefinition sys, UserInterface ui)
+    {
+        if (!_uiCoverage.TryGetValue(ui, out var result))
+        {
+            result = CoverageEvaluator.EvaluateUserInterfaceCore(this, sys, ui);
+            _uiCoverage[ui] = result;
         }
         return result;
     }

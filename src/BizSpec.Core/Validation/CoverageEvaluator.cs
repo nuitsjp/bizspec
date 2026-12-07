@@ -90,7 +90,8 @@ public sealed record ObjectStateReachEntry(
     string AxisName,
     string StateName,
     bool Covered,
-    IReadOnlyList<string> CoveredByScenarios);
+    IReadOnlyList<string> CoveredByScenarios,
+    bool IsInitial = false);
 
 public sealed record BusinessCrossCoverageReport
 {
@@ -164,7 +165,7 @@ public sealed record InputValidationCoverageReport
     }
 }
 
-public sealed record ProductCoverageSummary(
+public sealed record LayerCoverageSummary(
     int CoveredTransitions,
     int TotalTransitions,
     int CoveredPairs,
@@ -172,6 +173,25 @@ public sealed record ProductCoverageSummary(
     int UncoveredPairs)
 {
     public int EffectiveTotalPairs => CoveredPairs + UncoveredPairs;
+}
+
+public sealed record UiCoverageReport(
+    UseCaseCoverageReport Coverage,
+    IReadOnlyList<ScreenTransition> UnscopedTransitions,
+    IReadOnlyList<Screen> UnscopedScreens);
+
+public sealed record ProductCoverageSummary(
+    int CoveredTransitions,
+    int TotalTransitions,
+    int CoveredPairs,
+    int ExcludedPairs,
+    int UncoveredPairs,
+    LayerCoverageSummary? Business = null,
+    LayerCoverageSummary? System = null)
+{
+    public int EffectiveTotalPairs => CoveredPairs + UncoveredPairs;
+    public LayerCoverageSummary BusinessLayer => Business ?? new(0, 0, 0, 0, 0);
+    public LayerCoverageSummary SystemLayer => System ?? new(0, 0, 0, 0, 0);
 }
 
 public static class CoverageEvaluator
@@ -487,13 +507,35 @@ public static class CoverageEvaluator
                     if (!entry.Graph.Transitions.TryGetValue(tid, out var tr)) continue;
                     if (entry.Graph.Nodes.TryGetValue(tr.From, out var fn)
                         && fn.Kind == "task"
-                        && fn.Task is not null
-                        && !string.IsNullOrWhiteSpace(tr.Outcome)
-                        && outcomeLookup.TryGetValue((fn.Task, tr.Outcome), out var oc))
+                        && fn.Task is not null)
                     {
-                        foreach (var ch in oc.StateChanges)
+                        if (tasksById.TryGetValue(fn.Task, out var task))
                         {
-                            RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
+                            foreach (var objRef in task.Objects)
+                            {
+                                foreach (var ps in objRef.PreconditionStates)
+                                {
+                                    RecordState(objRef.Object, ps.Axis, ps.State, scKey, scLabel);
+                                }
+                                if (objectsById.TryGetValue(objRef.Object, out var refObj))
+                                {
+                                    foreach (var axis in refObj.StateAxes)
+                                    {
+                                        if (!string.IsNullOrEmpty(axis.InitialState))
+                                        {
+                                            RecordState(refObj.Id, axis.Id, axis.InitialState, scKey, scLabel);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!string.IsNullOrWhiteSpace(tr.Outcome)
+                            && outcomeLookup.TryGetValue((fn.Task, tr.Outcome), out var oc))
+                        {
+                            foreach (var ch in oc.StateChanges)
+                            {
+                                RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
+                            }
                         }
                     }
                     if (entry.Graph.Nodes.TryGetValue(tr.To, out var tn) && tn.Kind == "end")
@@ -614,7 +656,8 @@ public static class CoverageEvaluator
                         axis.Name,
                         st.Name,
                         coveredBy.Count > 0,
-                        coveredBy));
+                        coveredBy,
+                        IsInitial: string.Equals(axis.InitialState, st.Id, StringComparison.Ordinal)));
                 }
             }
         }
@@ -623,9 +666,139 @@ public static class CoverageEvaluator
     }
 
     /// <summary>
-    /// プロダクト全体の網羅状況を集計する。
-    /// ADR-24 に従い、複数ユーザーユースケースで共有される画面遷移および連続2遷移ペアは
-    /// 同一 (systemId, uiId, transitionId) 単位で一度だけ数える。
+    /// ユーザーインターフェース（ステートマシン全体）の網羅状況を評価する。
+    /// どのユーザーユースケースの scope にも属さない画面遷移・画面も分母に含めて集計する。
+    /// </summary>
+    public static UiCoverageReport EvaluateUserInterface(BizSpecModel model, SystemDefinition sys, UserInterface ui) =>
+        EvaluateUserInterfaceCore(new ModelAnalysisContext(model), sys, ui).Report;
+
+    internal static (UiCoverageReport Report, HashSet<string> CoveredTransitionIds) EvaluateUserInterfaceCore(
+        ModelAnalysisContext context, SystemDefinition sys, UserInterface ui)
+    {
+        var uiGraph = context.GetUiGraph(ui);
+        var userUseCases = sys.SystemUseCases
+            .Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal))
+            .OrderBy(u => u.Id, StringComparer.Ordinal)
+            .ToList();
+
+        var scopedTids = new HashSet<string>(StringComparer.Ordinal);
+        var coveredTids = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairMap = new Dictionary<(string First, string Second), UniqueScenarioList>();
+        var excludedReasonMap = new Dictionary<(string First, string Second), string>();
+        var uncoveredInSomeUc = new HashSet<(string First, string Second)>();
+
+        foreach (var suc in userUseCases)
+        {
+            var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
+            foreach (var tid in scopeSet) scopedTids.Add(tid);
+
+            var sucCoveredPairs = new HashSet<(string First, string Second)>();
+            foreach (var sc in suc.Scenarios)
+            {
+                var analysis = context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet);
+                if (analysis.Errors.Count > 0) continue;
+                foreach (var tid in analysis.ExecutedTransitions) coveredTids.Add(tid);
+                foreach (var p in analysis.CausalPairs)
+                {
+                    sucCoveredPairs.Add(p);
+                    AddUniqueScenario(coveredPairMap, p, $"{suc.Id}/{sc.Id}", sc.Name);
+                }
+            }
+
+            var sucExcluded = BuildExcludedMap(suc.ExcludedPairs);
+            foreach (var (key, ex) in sucExcluded)
+            {
+                excludedReasonMap.TryAdd(key, ex.Reason);
+            }
+
+            // このユースケースの scope 内で構成される 1-switch ペアのうち、未通過かつ対象外宣言もないペアを記録
+            var concreteScope = new List<ScreenTransition>();
+            foreach (var t in ui.Transitions)
+            {
+                if (scopeSet.Contains(t.Id) && t.IsConcreteInterScreen)
+                    concreteScope.Add(t);
+            }
+            var byFrom = GroupByFrom(concreteScope, t => t.From);
+            foreach (var first in concreteScope)
+            {
+                if (!byFrom.TryGetValue(first.To, out var seconds)) continue;
+                foreach (var second in seconds)
+                {
+                    var key = (first.Id, second.Id);
+                    if (!sucCoveredPairs.Contains(key) && !sucExcluded.ContainsKey(key))
+                    {
+                        uncoveredInSomeUc.Add(key);
+                    }
+                }
+            }
+        }
+
+        // UI 全体の 1-switch ペア: UI 自身の excluded_pairs に加え、いずれかの UC で未確認扱いでない UC 対象外も引き継ぐ
+        var effectiveExcludedMap = new Dictionary<(string First, string Second), (string Reason, int Index)>();
+        var uiExcluded = BuildExcludedMap(ui.ExcludedPairs);
+        foreach (var (key, ex) in uiExcluded)
+        {
+            effectiveExcludedMap[key] = ex;
+        }
+        foreach (var (key, reason) in excludedReasonMap)
+        {
+            if (!uncoveredInSomeUc.Contains(key))
+            {
+                effectiveExcludedMap.TryAdd(key, (reason, -1));
+            }
+        }
+
+        var concreteAll = new List<ScreenTransition>();
+        foreach (var t in ui.Transitions)
+        {
+            if (t.IsConcreteInterScreen) concreteAll.Add(t);
+        }
+
+        string ScreenName(string id) => uiGraph.ScreensById.TryGetValue(id, out var sc) ? sc.Name : id;
+        string TrLabel(ScreenTransition tr) => $"{ScreenName(tr.From)} → {ScreenName(tr.To)}（{tr.Event}）";
+
+        var pairs = BuildTransitionPairs(
+            concreteAll,
+            t => t.Id,
+            t => t.From,
+            t => t.To,
+            TrLabel,
+            ScreenName,
+            coveredPairMap,
+            effectiveExcludedMap)
+            .Select(p => p.ExclusionIndex == -1 ? p with { ExclusionIndex = null } : p)
+            .ToList();
+
+        var coveredCount = 0;
+        foreach (var t in ui.Transitions)
+        {
+            if (coveredTids.Contains(t.Id)) coveredCount++;
+        }
+
+        var unscopedTransitions = ui.Transitions.Where(t => !scopedTids.Contains(t.Id)).ToList();
+        var referencedScreens = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in ui.Transitions)
+        {
+            if (!scopedTids.Contains(t.Id)) continue;
+            if (t.From != "*") referencedScreens.Add(t.From);
+            if (t.To != "*") referencedScreens.Add(t.To);
+            if (t.From == "*" && t.To == "*" && !string.IsNullOrEmpty(ui.InitialScreen))
+            {
+                referencedScreens.Add(ui.InitialScreen);
+            }
+        }
+        var unscopedScreens = ui.Screens.Where(s => !referencedScreens.Contains(s.Id)).ToList();
+
+        var report = new UiCoverageReport(
+            new UseCaseCoverageReport(coveredCount, ui.Transitions.Count, pairs, []),
+            unscopedTransitions,
+            unscopedScreens);
+        return (report, coveredTids);
+    }
+
+    /// <summary>
+    /// プロダクト全体（ビジネスレイヤー・システムレイヤー統合）の網羅状況を集計する。
+    /// ADR-24 に従い、共有される UI の画面遷移と連続2遷移ペアは UI ステートマシン全体（scope 外も含む）を分母として一度だけ数える。
     /// </summary>
     public static ProductCoverageSummary EvaluateProductCoverage(BizSpecModel model) =>
         EvaluateProductCoverage(new ModelAnalysisContext(model));
@@ -633,143 +806,53 @@ public static class CoverageEvaluator
     internal static ProductCoverageSummary EvaluateProductCoverage(ModelAnalysisContext context)
     {
         var model = context.Model;
-        var transitionCovered = new Dictionary<(int Kind, string ScopeA, string ScopeB, string Tid), bool>();
-        var pairStatus = new Dictionary<(int Kind, string ScopeA, string ScopeB, string First, string Second), PairCoverageStatus>();
 
-        void RecordTransition((int Kind, string ScopeA, string ScopeB, string Tid) key, bool covered)
-        {
-            if (transitionCovered.TryGetValue(key, out var existing))
-            {
-                if (covered && !existing) transitionCovered[key] = true;
-            }
-            else
-            {
-                transitionCovered[key] = covered;
-            }
-        }
-
-        void RecordPair((int Kind, string ScopeA, string ScopeB, string First, string Second) key, PairCoverageStatus status)
-        {
-            if (!pairStatus.TryGetValue(key, out var existing))
-            {
-                pairStatus[key] = status;
-                return;
-            }
-            if (existing == PairCoverageStatus.Covered || status == PairCoverageStatus.Covered)
-                pairStatus[key] = PairCoverageStatus.Covered;
-            else if (existing == PairCoverageStatus.Uncovered || status == PairCoverageStatus.Uncovered)
-                pairStatus[key] = PairCoverageStatus.Uncovered;
-            else
-                pairStatus[key] = PairCoverageStatus.Excluded;
-        }
-
-        static void AggregatePairs<TTransition>(
-            IReadOnlyList<TTransition> transitions,
-            Func<TTransition, string> getId,
-            Func<TTransition, string> getFrom,
-            Func<TTransition, string> getTo,
-            HashSet<(string First, string Second)> coveredPairs,
-            HashSet<(string First, string Second)> excludedPairs,
-            int kind,
-            string scopeA,
-            string scopeB,
-            Action<(int, string, string, string, string), PairCoverageStatus> recordPair)
-        {
-            var byFrom = GroupByFrom(transitions, getFrom);
-            foreach (var first in transitions)
-            {
-                if (!byFrom.TryGetValue(getTo(first), out var seconds)) continue;
-                var firstId = getId(first);
-                foreach (var second in seconds)
-                {
-                    var secondId = getId(second);
-                    var pkey = (firstId, secondId);
-                    var status = coveredPairs.Contains(pkey) ? PairCoverageStatus.Covered
-                        : excludedPairs.Contains(pkey) ? PairCoverageStatus.Excluded
-                        : PairCoverageStatus.Uncovered;
-                    recordPair((kind, scopeA, scopeB, firstId, secondId), status);
-                }
-            }
-        }
-
+        int bizCovTr = 0, bizTotTr = 0, bizCovPair = 0, bizExPair = 0, bizUncovPair = 0;
         foreach (var buc in model.BusinessUseCases)
         {
-            var coveredTids = new HashSet<string>(StringComparer.Ordinal);
-            var coveredPairs = new HashSet<(string First, string Second)>();
-            foreach (var sc in buc.Scenarios)
-            {
-                var sim = context.AnalyzeBusinessScenario(buc, sc);
-                if (sim.Errors.Count > 0) continue;
-                foreach (var tid in sim.ExecutedTransitions) coveredTids.Add(tid);
-                foreach (var p in sim.CausalPairs) coveredPairs.Add(p);
-            }
-            var excludedPairs = BuildExcludedSet(buc.ExcludedPairs);
-            foreach (var tr in buc.Transitions)
-            {
-                RecordTransition((0, buc.Id, "", tr.Id), coveredTids.Contains(tr.Id));
-            }
-            AggregatePairs(buc.Transitions, t => t.Id, t => t.From, t => t.To, coveredPairs, excludedPairs, 0, buc.Id, "", RecordPair);
+            var (report, _) = context.GetBusinessCoverage(buc);
+            bizCovTr += report.CoveredTransitions;
+            bizTotTr += report.TotalTransitions;
+            bizCovPair += report.CoveredPairs;
+            bizExPair += report.ExcludedPairs;
+            bizUncovPair += report.UncoveredPairs;
         }
+        var bizSummary = new LayerCoverageSummary(bizCovTr, bizTotTr, bizCovPair, bizExPair, bizUncovPair);
 
+        int sysCovTr = 0, sysTotTr = 0, sysCovPair = 0, sysExPair = 0, sysUncovPair = 0;
         foreach (var sys in model.Systems)
         {
+            foreach (var ui in sys.UserInterfaces)
+            {
+                var (uiReport, _) = context.GetUiCoverage(sys, ui);
+                var cov = uiReport.Coverage;
+                sysCovTr += cov.CoveredTransitions;
+                sysTotTr += cov.TotalTransitions;
+                sysCovPair += cov.CoveredPairs;
+                sysExPair += cov.ExcludedPairs;
+                sysUncovPair += cov.UncoveredPairs;
+            }
             foreach (var suc in sys.SystemUseCases)
             {
-                var ui = context.ResolveUi(sys, suc);
-                var scopeSet = suc.Kind == "user" ? suc.Scope.ToHashSet(StringComparer.Ordinal) : null;
-                var coveredTids = new HashSet<string>(StringComparer.Ordinal);
-                var coveredPairs = new HashSet<(string First, string Second)>();
-                foreach (var sc in suc.Scenarios)
-                {
-                    var analysis = context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet);
-                    if (analysis.Errors.Count > 0) continue;
-                    foreach (var tid in analysis.ExecutedTransitions) coveredTids.Add(tid);
-                    foreach (var p in analysis.CausalPairs) coveredPairs.Add(p);
-                }
-                var excludedPairs = BuildExcludedSet(suc.ExcludedPairs);
-
-                if (suc.Kind == "service")
-                {
-                    foreach (var tr in suc.Transitions)
-                    {
-                        RecordTransition((1, sys.Id, suc.Id, tr.Id), coveredTids.Contains(tr.Id));
-                    }
-                    AggregatePairs(suc.Transitions, t => t.Id, t => t.From, t => t.To, coveredPairs, excludedPairs, 1, sys.Id, suc.Id, RecordPair);
-                }
-                else
-                {
-                    var uiId = suc.Ui ?? "";
-                    foreach (var tid in scopeSet!)
-                    {
-                        RecordTransition((2, sys.Id, uiId, tid), coveredTids.Contains(tid));
-                    }
-                    if (ui is not null)
-                    {
-                        var concreteScope = new List<ScreenTransition>();
-                        foreach (var t in ui.Transitions)
-                        {
-                            if (scopeSet.Contains(t.Id) && t.IsConcreteInterScreen)
-                                concreteScope.Add(t);
-                        }
-                        AggregatePairs(concreteScope, t => t.Id, t => t.From, t => t.To, coveredPairs, excludedPairs, 2, sys.Id, uiId, RecordPair);
-                    }
-                }
+                if (suc.Kind != "service") continue;
+                var (report, _) = context.GetSystemCoverage(sys, suc);
+                sysCovTr += report.CoveredTransitions;
+                sysTotTr += report.TotalTransitions;
+                sysCovPair += report.CoveredPairs;
+                sysExPair += report.ExcludedPairs;
+                sysUncovPair += report.UncoveredPairs;
             }
         }
+        var sysSummary = new LayerCoverageSummary(sysCovTr, sysTotTr, sysCovPair, sysExPair, sysUncovPair);
 
-        var covTr = 0;
-        foreach (var v in transitionCovered.Values) if (v) covTr++;
-        int covPair = 0, exPair = 0, uncovPair = 0;
-        foreach (var s in pairStatus.Values)
-        {
-            switch (s)
-            {
-                case PairCoverageStatus.Covered: covPair++; break;
-                case PairCoverageStatus.Excluded: exPair++; break;
-                default: uncovPair++; break;
-            }
-        }
-        return new ProductCoverageSummary(covTr, transitionCovered.Count, covPair, exPair, uncovPair);
+        return new ProductCoverageSummary(
+            bizCovTr + sysCovTr,
+            bizTotTr + sysTotTr,
+            bizCovPair + sysCovPair,
+            bizExPair + sysExPair,
+            bizUncovPair + sysUncovPair,
+            bizSummary,
+            sysSummary);
     }
 
     /// <summary>

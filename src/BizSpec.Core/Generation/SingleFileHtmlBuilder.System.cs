@@ -87,7 +87,7 @@ public sealed partial class SingleFileHtmlBuilder
 
         sb.Append("<section class=\"section\"><h2>システム一覧</h2>");
         sb.Append(RenderTable(
-            ["システム", "概要", "担う作業", "構成"],
+            ["システム", "概要", "担う作業", "構成", "網羅状況"],
             ctx.OrderedSystems.Select(sys =>
             {
                 var refinedTaskNames = sys.SystemUseCases
@@ -95,12 +95,34 @@ public sealed partial class SingleFileHtmlBuilder
                     .Select(s => tasksById.TryGetValue(s.Refines, out var t) ? t.Name : s.Refines)
                     .ToList();
                 var tasksText = refinedTaskNames.Count > 0 ? SvgHelper.Esc(string.Join("、", refinedTaskNames)) : "—";
+                int sysCovTr = 0, sysTotTr = 0, sysCovPairs = 0, sysExPairs = 0, sysUncovPairs = 0;
+                foreach (var ui in sys.UserInterfaces)
+                {
+                    var (uiCov, _) = ctx.Analysis.GetUiCoverage(sys, ui);
+                    sysCovTr += uiCov.Coverage.CoveredTransitions;
+                    sysTotTr += uiCov.Coverage.TotalTransitions;
+                    sysCovPairs += uiCov.Coverage.CoveredPairs;
+                    sysExPairs += uiCov.Coverage.ExcludedPairs;
+                    sysUncovPairs += uiCov.Coverage.UncoveredPairs;
+                }
+                foreach (var suc in sys.SystemUseCases)
+                {
+                    if (suc.Kind != "service") continue;
+                    var (scCov, _) = ctx.Analysis.GetSystemCoverage(sys, suc);
+                    sysCovTr += scCov.CoveredTransitions;
+                    sysTotTr += scCov.TotalTransitions;
+                    sysCovPairs += scCov.CoveredPairs;
+                    sysExPairs += scCov.ExcludedPairs;
+                    sysUncovPairs += scCov.UncoveredPairs;
+                }
+                var sysSummary = new LayerCoverageSummary(sysCovTr, sysTotTr, sysCovPairs, sysExPairs, sysUncovPairs);
                 return new[]
                 {
                     $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}\">{SvgHelper.Esc(sys.Name)}</a>",
                     Editable(sys.Summary, sys.SourceFile, ["summary"], isDevMode),
                     tasksText,
                     $"<span class=\"nowrap\">UI {sys.UserInterfaces.Count} / UC {sys.SystemUseCases.Count}</span>",
+                    FormatLayerCoverageCell(sysSummary),
                 };
             }),
             firstColName: true));
@@ -153,12 +175,19 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append("<section class=\"section\"><h2>ユーザーインターフェース</h2>");
             sb.Append(RenderTable(
-                ["ユーザーインターフェース", "説明", "画面数"],
-                sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal).Select(u => new[]
+                ["ユーザーインターフェース", "説明", "画面数", "網羅状況"],
+                sys.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal).Select(u =>
                 {
-                    $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(u.Id)}\">{SvgHelper.Esc(u.Name)}</a>",
-                    Editable(u.Description, u.SourceFile, ["description"], isDevMode),
-                    u.Screens.Count.ToString(),
+                    var (uiCov, _) = ctx.Analysis.GetUiCoverage(sys, u);
+                    var ucCount = sys.SystemUseCases.Count(s => s.Kind == "user" && string.Equals(s.Ui, u.Id, StringComparison.Ordinal));
+                    var cell = FormatUiCoverageSummaryCell(uiCov.Coverage, ucCount, uiCov.UnscopedTransitions.Count);
+                    return new[]
+                    {
+                        $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/ui/{SvgHelper.Esc(u.Id)}\">{SvgHelper.Esc(u.Name)}</a>",
+                        Editable(u.Description, u.SourceFile, ["description"], isDevMode),
+                        u.Screens.Count.ToString(),
+                        cell,
+                    };
                 }),
                 firstColName: true));
             sb.Append("</section>");
@@ -181,8 +210,12 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("</header>");
 
         sb.Append("<section class=\"section\">");
+        var (uiCov, uiCoveredTids) = ctx.Analysis.GetUiCoverage(sys, ui);
         var prepared = _stateMachine.Prepare(ui, isScoped: false);
-        sb.Append(RenderDiagramCard($"stm {ui.Name}", _stateMachine.RenderPrepared(prepared, useSharedMarkers: true), ""));
+        sb.Append(RenderDiagramCard(
+            $"stm {ui.Name}",
+            _stateMachine.RenderPrepared(prepared, coveredTransitions: uiCoveredTids, useSharedMarkers: true),
+            RenderCoverageBadges(uiCov.Coverage)));
 
         var commonOps = new List<ScreenTransition>();
         var globalNavs = new List<ScreenTransition>();
@@ -263,6 +296,7 @@ public sealed partial class SingleFileHtmlBuilder
                 firstColName: true));
         }
 
+        sb.Append(RenderUiCoverageDetails(uiCov, ui.SourceFile, isDevMode));
         sb.Append(RenderInputValidationCoverage(uiIndex.CoverageEntries, ui));
         sb.Append("</section>");
         return sb.ToString();
@@ -343,7 +377,7 @@ public sealed partial class SingleFileHtmlBuilder
             var messagesById = uiGraph.SpecIndexByScreenId.TryGetValue(screen.Id, out var specIndex)
                 ? specIndex.MessagesById
                 : spec.Messages.ToFirstById(m => m.Id);
-            AppendScreenItemRows(rows, spec.Items, [], "", spec, messagesById, confirmations, isDevMode);
+            AppendScreenItemRows(rows, spec.Items, [], "", spec, messagesById, confirmations, ctx.Analysis.ObjectsById, isDevMode);
             sb.Append(RenderTable(
                 ["No.", "項目名", "区分", "コントロール", "ビジネスオブジェクト・属性", "型", "桁", "必須", "初期値", "入力チェック", "説明"],
                 rows));
@@ -486,6 +520,7 @@ public sealed partial class SingleFileHtmlBuilder
         ScreenSpec spec,
         Dictionary<string, ScreenMessage> messagesById,
         Dictionary<(string Item, string Validation), List<string>> confirmations,
+        Dictionary<string, BusinessObject> objectsById,
         bool isDevMode)
     {
         for (var i = 0; i < items.Count; i++)
@@ -498,7 +533,7 @@ public sealed partial class SingleFileHtmlBuilder
 
             var objectCell = string.IsNullOrEmpty(item.Object)
                 ? "—"
-                : SvgHelper.Esc(item.Object) + (string.IsNullOrEmpty(item.Attribute) ? "" : " / " + SvgHelper.Esc(item.Attribute));
+                : ObjectLink(item.Object, objectsById) + (string.IsNullOrEmpty(item.Attribute) ? "" : " / " + SvgHelper.Esc(item.Attribute));
             var validationCell = item.Validations.Count == 0
                 ? "—"
                 : "<ul class=\"plain\">" + string.Concat(item.Validations.Select((v, vi) =>
@@ -533,7 +568,7 @@ public sealed partial class SingleFileHtmlBuilder
             ]);
             if (item.Items.Count > 0)
             {
-                AppendScreenItemRows(rows, item.Items, path, number, spec, messagesById, confirmations, isDevMode);
+                AppendScreenItemRows(rows, item.Items, path, number, spec, messagesById, confirmations, objectsById, isDevMode);
             }
         }
     }

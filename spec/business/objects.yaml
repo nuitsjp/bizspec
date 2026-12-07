@@ -32,6 +32,7 @@ objects:
     state_axes:
       - id: agreement
         name: 合意状態
+        initial_state: unagreed
         states:
           - id: unagreed
             name: 未合意
@@ -69,11 +70,21 @@ objects:
   - id: coverage-report
     name: 網羅状況
     group: モデル全体・成果物
-    description: シナリオで確かめた経路の数と、まだ確かめていない遷移の一覧。論理モデルから毎回同じ結果を求める。
+    description: シナリオで確かめた遷移・連続する2遷移・横断指標の数と、まだ確かめていない項目の一覧。論理モデルから毎回同じ結果を求める。
     relations:
       - to: logical-model
         kind: dependency
         label: 評価対象
+        multiplicity: "1"
+
+  - id: test-cases
+    name: 抽象テストケース（CSV）
+    group: モデル全体・成果物
+    description: システムシナリオの手順・入力値・期待する応答を書き出した CSV ファイル。テスト管理ツールや実テストからモデルの ID で参照できる。
+    relations:
+      - to: logical-model
+        kind: dependency
+        label: 生成元
         multiplicity: "1"
 
   # ===== ビジネスレイヤー =====
@@ -86,6 +97,7 @@ objects:
       - name: 概要
       - name: きっかけ
       - name: 事前条件
+      - name: 対象外ペア
     relations:
       - to: task-transition
         kind: composition
@@ -304,10 +316,15 @@ objects:
       - name: 概要
       - name: きっかけ
       - name: 事前条件
+      - name: 対象外ペア
     relations:
       - to: system-use-case-scenario
         kind: composition
         label: 持つ
+        multiplicity: "0..*"
+      - to: business-object
+        kind: association
+        label: 参照
         multiplicity: "0..*"
 
   - id: user-use-case
@@ -387,12 +404,15 @@ objects:
     attributes:
       - name: 入力後の画面遷移
       - name: 値
-      - name: 確かめる入力チェック
     relations:
       - to: screen-item
         kind: association
         label: 入力する
         multiplicity: "1"
+      - to: item-validation
+        kind: association
+        label: 確かめる
+        multiplicity: "0..1"
 
   - id: user-interface
     name: ユーザーインターフェース
@@ -450,7 +470,6 @@ objects:
       - name: コントロール
       - name: 型・桁
       - name: 必須・初期値
-      - name: 入力チェック
       - name: 子項目
     relations:
       - to: business-object
@@ -461,6 +480,23 @@ objects:
         kind: association
         label: 起こす
         multiplicity: "0..*"
+      - to: item-validation
+        kind: composition
+        label: 持つ
+        multiplicity: "0..*"
+
+  - id: item-validation
+    name: 入力チェック
+    group: システムレイヤー
+    description: 入力の画面項目に課す規則。違反時に表示するメッセージを指し、シナリオで確かめない場合は理由を書いて対象外にできる。
+    attributes:
+      - name: 規則
+      - name: 対象外理由
+    relations:
+      - to: screen-message
+        kind: association
+        label: 表示する
+        multiplicity: "0..1"
 
   - id: screen-message
     name: メッセージ
@@ -473,9 +509,10 @@ objects:
   - id: screen-transition
     name: 画面遷移
     group: システムレイヤー
-    description: アクターの操作（イベント）で起こる画面間の遷移。
+    description: アクターの操作（イベント）で起こる画面遷移。全画面共通の内部遷移・ローカル遷移と画面間の遷移を表す。
     attributes:
       - name: イベント
+      - name: システムの振る舞い
     relations:
       - to: screen
         kind: association

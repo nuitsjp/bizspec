@@ -450,13 +450,14 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append('\n');
         if (isDevMode)
         {
-            sb.Append("<div class=\"banner-stack\">\n  <div id=\"error-banner\" class=\"error-banner\" hidden></div>\n  <div id=\"warning-banner\" class=\"warning-banner\" hidden></div>\n</div>\n");
-            if (diagnostics is not null && (diagnostics.Errors.Count > 0 || diagnostics.Warnings.Count > 0))
+            sb.Append("<div class=\"banner-stack\">\n  <div id=\"error-banner\" class=\"error-banner\" hidden></div>\n  <div id=\"warning-banner\" class=\"warning-banner\" hidden></div>\n  <div id=\"info-banner\" class=\"info-banner\" hidden></div>\n</div>\n");
+            if (diagnostics is not null && (diagnostics.Errors.Count > 0 || diagnostics.Warnings.Count > 0 || diagnostics.Infos.Count > 0))
             {
                 var diagJson = JsonSerializer.Serialize(new
                 {
                     errors = diagnostics.Errors.Select(e => new { e.FilePath, e.Element, e.Message }),
                     warnings = diagnostics.Warnings.Select(w => new { w.FilePath, w.Element, w.Message }),
+                    infos = diagnostics.Infos.Select(i => new { i.FilePath, i.Element, i.Message }),
                 }, CamelJsonOptions);
                 sb.Append($"<span hidden data-initial-diagnostics=\"{SvgHelper.Esc(diagJson)}\"></span>\n");
             }

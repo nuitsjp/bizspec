@@ -636,6 +636,12 @@ internal static partial class YamlSourceTree
                 maxEnd = Math.Max(maxEnd, ComputeEnd(text, item));
             return maxEnd;
         }
+        if (node is YamlSourceScalar { Style: ScalarStyle.Literal or ScalarStyle.Folded })
+        {
+            var end = Math.Clamp(node.EndIndex, node.StartIndex, text.Length);
+            while (end > node.StartIndex && text[end - 1] is '\n' or '\r') end--;
+            return end;
+        }
         return node.EndIndex;
     }
 
@@ -929,6 +935,14 @@ internal static partial class YamlSourceTree
     {
         if (cs.Tag == "tag:yaml.org,2002:str")
             return FormatScalar(cs.Value, "");
+
+        if (!string.IsNullOrEmpty(cs.Tag))
+        {
+            var tagPrefix = cs.Tag.StartsWith("tag:yaml.org,2002:", StringComparison.Ordinal)
+                ? "!!" + cs.Tag["tag:yaml.org,2002:".Length..]
+                : $"!<{cs.Tag}>";
+            return $"{tagPrefix} {FormatScalar(cs.Value, "")}";
+        }
 
         if (cs.Style is ScalarStyle.Plain or ScalarStyle.Any)
         {

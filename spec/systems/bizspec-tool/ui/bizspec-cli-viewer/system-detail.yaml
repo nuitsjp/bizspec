@@ -87,3 +87,8 @@ items:
         name: 画面数
         kind: display
         type: 整数
+      - id: ui-coverage
+        name: 網羅状況
+        kind: display
+        object: coverage-report
+        description: ユーザーインターフェース全体の遷移網羅と連続する2遷移の件数を表示する。

@@ -32,7 +32,7 @@
 
 ## 2. 参照と命名の規約
 
-- 文字コード: UTF-8（BOM なし）、改行 LF。
+- 文字コード・拡張子: UTF-8（BOM なし）、改行 LF、モデルファイルの拡張子は小文字の `.yaml` とする（`.yml` や大文字の `.YAML` は読み込みエラーとする）。
 - 論理 ID: 小文字英数字とハイフン（kebab-case、例：`validate-model`）。遷移 ID も `t1` のような連番ではなくシナリオの `path` を読んだだけで流れが伝わる意味のある名前（例：`start-design`、`revise-business`）を使うことを推奨する。
 - 一意性: 種別（actor / object / task / business-use-case / system / ui / system-use-case）ごとに論理モデル全体で一意とする。遷移 ID・節点 ID・シナリオ ID・画面項目 ID・メッセージ ID は所属ファイル内で一意とする。画面項目 ID は入れ子の深さによらず画面仕様のファイル内で一意とする。
 - ファイル名・ディレクトリー名一致: 1ファイル1定義のファイル（`tasks/`、`use-cases/`、`ui/`、`ui/<ui-id>/`）では拡張子を除いたファイル名と `id` を一致させ、`systems/<system-id>/system.yaml` では親ディレクトリー名と `id` を一致させる。画面仕様のディレクトリー名は同じ `ui/` にあるユーザーインターフェースの `id` と一致させる。
@@ -79,6 +79,7 @@ objects:
     state_axes:                       # 省略可（状態を持たない場合）
       - id: <axis-id>
         name: <軸の表示名>
+        initial_state: <state-id>     # 省略可（この状態軸の初期状態。ADR-58）
         states:
           - id: <state-id>
             name: <状態の表示名>
@@ -124,11 +125,11 @@ preconditions:                        # 省略可
 nodes:
   - id: <node-id>
     kind: start | end | fork | join | task
-    task: <task-id>                   # kind: task のとき必須（1 BUC 内で重複不可）
-    name: <終点名>                    # kind: end のとき必須
-    postconditions:                   # kind: end のとき任意
+    task: <task-id>                   # kind: task のとき必須（1 BUC 内で重複不可）、それ以外は不可
+    name: <終点名>                    # kind: end のとき必須、それ以外は不可
+    postconditions:                   # kind: end のとき任意、それ以外は不可
       - <事後条件>
-    state_changes:                    # kind: end のとき任意
+    state_changes:                    # kind: end のとき任意、それ以外は不可
       - object: <object-id>
         axis: <axis-id>
         state: <state-id>
@@ -185,6 +186,11 @@ transitions:
     event: <アクターの操作・イベント>  # 必要に応じ [ガード] を含める
     effect: <システムの振る舞い>       # 省略可（指定時は図上に「event / effect」で描画）
     to: <screen-id> | "*"             # to: "*" は from: "*" の内部遷移のみ指定可
+
+excluded_pairs:                       # 省略可（UI 全体の画面間連続2遷移のうち意図的にシナリオ化しない組と理由。ADR-57）
+  - first: <transition-id>
+    second: <transition-id>           # first.to == second.from を満たす画面間遷移同士の組
+    reason: <対象外とする合意理由>     # 必須
 ```
 
 ### `systems/<system-id>/ui/<ui-id>/<screen-id>.yaml`（画面仕様）
@@ -240,9 +246,9 @@ objects:                              # 省略可
 nodes:
   - id: <node-id>
     kind: start | end | action | decision | merge
-    name: <処理名>                    # kind: action のとき必須
-    description: <処理の説明>         # kind: action のとき必須（空白のみ不可）
-    outcome: <outcome-id>             # kind: end のとき必須（refines 先作業の作業結果）
+    name: <処理名・分岐名>            # kind: action のとき必須、kind: decision のとき任意、それ以外は不可
+    description: <処理の説明>         # kind: action のとき必須（空白のみ不可）、それ以外は不可
+    outcome: <outcome-id>             # kind: end のとき必須（refines 先作業の作業結果）、それ以外は不可
 
 transitions:
   - id: <transition-id>
@@ -356,19 +362,20 @@ views:
 
 ## 6. 構造検証の基本規則
 
-1. すべての外部参照（`actor`, `object`, `axis`, `state`, `extends`, `relations[].to`, `task`, `outcome`, `refines`, `ui`, `scope`, `entry`）と内部参照（`from`, `to`, `path`）が定義済み要素を指している。ユーザーユースケースの `ui` は同一システム内のユーザーインターフェースを指し、ビジネスオブジェクトの継承（`extends`）に循環がない。
-2. 1ファイル1定義のファイル名と `id`、および `systems/<system-id>/system.yaml` の親ディレクトリー名と `id` が一致している。
+1. すべての外部参照（`actor`, `object`, `axis`, `state`, `initial_state`, `extends`, `relations[].to`, `task`, `outcome`, `refines`, `ui`, `scope`, `entry`）と内部参照（`from`, `to`, `path`）が定義済み要素を指している。ユーザーユースケースの `ui` は同一システム内のユーザーインターフェースを指し、ビジネスオブジェクトの継承（`extends`）に循環がない。
+2. 1ファイル1定義のファイル名と `id`、および `systems/<system-id>/system.yaml` の親ディレクトリー名と `id` が一致している。モデルファイルの拡張子は小文字の `.yaml` である。
 3. 1つのビジネスユースケースに同じ `task` は 1回しか現れない（ADR-09）。
 4. `from` が作業節点のとき、`outcome` はその作業に定義された作業結果であり、各作業結果から出る遷移はビジネスユースケースごとに**ちょうど1本**ある（ADR-11）。
-5. 始点（`start`）へ入る遷移と終点（`end`）から出る遷移は存在しない。ビジネスユースケースでは、始点は出力1本以上、終点と作業は入力1本以上、並行分岐（`fork`）は入力1本以上かつ出力2本以上、並行合流（`join`）は入力2本以上かつ出力ちょうど1本とする。サービスユースケースでは、開始は出力1本以上、終了は入力1本以上、処理（`action`）は入力1本以上かつ出力ちょうど1本、分岐（`decision`）は入力1本以上かつ出力2本以上、合流（`merge`）は入力2本以上かつ出力ちょうど1本とする。
+5. 始点（`start`）はユースケースごとに**ちょうど1つ**存在し、始点へ入る遷移と終点（`end`）から出る遷移は存在しない。始点から出る遷移は**ちょうど1本**とし、すべての節点が始点から到達できる。ビジネスユースケースでは、終点と作業は入力1本以上、並行分岐（`fork`）は入力1本以上かつ出力2本以上、並行合流（`join`）は入力2本以上かつ出力ちょうど1本とする。サービスユースケースでは、終了は入力1本以上、処理（`action`）は入力1本以上かつ出力ちょうど1本、分岐（`decision`）は入力1本以上かつ出力2本以上、合流（`merge`）は入力2本以上かつ出力ちょうど1本とする。
 6. シナリオの `path` は空でなく、`start` から始まり `end` で終わる実行可能な遷移列になっている。並行分岐（`fork`）と並行合流（`join`）を含む場合はトークン実行モデルで検証し、全入力枝が完了していない合流や未完了の枝を残した終了は構造エラーとする（ADR-41）。
 7. システムユースケースの `refines` は、種別が一致する作業（`service` → サービス作業、`user` → ユーザー作業）を 1対1 で指す（ADR-19）。対応するシステムユースケースが存在しないユーザー作業・サービス作業は情報（`Info`）として示す。
 8. システムユースケースシナリオの `outcome` は `refines` 先作業に定義された作業結果である。サービスユースケースでは `path` の終端 `end` 節点の `outcome` と一致し、すべての作業結果がいずれかの `end` 節点に対応している。
-9. ユーザーユースケースの `entry` は `scope` に含まれ、シナリオの `path` はすべて `scope` 内の画面遷移からなり、`entry` から始まる連続した画面遷移列である。全画面共通の内部遷移（`from: "*"` かつ `to: "*"`）は現在の画面を維持したまま任意の画面から発火でき、`from != "*"` で `to: "*"` を指定した場合は構造エラーとする。
-10. システムユースケースシナリオの `steps` 各項目は `actor` と `system` の少なくとも一方を記述する。
-11. `excluded_pairs` の各項目は定義済みの連続する遷移（`first.to == second.from`）を指し、重複がなく、除外理由（`reason`）を持つ。ユーザーユースケースでは `scope` 内の画面間遷移（`from != "*"` かつ `to != "*"` かつ `from != to`）同士の組だけを指定できる。
+9. ユーザーユースケースの `entry` は `scope` に含まれ、シナリオの `path` はすべて `scope` 内の画面遷移からなり、`entry` から始まる連続した画面遷移列である。全画面共通の内部遷移（`from: "*"` かつ `to: "*"`）は現在の画面を維持したまま任意の画面から発火でき、`from != "*"` で `to: "*"` を指定した場合は構造エラーとする。どのユーザーユースケースの `scope` にも属さない画面遷移や画面がある場合は、情報（`Info`）として示す（ADR-57）。
+10. システムユースケースシナリオの `steps` 各項目は `actor` と `system` の少なくとも一方を記述し、記述した項目に空白だけの値は許可しない。
+11. `excluded_pairs` の各項目は定義済みの連続する遷移（`first.to == second.from`）を指し、重複がなく、除外理由（`reason`）を持つ。ユーザーユースケースでは `scope` 内の画面間遷移（`from != "*"` かつ `to != "*"` かつ `from != to`）同士の組だけを、ユーザーインターフェースではその UI 内の画面間遷移同士の組だけを指定できる（ADR-57）。
 12. 画面仕様の `id` は同じユーザーインターフェースの画面を指し、1つの画面に画面仕様は1つだけある。画面項目の `object` と `attribute` は定義済みのビジネスオブジェクトとその属性（継承元を含む）を指す。入力チェックの `message` は同じ画面仕様のメッセージを指す。操作の画面項目の `transitions` は同じユーザーインターフェースの画面遷移で、遷移元がその画面か `"*"` である。入力チェックの `id` は画面項目の中で一意である。`image` のファイルは存在し、読み込める。
-13. ビジネスオブジェクトの属性名はビジネスオブジェクトごとに重複しない。
+13. ビジネスオブジェクトの属性名はビジネスオブジェクトごとに重複しない。作業の `precondition_states` で同じ状態軸を重複指定せず、作業結果や業務終点の `state_changes` で同じ `(object, axis)` の組を重複指定しない。作業結果の `state_changes` に指定するビジネスオブジェクトは、その作業の `objects` に `create` または `update` で定義されている（ADR-58）。
 14. シナリオの入力値の `transition` は `path` に含まれる。`path` に複数回あるときは `occurrence` で何回目かを指定する。入力する画面は画面仕様を持ち、`item` はその画面仕様にある入力の画面項目を指す。同じ回の入力値で同じ画面項目を繰り返さない。`violates` はその画面項目の入力チェックを指す。
 15. 画面仕様のある画面から出る画面遷移に、それを起こす操作の画面項目がないときと、画面遷移を指さない操作の画面項目があるときは、情報（`Info`）として示す（ADR-46）。
 16. 入力チェックの `excluded` は空でない理由である。`excluded` を持つ入力チェックに違反する入力値がシナリオにあるときは、`excluded` を削除できることを情報（`Info`）として示す（ADR-49）。
+17. `layouts/class-diagram.yaml` に未定義のグループ名やビジネスオブジェクト ID があるときは、警告（`Warning`）として示す。

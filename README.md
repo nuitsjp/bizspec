@@ -31,7 +31,10 @@ mise run spec:screens
 # テスト実行
 mise run test
 
-# CI 相当の一括検証（ビルド・テスト・検証・書き出し）
+# 文書とモデルの禁止用語チェック
+mise run docs:check
+
+# CI 相当の一括検証（ビルド・テスト・検証・書き出し・用語チェック）
 mise run ci
 ```
 
@@ -53,13 +56,12 @@ mise run ci
 | 文書 | 内容 |
 |---|---|
 | [目的と保証範囲](docs/purpose.md) | 何のためのツールか、何を保証しないか |
-| [概念モデル](docs/concept-model.md) | 概念の定義、構造の規則 |
-| [概念モデルの図](docs/concept-overview/bizspec-concept-overview.html) | 構想時のクラス図と、経費精算を題材にした仕様書の記述例。`mise run docs:overview` で生成する |
+| [概念モデル](docs/concept-model.md) | 構成方針、実装ビューとの対応、構造と網羅の規則 |
 | [決定記録](docs/decisions.md) | 決定とその理由、採用しなかった案 |
 | [未決事項](docs/open-issues.md) | これから決める事項 |
 | [モデルの記述形式](docs/model-format.md) | 論理モデル（SSOT）のファイル分割・参照規約・YAMLスキーマ |
 | [モデルの記述・検証・保存](docs/model-validation.md) | JSON Schemaの適用、エディター補完、経路解釈、保存時の検証と競合検出 |
-| [レビューチェックリスト](docs/review-checklist.md) | 仕様書・記述例・概念モデル図の点検項目 |
-| [bizspec自身の論理モデル](spec/bizspec.yaml) | bizspecの記述形式で作成したbizspec自身のSSOT |
+| [レビューチェックリスト](docs/review-checklist.md) | 仕様書・モデル・図の点検項目 |
+| [bizspec自身の論理モデル](spec/bizspec.yaml) | bizspecの記述形式で作成したbizspec自身のSSOT（概念の定義・クラス図・仕様書記述例） |
 
 文書の中で、決定していない事項には【提案】【未決】と書いています。表記のないものは決定済みです。

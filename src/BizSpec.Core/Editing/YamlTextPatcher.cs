@@ -215,6 +215,18 @@ public sealed class YamlTextPatcher
                         end--;
                     }
 
+                    // 空のタグ/アンカー付きスカラーの後ろに行末コメントが続く場合（例: "summary: !!str # comment"）はコメントを保持する
+                    if (string.IsNullOrEmpty(scalar.Value)
+                        && (!string.IsNullOrEmpty(scalar.Tag) || !string.IsNullOrEmpty(scalar.Anchor)))
+                    {
+                        var commentStart = start;
+                        while (commentStart < end && workingText[commentStart] is ' ' or '\t') commentStart++;
+                        if (commentStart < end && workingText[commentStart] == '#')
+                        {
+                            end = start;
+                        }
+                    }
+
                     // Reject accidental trailing comment capture on plain scalars
                     var originalSlice = workingText[start..end];
                     var trimmedEnd = end;

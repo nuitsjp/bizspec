@@ -349,8 +349,18 @@ public sealed class ModelLoader
 
             foreach (var filePath in files)
             {
-                yamlFileNames.Add(Path.GetFileName(filePath));
+                var fileName = Path.GetFileName(filePath);
+                yamlFileNames.Add(fileName);
                 var rel = ToRelativePosix(fullRoot, filePath);
+                if (!fileName.EndsWith(".yaml", StringComparison.Ordinal))
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Error,
+                        rel,
+                        "",
+                        "モデルファイルの拡張子は小文字の '.yaml' にしてください。"));
+                    continue;
+                }
                 var entity = DeserializeFile<T>(rel, filePath, diagnostics);
                 if (entity is null) continue;
 

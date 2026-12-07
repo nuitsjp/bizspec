@@ -38,3 +38,8 @@ items:
         kind: display
         type: 文字列
         description: ユーザーインターフェースとシステムユースケースの件数を表示する。
+      - id: system-coverage
+        name: 網羅状況
+        kind: display
+        object: coverage-report
+        description: システム全体の遷移網羅と連続する2遷移の件数を表示する。

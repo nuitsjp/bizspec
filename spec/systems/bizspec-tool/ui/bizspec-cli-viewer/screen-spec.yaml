@@ -66,7 +66,7 @@ items:
       - id: item-object
         name: ビジネスオブジェクト・属性
         kind: display
-        description: 「ビジネスオブジェクト ID / 属性名」の形で表示する。
+        description: ビジネスオブジェクト名と属性名を表示する。ビジネスオブジェクト名を選ぶと、そのビジネスオブジェクトのページを開く。
       - id: item-type
         name: 型
         kind: display
@@ -91,8 +91,8 @@ items:
       - id: item-validations
         name: 入力チェック
         kind: display
-        object: screen-item
-        attribute: 入力チェック
+        object: item-validation
+        attribute: 規則
         description: チェックの内容と括弧で囲んだチェックの ID、その下に参照するメッセージの ID と文言を表示する。その下に、違反する入力値でそのチェックを確かめるシナリオを表示する。
         items:
           - id: check-scenario

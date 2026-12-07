@@ -198,4 +198,57 @@ public sealed class YamlPatcherTests : IDisposable
         Assert.Equal("first\nsecond", reloaded.Views["all"].Edges[0].Label);
         Assert.Equal(150, reloaded.Views["all"].Nodes["a"].X);
     }
+
+    [Fact]
+    public void ClassDiagramLayoutPatcher_PreservesNewlineAfterBlockScalarAndTypedTagOnAliasDetach()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "bizspec-block-layout-" + Guid.NewGuid().ToString("N"));
+        _tempDirs.Add(root);
+        var layoutDir = Path.Combine(root, "layouts");
+        Directory.CreateDirectory(layoutDir);
+        var layoutPath = Path.Combine(layoutDir, "class-diagram.yaml");
+        File.WriteAllText(layoutPath, """
+            views:
+              all:
+                nodes:
+                  a:
+                    x: 100
+                    y: 100
+                  b:
+                    x: 400
+                    y: 100
+                edges:
+                  - &e1
+                    from: a
+                    to: b
+                    hide: !!bool "false"
+                    label: |
+                      複数行ラベル
+                    points: [[200, 100]]
+                  - *e1
+            """);
+
+        var patcher = new ClassDiagramLayoutPatcher();
+        var res = patcher.ApplyUpdate(root, new ClassDiagramLayoutUpdateRequest(
+            "all",
+            new Dictionary<string, NodeLayoutUpdate> { ["a"] = new(120, 100), ["b"] = new(420, 100) },
+            ExpectedVersion: FileRevision.Read(layoutPath)));
+
+        Assert.True(res.Success, res.ErrorMessage);
+        var written = File.ReadAllText(layoutPath);
+        var diags = BizSpec.Core.Loading.YamlSchemaValidator.Validate("layouts/class-diagram.yaml", written);
+        Assert.Empty(diags);
+    }
+
+    [Fact]
+    public void PatchText_EmptyTaggedScalarWithInlineComment_PreservesCommentAndValidYaml()
+    {
+        var yaml = "schema_version: \"0.1\"\nname: sample\nsummary: !!str # inline comment\n";
+        var patcher = new YamlTextPatcher();
+        var patched = patcher.PatchText(yaml, ["summary"], "追記概要", out var err);
+
+        Assert.Null(err);
+        Assert.NotNull(patched);
+        Assert.Contains("summary: !!str 追記概要 # inline comment", patched);
+    }
 }

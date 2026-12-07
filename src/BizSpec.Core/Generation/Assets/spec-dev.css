@@ -12,6 +12,9 @@
 .warning-banner{background:var(--warn-soft);border-bottom:2px solid var(--warn);color:#78350f;padding:10px 20px;font-size:13px}
 .warning-banner h4{margin:0 0 6px;font-size:13.5px;color:#b45309}
 .warning-banner ul{margin:0;padding-left:18px}
+.info-banner{background:#f0f9ff;border-bottom:1px solid #bae6fd;color:#0c4a6e;padding:6px 20px;font-size:12.5px}
+.info-banner summary{cursor:pointer;font-weight:600;color:#0369a1}
+.info-banner ul{margin:6px 0 4px;padding-left:18px}
 .edit-only{display:none}
 body.is-edit-mode .edit-only{display:inline}
 body.is-edit-mode .view-only{display:none}

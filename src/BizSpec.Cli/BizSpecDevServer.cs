@@ -138,6 +138,8 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
             var etag = $"\"{image.ContentHash}\"";
             ctx.Response.Headers.ETag = etag;
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            ctx.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
             var requestedVersion = ctx.Request.Query["v"].FirstOrDefault();
             ctx.Response.Headers.CacheControl = string.Equals(requestedVersion, image.ContentHash, StringComparison.Ordinal)
                 ? "public, max-age=31536000, immutable"

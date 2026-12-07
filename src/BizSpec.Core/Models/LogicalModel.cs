@@ -164,6 +164,7 @@ public sealed class StateAxis
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    public string? InitialState { get; set; }
     public List<ObjectState> States { get; set; } = [];
 }
 
@@ -272,6 +273,7 @@ public sealed class UserInterface
     public string InitialScreen { get; set; } = "";
     public List<Screen> Screens { get; set; } = [];
     public List<ScreenTransition> Transitions { get; set; } = [];
+    public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     [YamlIgnore, JsonIgnore] public List<ScreenSpec> ScreenSpecs { get; set; } = [];
     [YamlIgnore, JsonIgnore] public string SystemId { get; set; } = "";
     [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";

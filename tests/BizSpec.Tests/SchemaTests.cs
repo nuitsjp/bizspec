@@ -256,4 +256,29 @@ public sealed class SchemaTests
             Assert.DoesNotContain("\"$id\": \"https://", schemaText);
         }
     }
+
+    [Fact]
+    public void TightenedNodeAndStepRulesRejectUnusedFieldsAndBlankSiblingValues()
+    {
+        // business-node: start に name は指定不可
+        var bucRes = YamlSchemaValidator.Validate("business/use-cases/flow.yaml",
+            "id: flow\nname: Flow\nnodes: [{id: s, kind: start, name: NG}, {id: e, kind: end, name: Done}]\ntransitions: [{id: go, from: s, to: e}]\n");
+        Assert.NotEmpty(bucRes);
+
+        // service-node: merge に name は指定不可、decision に description は指定不可
+        var svcRes = YamlSchemaValidator.Validate("systems/oms/use-cases/proc.yaml",
+            "id: proc\nname: Proc\nkind: service\nrefines: t1\nnodes: [{id: s, kind: start}, {id: d, kind: decision, description: NG}, {id: m, kind: merge, name: NG}, {id: e, kind: end, outcome: ok}]\ntransitions: []\n");
+        Assert.Contains(svcRes, d => d.Element == "/nodes/1/description");
+        Assert.Contains(svcRes, d => d.Element == "/nodes/2/name");
+
+        // scenario-step: 片方が有効でももう片方が空白のみは拒否
+        var stepRes = YamlSchemaValidator.Validate("systems/oms/use-cases/proc.yaml",
+            "id: proc\nname: Proc\nkind: service\nrefines: t1\nnodes: []\ntransitions: []\nscenarios: [{id: sc, name: S, outcome: ok, path: [t1], steps: [{actor: 操作する, system: '   '}]}]\n");
+        Assert.Contains(stepRes, d => d.Element == "/scenarios/0/steps/0/system");
+
+        // state-axis: initial_state が任意項目として受理されること
+        var objRes = YamlSchemaValidator.Validate("business/objects.yaml",
+            "objects: [{id: req, name: 申請, state_axes: [{id: st, name: 状態, initial_state: draft, states: [{id: draft, name: 下書き}]}]}]\n");
+        Assert.Empty(objRes);
+    }
 }

@@ -187,7 +187,17 @@ public sealed class ConformanceTests
         Assert.Empty(analysis.Errors);
         Assert.Equal(new[] { "done" }, analysis.EndNodes);
         Assert.Equal(3, analysis.ExecutedTransitions.Count);
-        Assert.Empty(analysis.CausalPairs); // Internal events do not create a concrete inter-screen 1-switch pair.
+        // 同一画面にとどまる内部遷移を挟んでも、前後の画面間遷移の 1-switch ペアを引き継ぐ
+        Assert.Equal(new[] { ("open", "save") }, analysis.CausalPairs);
+        // 画面内自己遷移を挟んだ場合も同様に引き継ぎ、ローカル遷移（*→画面）で移動した場合はリセットする
+        ui.Transitions.Add(new() { Id = "edit", From = "form", To = "form" });
+        ui.Transitions.Add(new() { Id = "jump", From = "*", To = "form" });
+        useCase.Scope.Add("edit");
+        useCase.Scope.Add("jump");
+        useCase.Scenarios[0].Path = ["open", "edit", "save"];
+        Assert.Equal(new[] { ("open", "save") }, ScenarioFlowAnalyzer.AnalyzeSystem(useCase, useCase.Scenarios[0], ui).CausalPairs);
+        useCase.Scenarios[0].Path = ["open", "jump", "save"];
+        Assert.Empty(ScenarioFlowAnalyzer.AnalyzeSystem(useCase, useCase.Scenarios[0], ui).CausalPairs);
         var other = new SystemUseCase { Id = "browse", Kind = "user", Ui = "portal", Entry = "open", Scope = ["open"] };
         var otherScenario = new SystemScenario { Path = ["open"], Outcome = "opened" };
         Assert.Equal(new[] { "form" }, ScenarioFlowAnalyzer.AnalyzeSystem(other, otherScenario, ui).EndNodes);
@@ -476,4 +486,194 @@ public sealed class ConformanceTests
         }).ToList(),
         BusinessUseCases = [flow], Systems = []
     };
+
+    [Fact]
+    public void UiAndProductCoverage_IncludesUnscopedTransitionsAndSeparatesLayers()
+    {
+        var ui = new UserInterface
+        {
+            Id = "portal",
+            Name = "ポータル",
+            InitialScreen = "home",
+            Screens =
+            [
+                new() { Id = "home", Name = "ホーム" },
+                new() { Id = "form", Name = "入力" },
+                new() { Id = "orphan", Name = "未使用画面" },
+            ],
+            Transitions =
+            [
+                new() { Id = "open", From = "home", To = "form", Event = "開く" },
+                new() { Id = "back", From = "form", To = "home", Event = "戻る" },
+                new() { Id = "unscoped-nav", From = "*", To = "orphan", Event = "未使用へ" },
+            ],
+        };
+        var suc = new SystemUseCase
+        {
+            Id = "entry",
+            Kind = "user",
+            Name = "入力操作",
+            Refines = "t1",
+            Ui = "portal",
+            Scope = ["open", "back"],
+            Entry = "open",
+            Scenarios =
+            [
+                new() { Id = "s1", Name = "往復", Outcome = "ok", Path = ["open", "back"] },
+            ],
+        };
+        var sys = new SystemDefinition
+        {
+            Id = "sys1",
+            Name = "業務システム",
+            UserInterfaces = [ui],
+            SystemUseCases = [suc],
+        };
+        var buc = new BusinessUseCase
+        {
+            Id = "buc1",
+            Name = "受付業務",
+            Nodes =
+            [
+                new() { Id = "st", Kind = "start" },
+                new() { Id = "n1", Kind = "task", Task = "t1" },
+                new() { Id = "ed", Kind = "end", Name = "完了" },
+            ],
+            Transitions =
+            [
+                new() { Id = "b1", From = "st", To = "n1" },
+                new() { Id = "b2", From = "n1", To = "ed", Outcome = "ok" },
+            ],
+            Scenarios = [new() { Id = "bs1", Name = "正常", Path = ["b1", "b2"] }],
+        };
+        var model = new BizSpecModel
+        {
+            Manifest = new() { SchemaVersion = "0.1", Name = "Test" },
+            Actors = [new() { Id = "staff", Name = "担当者" }],
+            Objects = [],
+            Tasks = [new() { Id = "t1", Name = "入力", Kind = "user", Actor = "staff", Outcomes = [new() { Id = "ok", Name = "完了" }] }],
+            BusinessUseCases = [buc],
+            Systems = [sys],
+        };
+
+        var uiCov = CoverageEvaluator.EvaluateUserInterface(model, sys, ui);
+        Assert.Equal(2, uiCov.Coverage.CoveredTransitions);
+        Assert.Equal(3, uiCov.Coverage.TotalTransitions);
+        Assert.Single(uiCov.UnscopedTransitions, t => t.Id == "unscoped-nav");
+        Assert.Single(uiCov.UnscopedScreens, s => s.Id == "orphan");
+
+        var prod = CoverageEvaluator.EvaluateProductCoverage(model);
+        Assert.Equal(4, prod.CoveredTransitions);
+        Assert.Equal(5, prod.TotalTransitions);
+        Assert.Equal(2, prod.BusinessLayer.CoveredTransitions);
+        Assert.Equal(2, prod.BusinessLayer.TotalTransitions);
+        Assert.Equal(2, prod.SystemLayer.CoveredTransitions);
+        Assert.Equal(3, prod.SystemLayer.TotalTransitions);
+    }
+
+    [Fact]
+    public void InitialStateAndPreconditionState_CountTowardStateReachability()
+    {
+        var model = new BizSpecModel
+        {
+            Manifest = new() { SchemaVersion = "0.1", Name = "StateReach" },
+            Actors = [new() { Id = "staff", Name = "担当者" }],
+            Objects =
+            [
+                new()
+                {
+                    Id = "req",
+                    Name = "申請",
+                    StateAxes =
+                    [
+                        new()
+                        {
+                            Id = "status",
+                            Name = "状態",
+                            InitialState = "draft",
+                            States =
+                            [
+                                new() { Id = "draft", Name = "下書き" },
+                                new() { Id = "submitted", Name = "申請済み" },
+                                new() { Id = "approved", Name = "承認済み" },
+                            ],
+                        },
+                    ],
+                },
+            ],
+            Tasks =
+            [
+                new()
+                {
+                    Id = "submit",
+                    Name = "申請する",
+                    Kind = "manual",
+                    Actor = "staff",
+                    Objects = [new() { Object = "req", Access = ["create", "update"] }],
+                    Outcomes =
+                    [
+                        new()
+                        {
+                            Id = "ok",
+                            Name = "申請完了",
+                            StateChanges = [new() { Object = "req", Axis = "status", State = "submitted" }],
+                        },
+                    ],
+                },
+                new()
+                {
+                    Id = "approve",
+                    Name = "承認する",
+                    Kind = "manual",
+                    Actor = "staff",
+                    Objects =
+                    [
+                        new()
+                        {
+                            Object = "req",
+                            Access = ["read", "update"],
+                            PreconditionStates = [new() { Axis = "status", State = "submitted" }],
+                        },
+                    ],
+                    Outcomes =
+                    [
+                        new()
+                        {
+                            Id = "ok",
+                            Name = "承認",
+                            StateChanges = [new() { Object = "req", Axis = "status", State = "approved" }],
+                        },
+                    ],
+                },
+            ],
+            BusinessUseCases =
+            [
+                new()
+                {
+                    Id = "flow",
+                    Name = "申請承認",
+                    Nodes =
+                    [
+                        new() { Id = "s", Kind = "start" },
+                        new() { Id = "t1", Kind = "task", Task = "submit" },
+                        new() { Id = "t2", Kind = "task", Task = "approve" },
+                        new() { Id = "e", Kind = "end", Name = "完了" },
+                    ],
+                    Transitions =
+                    [
+                        new() { Id = "tr1", From = "s", To = "t1" },
+                        new() { Id = "tr2", From = "t1", To = "t2", Outcome = "ok" },
+                        new() { Id = "tr3", From = "t2", To = "e", Outcome = "ok" },
+                    ],
+                    Scenarios = [new() { Id = "sc1", Name = "正常", Path = ["tr1", "tr2", "tr3"] }],
+                },
+            ],
+            Systems = [],
+        };
+
+        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(model);
+        Assert.Equal(3, cross.TotalStates);
+        Assert.Equal(3, cross.CoveredStates);
+        Assert.Contains(cross.ObjectStates, s => s.StateName == "下書き" && s.IsInitial && s.Covered);
+    }
 }

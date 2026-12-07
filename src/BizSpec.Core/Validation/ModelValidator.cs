@@ -128,6 +128,10 @@ public sealed class ModelValidator
                         Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}.{state.Id}", $"状態 ID '{state.Id}' が重複しています。");
                     }
                 }
+                if (!string.IsNullOrWhiteSpace(axis.InitialState) && !axes[axis.Id].Contains(axis.InitialState))
+                {
+                    Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.{axis.Id}.initial_state", $"初期状態 '{axis.InitialState}' が状態軸 '{axis.Id}' の states に存在しません。");
+                }
             }
             objects[obj.Id] = axes;
         }
@@ -234,6 +238,7 @@ public sealed class ModelValidator
                 Error(diagnostics, task.SourceFile, "actor", $"未定義のアクター '{task.Actor}' を参照しています。");
             }
             var seenTaskObjects = new HashSet<string>(StringComparer.Ordinal);
+            var writableObjects = new HashSet<string>(StringComparer.Ordinal);
             foreach (var objRef in task.Objects)
             {
                 if (!seenTaskObjects.Add(objRef.Object))
@@ -255,9 +260,18 @@ public sealed class ModelValidator
                     {
                         Error(diagnostics, task.SourceFile, $"objects:{objRef.Object}", $"アクセス種別 '{acc}' は無効です（create / read / update）。");
                     }
+                    else if (acc is "create" or "update")
+                    {
+                        writableObjects.Add(objRef.Object);
+                    }
                 }
+                var seenPreAxes = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var ps in objRef.PreconditionStates)
                 {
+                    if (!string.IsNullOrWhiteSpace(ps.Axis) && !seenPreAxes.Add(ps.Axis))
+                    {
+                        Error(diagnostics, task.SourceFile, $"objects:{objRef.Object}.precondition_states", $"状態軸 '{ps.Axis}' が precondition_states 内で重複しています。");
+                    }
                     CheckStateRef(task.SourceFile, $"objects:{objRef.Object}.precondition_states", objRef.Object, ps.Axis, ps.State);
                 }
             }
@@ -276,9 +290,19 @@ public sealed class ModelValidator
                 {
                     Error(diagnostics, task.SourceFile, $"outcomes:{oc.Id}", "作業結果名（name）が空です。");
                 }
+                var seenOutcomeAxes = new HashSet<(string Obj, string Axis)>();
                 foreach (var sc in oc.StateChanges)
                 {
+                    if (!string.IsNullOrWhiteSpace(sc.Object) && !string.IsNullOrWhiteSpace(sc.Axis)
+                        && !seenOutcomeAxes.Add((sc.Object, sc.Axis)))
+                    {
+                        Error(diagnostics, task.SourceFile, $"outcomes:{oc.Id}.state_changes", $"ビジネスオブジェクト '{sc.Object}' の状態軸 '{sc.Axis}' が state_changes 内で重複しています。");
+                    }
                     CheckStateRef(task.SourceFile, $"outcomes:{oc.Id}.state_changes", sc.Object, sc.Axis, sc.State);
+                    if (objects.ContainsKey(sc.Object) && !writableObjects.Contains(sc.Object))
+                    {
+                        Error(diagnostics, task.SourceFile, $"outcomes:{oc.Id}.state_changes", $"ビジネスオブジェクト '{sc.Object}' の状態を変更していますが、作業の objects に create または update が宣言されていません。");
+                    }
                 }
             }
             taskOutcomeIds[task.Id] = outcomeIds;
@@ -486,9 +510,59 @@ public sealed class ModelValidator
             }
         }
 
-        // 8. 対象外とした入力チェックに違反する入力値がシナリオにあれば、対象外の宣言を外せることを示す（ADR-49）
+        // 8. 任意レイアウト定義（layouts/class-diagram.yaml）の参照先検査（不正参照は警告として扱う）
+        if (model.ClassDiagramLayout is not null)
+        {
+            ValidateClassDiagramLayout(model.ClassDiagramLayout, model.Objects, objectsById, diagnostics);
+        }
+
+        // 8b. ユーザーインターフェースの excluded_pairs 検証（エラーを含むため hasErrors 判定前に実行する）
+        foreach (var sys in model.Systems)
+        {
+            foreach (var ui in sys.UserInterfaces)
+            {
+                if (ui.ExcludedPairs.Count == 0 || !uiTransitions.TryGetValue(ui.Id, out var uiTransMap)) continue;
+                var (uiCov, _) = context.GetUiCoverage(sys, ui);
+                var uiCoveredPairs = uiCov.Coverage.Pairs
+                    .Where(p => p.Status == PairCoverageStatus.Covered)
+                    .Select(p => (p.FirstId, p.SecondId))
+                    .ToHashSet();
+                ValidateExcludedPairs(
+                    ui.SourceFile,
+                    ui.ExcludedPairs,
+                    id => uiTransMap.TryGetValue(id, out var t) && t.IsConcreteInterScreen ? (t.From, t.To) : null,
+                    uiCoveredPairs,
+                    diagnostics);
+            }
+        }
+
+        // 9. 対象外とした入力チェック・未スコープ UI 遷移の Info 通知
         hasErrors = diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
         if (hasErrors) return context;
+
+        foreach (var sys in model.Systems)
+        {
+            foreach (var ui in sys.UserInterfaces)
+            {
+                var (uiCov, _) = context.GetUiCoverage(sys, ui);
+                foreach (var tr in uiCov.UnscopedTransitions)
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Info,
+                        ui.SourceFile,
+                        $"transition:{tr.Id}",
+                        $"画面遷移 '{tr.Id}' はどのユーザーユースケースの scope にも含まれていません。"));
+                }
+                foreach (var screen in uiCov.UnscopedScreens)
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Info,
+                        ui.SourceFile,
+                        $"screen:{screen.Id}",
+                        $"画面 '{screen.Id}' はどのユーザーユースケースの scope からも参照されていません。"));
+                }
+            }
+        }
 
         foreach (var ui in model.UserInterfaces)
         {
@@ -555,8 +629,14 @@ public sealed class ModelValidator
                 {
                     Error(diagnostics, buc.SourceFile, $"node:{node.Id}", "終点には name が必要です。");
                 }
+                var seenEndAxes = new HashSet<(string Obj, string Axis)>();
                 foreach (var sc in node.StateChanges)
                 {
+                    if (!string.IsNullOrWhiteSpace(sc.Object) && !string.IsNullOrWhiteSpace(sc.Axis)
+                        && !seenEndAxes.Add((sc.Object, sc.Axis)))
+                    {
+                        Error(diagnostics, buc.SourceFile, $"node:{node.Id}.state_changes", $"ビジネスオブジェクト '{sc.Object}' の状態軸 '{sc.Axis}' が state_changes 内で重複しています。");
+                    }
                     checkStateRef(buc.SourceFile, $"node:{node.Id}.state_changes", sc.Object, sc.Axis, sc.State);
                 }
             }
@@ -574,6 +654,7 @@ public sealed class ModelValidator
         }
 
         if (startCount == 0) Error(diagnostics, buc.SourceFile, "nodes", "始点（kind: start）が存在しません。");
+        else if (startCount > 1) Error(diagnostics, buc.SourceFile, "nodes", "始点（kind: start）は 1 つだけ指定してください。");
         if (endCount == 0) Error(diagnostics, buc.SourceFile, "nodes", "終点（kind: end）が存在しません。");
 
         var transitions = new Dictionary<string, BusinessTransition>(buc.Transitions.Count, StringComparer.Ordinal);
@@ -654,12 +735,17 @@ public sealed class ModelValidator
         }
 
         // Node arity checks using deduplicated valid transitions
+        string? singleStartId = null;
         foreach (var node in nodes.Values)
         {
             if (node.Kind == "start")
             {
-                if (outCounts.GetValueOrDefault(node.Id) < 1)
+                if (startCount == 1) singleStartId = node.Id;
+                var startOut = outCounts.GetValueOrDefault(node.Id);
+                if (startOut < 1)
                     Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"始点 '{node.Id}' から出る遷移がありません。");
+                else if (startOut > 1)
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"始点 '{node.Id}' から出る遷移はちょうど 1 本必要です（分岐には作業結果または並行分岐を使用してください）。");
             }
             else if (node.Kind == "end")
             {
@@ -684,6 +770,19 @@ public sealed class ModelValidator
                     Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"並行合流 '{node.Id}' に入る遷移は 2 本以上必要です。");
                 if (outCounts.GetValueOrDefault(node.Id) != 1)
                     Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"並行合流 '{node.Id}' から出る遷移はちょうど 1 本必要です。");
+            }
+        }
+
+        // Reachability check from start node (catches disconnected cycles)
+        if (singleStartId is not null)
+        {
+            var reachable = ComputeReachableNodes(singleStartId, transitions.Values.Select(t => (t.From, t.To)));
+            foreach (var node in nodes.Values)
+            {
+                if (node.Kind != "start" && inCounts.GetValueOrDefault(node.Id) > 0 && !reachable.Contains(node.Id))
+                {
+                    Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"節点 '{node.Id}' は始点から到達できません。");
+                }
             }
         }
 
@@ -768,6 +867,7 @@ public sealed class ModelValidator
         }
 
         if (startCount == 0) Error(diagnostics, suc.SourceFile, "nodes", "開始節点（kind: start）が存在しません。");
+        else if (startCount > 1) Error(diagnostics, suc.SourceFile, "nodes", "開始節点（kind: start）は 1 つだけ指定してください。");
         foreach (var oc in validOutcomes)
         {
             if (!endOutcomes.Contains(oc))
@@ -816,12 +916,17 @@ public sealed class ModelValidator
         }
 
         // Service node arity checks
+        string? singleStartId = null;
         foreach (var node in nodes.Values)
         {
             if (node.Kind == "start")
             {
-                if (outCounts.GetValueOrDefault(node.Id) < 1)
+                if (startCount == 1) singleStartId = node.Id;
+                var startOut = outCounts.GetValueOrDefault(node.Id);
+                if (startOut < 1)
                     Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"開始節点 '{node.Id}' から出る遷移がありません。");
+                else if (startOut > 1)
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"開始節点 '{node.Id}' から出る遷移はちょうど 1 本必要です（分岐には decision 節点を使用してください）。");
             }
             else if (node.Kind == "end")
             {
@@ -848,6 +953,18 @@ public sealed class ModelValidator
                     Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"合流節点 '{node.Id}' に入る遷移は 2 本以上必要です。");
                 if (outCounts.GetValueOrDefault(node.Id) != 1)
                     Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"合流節点 '{node.Id}' から出る遷移はちょうど 1 本必要です。");
+            }
+        }
+
+        if (singleStartId is not null)
+        {
+            var reachable = ComputeReachableNodes(singleStartId, transitions.Values.Select(t => (t.From, t.To)));
+            foreach (var node in nodes.Values)
+            {
+                if (node.Kind != "start" && inCounts.GetValueOrDefault(node.Id) > 0 && !reachable.Contains(node.Id))
+                {
+                    Error(diagnostics, suc.SourceFile, $"node:{node.Id}", $"処理節点 '{node.Id}' は開始節点から到達できません。");
+                }
             }
         }
 
@@ -1196,6 +1313,109 @@ public sealed class ModelValidator
         }
         cache[obj.Id] = names;
         return names;
+    }
+
+    private static HashSet<string> ComputeReachableNodes(string startId, IEnumerable<(string From, string To)> edges)
+    {
+        var adj = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (from, to) in edges)
+        {
+            if (!adj.TryGetValue(from, out var list))
+            {
+                list = [];
+                adj[from] = list;
+            }
+            list.Add(to);
+        }
+
+        var visited = new HashSet<string>(StringComparer.Ordinal) { startId };
+        var queue = new Queue<string>();
+        queue.Enqueue(startId);
+        while (queue.Count > 0)
+        {
+            var cur = queue.Dequeue();
+            if (!adj.TryGetValue(cur, out var nexts)) continue;
+            foreach (var next in nexts)
+            {
+                if (visited.Add(next)) queue.Enqueue(next);
+            }
+        }
+        return visited;
+    }
+
+    private static void ValidateClassDiagramLayout(
+        ClassDiagramLayout layout,
+        IReadOnlyList<BusinessObject> allObjects,
+        Dictionary<string, BusinessObject> objectsById,
+        List<Diagnostic> diagnostics)
+    {
+        const string file = "layouts/class-diagram.yaml";
+        var validGroups = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var obj in allObjects)
+        {
+            if (!string.IsNullOrWhiteSpace(obj.Group)) validGroups.Add(obj.Group.Trim());
+        }
+
+        foreach (var (viewKey, view) in layout.Views)
+        {
+            if (viewKey.StartsWith("group:", StringComparison.Ordinal))
+            {
+                var groupName = viewKey["group:".Length..].Trim();
+                if (!validGroups.Contains(groupName))
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Warning,
+                        file,
+                        $"views.{viewKey}",
+                        $"レイアウトビュー '{viewKey}' のグループ '{groupName}' に属するビジネスオブジェクトがありません。"));
+                }
+            }
+
+            foreach (var nodeId in view.Nodes.Keys)
+            {
+                if (!objectsById.ContainsKey(nodeId))
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Warning,
+                        file,
+                        $"views.{viewKey}.nodes.{nodeId}",
+                        $"レイアウトに未定義のビジネスオブジェクト '{nodeId}' が含まれています。"));
+                }
+            }
+
+            foreach (var parentId in view.Inheritances.Keys)
+            {
+                if (!objectsById.ContainsKey(parentId))
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Warning,
+                        file,
+                        $"views.{viewKey}.inheritances.{parentId}",
+                        $"レイアウトの継承設定に未定義のビジネスオブジェクト '{parentId}' が含まれています。"));
+                }
+            }
+
+            for (var i = 0; i < view.Edges.Count; i++)
+            {
+                var edge = view.Edges[i];
+                if (!objectsById.ContainsKey(edge.From))
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Warning,
+                        file,
+                        $"views.{viewKey}.edges[{i}]",
+                        $"レイアウトの関係線に未定義のビジネスオブジェクト '{edge.From}' が含まれています。"));
+                }
+                if (!objectsById.ContainsKey(edge.To))
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Warning,
+                        file,
+                        $"views.{viewKey}.edges[{i}]",
+                        $"レイアウトの関係線に未定義のビジネスオブジェクト '{edge.To}' が含まれています。"));
+                }
+            }
+        }
     }
 
     private static void Error(List<Diagnostic> diagnostics, string file, string element, string message) =>

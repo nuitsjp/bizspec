@@ -1002,4 +1002,160 @@ public sealed class ValidationTests : IDisposable
         Assert.Contains(res.Errors, e => e.Element == "screen:s1");
         Assert.Contains(res.Errors, e => e.Element == "transition:tr1" && e.Message.Contains("event"));
     }
+
+    [Fact]
+    public void Validate_GraphReachabilityStartArityStateIntegrityAndLayoutWarnings()
+    {
+        var model = new BizSpec.Core.Models.BizSpecModel
+        {
+            Manifest = new() { SchemaVersion = "0.1", Name = "EdgeCases", SourceFile = "bizspec.yaml" },
+            Actors = [new() { Id = "a1", Name = "担当", SourceFile = "business/actors.yaml" }],
+            Objects =
+            [
+                new()
+                {
+                    Id = "o1",
+                    Name = "申請",
+                    Group = "本体",
+                    SourceFile = "business/objects.yaml",
+                    StateAxes =
+                    [
+                        new()
+                        {
+                            Id = "st",
+                            Name = "状態",
+                            InitialState = "missing-init",
+                            States = [new() { Id = "open", Name = "受付" }, new() { Id = "done", Name = "完了" }],
+                        },
+                    ],
+                },
+            ],
+            Tasks =
+            [
+                new()
+                {
+                    Id = "t1",
+                    Name = "参照作業",
+                    Kind = "manual",
+                    Actor = "a1",
+                    SourceFile = "business/tasks/t1.yaml",
+                    Objects =
+                    [
+                        new()
+                        {
+                            Object = "o1",
+                            Access = ["read"],
+                            PreconditionStates =
+                            [
+                                new() { Axis = "st", State = "open" },
+                                new() { Axis = "st", State = "done" },
+                            ],
+                        },
+                    ],
+                    Outcomes =
+                    [
+                        new()
+                        {
+                            Id = "ok",
+                            Name = "完了",
+                            StateChanges =
+                            [
+                                new() { Object = "o1", Axis = "st", State = "open" },
+                                new() { Object = "o1", Axis = "st", State = "done" },
+                            ],
+                        },
+                    ],
+                },
+                new()
+                {
+                    Id = "t2",
+                    Name = "孤立作業",
+                    Kind = "manual",
+                    Actor = "a1",
+                    SourceFile = "business/tasks/t2.yaml",
+                    Outcomes = [new() { Id = "ok", Name = "完了" }],
+                },
+            ],
+            BusinessUseCases =
+            [
+                new()
+                {
+                    Id = "buc1",
+                    Name = "異常フロー",
+                    SourceFile = "business/use-cases/buc1.yaml",
+                    Nodes =
+                    [
+                        new() { Id = "s1", Kind = "start" },
+                        new() { Id = "s2", Kind = "start" },
+                        new() { Id = "n1", Kind = "task", Task = "t1" },
+                        new() { Id = "e1", Kind = "end", Name = "終了" },
+                    ],
+                    Transitions =
+                    [
+                        new() { Id = "tr1", From = "s1", To = "n1" },
+                        new() { Id = "tr2", From = "s1", To = "e1" },
+                        new() { Id = "tr3", From = "n1", To = "e1", Outcome = "ok" },
+                    ],
+                },
+                new()
+                {
+                    Id = "buc2",
+                    Name = "孤立ループ",
+                    SourceFile = "business/use-cases/buc2.yaml",
+                    Nodes =
+                    [
+                        new() { Id = "s", Kind = "start" },
+                        new() { Id = "n2", Kind = "task", Task = "t2" },
+                        new() { Id = "e", Kind = "end", Name = "終了" },
+                    ],
+                    Transitions =
+                    [
+                        new() { Id = "tr1", From = "s", To = "e" },
+                        new() { Id = "tr2", From = "n2", To = "n2", Outcome = "ok" },
+                    ],
+                },
+            ],
+            Systems = [],
+            ClassDiagramLayout = new()
+            {
+                Views = new(StringComparer.Ordinal)
+                {
+                    ["group:存在しないグループ"] = new()
+                    {
+                        Nodes = new(StringComparer.Ordinal) { ["ghost-obj"] = new() { X = 10, Y = 10 } },
+                    },
+                },
+            },
+        };
+
+        var res = new ModelValidator().Validate(model);
+        Assert.False(res.IsValid);
+        Assert.Contains(res.Errors, e => e.Element == "object:o1.st.initial_state");
+        Assert.Contains(res.Errors, e => e.Element == "objects:o1.precondition_states" && e.Message.Contains("重複"));
+        Assert.Contains(res.Errors, e => e.Element == "outcomes:ok.state_changes" && e.Message.Contains("重複"));
+        Assert.Contains(res.Errors, e => e.Element == "outcomes:ok.state_changes" && e.Message.Contains("create または update"));
+        Assert.Contains(res.Errors, e => e.FilePath == "business/use-cases/buc1.yaml" && e.Message.Contains("1 つだけ"));
+        Assert.Contains(res.Errors, e => e.FilePath == "business/use-cases/buc1.yaml" && e.Element == "node:s1" && e.Message.Contains("ちょうど 1 本"));
+        Assert.Contains(res.Errors, e => e.FilePath == "business/use-cases/buc2.yaml" && e.Element == "node:n2" && e.Message.Contains("到達できません"));
+        Assert.Contains(res.Warnings, w => w.FilePath == "layouts/class-diagram.yaml" && w.Message.Contains("存在しないグループ"));
+        Assert.Contains(res.Warnings, w => w.FilePath == "layouts/class-diagram.yaml" && w.Message.Contains("ghost-obj"));
+    }
+
+    [Fact]
+    public void Load_UppercaseYamlExtension_ReportsExplicitNamingError()
+    {
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: ext-case\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors: [{ id: a1, name: 担当 }]\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t1.YAML"), "id: t1\nname: 作業\nkind: manual\nactor: a1\noutcomes: [{ id: ok, name: 完了 }]\n");
+
+        var res = new ModelValidator().LoadAndValidate(dir);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.False(res.IsValid);
+            Assert.Contains(res.Errors, e => e.Message.Contains("小文字の '.yaml'"));
+        }
+    }
 }

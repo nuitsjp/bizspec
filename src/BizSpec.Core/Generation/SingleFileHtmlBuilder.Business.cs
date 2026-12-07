@@ -69,6 +69,8 @@ public sealed partial class SingleFileHtmlBuilder
             firstColName: true));
 
         var cross = ctx.Analysis.GetBusinessCrossCoverage();
+        var productCov = ctx.Analysis.GetProductCoverage();
+        sb.Append(RenderProductCoverageDetails(productCov, model.Systems.Count > 0));
         sb.Append(RenderBusinessCrossCoverageDetails(cross));
         sb.Append("</section>");
         return sb.ToString();
@@ -223,7 +225,10 @@ public sealed partial class SingleFileHtmlBuilder
                 {
                     Editable(ax.Name, obj.SourceFile, EditPath("state_axes", $"id={ax.Id}", "name"), isDevMode),
                     string.Join("、", ax.States.Select(s =>
-                        Editable(s.Name, obj.SourceFile, EditPath("state_axes", $"id={ax.Id}", "states", $"id={s.Id}", "name"), isDevMode))),
+                    {
+                        var label = Editable(s.Name, obj.SourceFile, EditPath("state_axes", $"id={ax.Id}", "states", $"id={s.Id}", "name"), isDevMode);
+                        return string.Equals(ax.InitialState, s.Id, StringComparison.Ordinal) ? $"{label}（初期）" : label;
+                    })),
                 }),
                 firstColName: true));
         }

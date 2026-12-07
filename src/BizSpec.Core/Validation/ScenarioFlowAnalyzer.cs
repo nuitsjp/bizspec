@@ -246,16 +246,28 @@ public static class ScenarioFlowAnalyzer
         if (errors.Count > 0) return new([], [], [], null, errors);
 
         var ends = screen is not null ? (IReadOnlyList<string>)[screen] : [];
-        // UIの1-switchは具体的な画面間遷移の連続だけを対象にする。
+        // UIの1-switchは具体的な画面間遷移同士の接続を対象にし、
+        // 同一画面にとどまる内部遷移（*→*）や自己遷移（X→X）を挟んでも直前の画面間遷移を引き継ぐ。
+        // サイドメニュー等のローカル遷移（*→画面）で別画面へ移動した場合は直前の流入文脈をリセットする。
         var pairs = new List<(string First, string Second)>();
-        for (var i = 0; i < scenario.Path.Count - 1; i++)
+        string? lastInterScreenId = null;
+        string? lastInterScreenTo = null;
+        for (var i = 0; i < scenario.Path.Count; i++)
         {
-            var a = uiGraph.TransitionsById[scenario.Path[i]];
-            var b = uiGraph.TransitionsById[scenario.Path[i + 1]];
-            if (a.IsConcreteInterScreen && b.IsConcreteInterScreen
-                && string.Equals(a.To, b.From, StringComparison.Ordinal))
+            var tr = uiGraph.TransitionsById[scenario.Path[i]];
+            if (tr.IsConcreteInterScreen)
             {
-                pairs.Add((a.Id, b.Id));
+                if (lastInterScreenId is not null && string.Equals(lastInterScreenTo, tr.From, StringComparison.Ordinal))
+                {
+                    pairs.Add((lastInterScreenId, tr.Id));
+                }
+                lastInterScreenId = tr.Id;
+                lastInterScreenTo = tr.To;
+            }
+            else if (tr.From == "*" && tr.To != "*")
+            {
+                lastInterScreenId = null;
+                lastInterScreenTo = null;
             }
         }
         return new(scenario.Path.ToArray(), pairs, ends, scenario.Outcome, errors);

@@ -100,3 +100,17 @@ transitions:
   - { id: tr-open-ssc-from-spec, from: screen-spec,     event: 入力チェックの確認シナリオを選択,   effect: システムシナリオを表示,         to: system-scenario }
   - { id: tr-open-spec-from-ssc, from: system-scenario, event: 画面と操作の表から画面を選択,       effect: 画面仕様を表示,                 to: screen-spec }
   - { id: tr-open-ssc-from-ui,  from: ui-transitions,   event: 入力チェックの確認状況からシナリオを選択, effect: システムシナリオを表示,   to: system-scenario }
+
+excluded_pairs:
+  - first: tr-open-spec-from-object
+    second: tr-back-ui-from-spec
+    reason: ビジネスオブジェクトから影響先の画面仕様を確認する作業と、画面仕様から画面遷移へ戻るシステム詳細化作業は別ユースケースのため個別シナリオ化しない。
+  - first: tr-open-spec-from-object
+    second: tr-open-suc-from-spec
+    reason: ビジネスオブジェクトから開いた画面仕様で利用元ユースケースをたどる操作は、画面仕様起点の「画面を使うUCを調べる」と同じため個別シナリオ化しない。
+  - first: tr-open-spec-from-object
+    second: tr-open-ssc-from-spec
+    reason: ビジネスオブジェクトから開いた画面仕様で確認シナリオをたどる操作は、画面仕様起点の「入力チェックの確かめ方を見る」と同じため個別シナリオ化しない。
+  - first: tr-back-buc-from-suc
+    second: tr-open-bsc
+    reason: システム詳細化から使用元ビジネスユースケースへ戻ったあとにビジネスシナリオを開く操作は、ビジネス設計側のシナリオ確認と同じため個別シナリオ化しない。

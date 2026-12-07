@@ -156,7 +156,7 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains($"src=\"data:image/png;base64,{PngBase64}\"", html);
         var page = PageHtml(html, "/systems/oms/ui/portal/screens/form");
         Assert.Contains("<span class=\"nowrap\">3-1</span>", page);
-        Assert.Contains("order / 金額", page);
+        Assert.Contains("<a href=\"#/business/objects/order\">受注</a> / 金額", page);
         Assert.Contains("必須", page);
         Assert.Contains("1以上の整数であること（range）", page);
         Assert.Contains("amount-range：金額は1以上で入力してください。", page);

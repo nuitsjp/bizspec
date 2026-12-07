@@ -2,13 +2,14 @@
 views:
   "group:モデル全体・成果物":
     bands:
-      "モデル全体・成果物": { x: 40, y: 58, w: 1260, h: 204 }
-      "他グループからの参照先": { x: 40, y: 312, w: 1260, h: 112 }
+      "モデル全体・成果物": { x: 40, y: 58, w: 1520, h: 204 }
+      "他グループからの参照先": { x: 40, y: 312, w: 1520, h: 112 }
     nodes:
       logical-model: { x: 70, y: 112, w: 260, h: 132 }
-      diagram-layout: { x: 410, y: 116, w: 210, h: 116 }
-      spec-docs: { x: 700, y: 132, w: 240, h: 86 }
-      coverage-report: { x: 1020, y: 132, w: 250, h: 86 }
+      diagram-layout: { x: 400, y: 116, w: 200, h: 116 }
+      spec-docs: { x: 670, y: 132, w: 230, h: 86 }
+      coverage-report: { x: 970, y: 132, w: 240, h: 86 }
+      test-cases: { x: 1280, y: 132, w: 250, h: 86 }
       business-use-case: { x: 70, y: 350, w: 190, h: 56 }
       task: { x: 310, y: 350, w: 170, h: 56 }
       actor: { x: 530, y: 350, w: 170, h: 56 }
@@ -41,10 +42,18 @@ views:
         to: logical-model
         from_side: top
         to_side: top
-        from_pos: 1145
+        from_pos: 1090
         to_pos: 165
-        points: [[1145, 72], [165, 72]]
-        label_pos: [655, 62]
+        points: [[1090, 74], [165, 74]]
+        label_pos: [630, 64]
+      - from: test-cases
+        to: logical-model
+        from_side: top
+        to_side: top
+        from_pos: 1405
+        to_pos: 125
+        points: [[1405, 58], [125, 58]]
+        label_pos: [780, 48]
       - from: logical-model
         to: business-use-case
         from_side: bottom
@@ -262,6 +271,7 @@ views:
       screen: { x: 560, y: 624, w: 190, h: 80 }
       screen-spec: { x: 820, y: 624, w: 190, h: 66 }
       screen-item: { x: 1080, y: 560, w: 190, h: 132 }
+      item-validation: { x: 1080, y: 752, w: 190, h: 80 }
       screen-message: { x: 820, y: 766, w: 190, h: 66 }
       scenario-input: { x: 280, y: 770, w: 200, h: 96 }
       business-object: { x: 1340, y: 94, w: 170, h: 54 }
@@ -300,11 +310,36 @@ views:
       - from: scenario-input
         to: screen-item
         from_side: right
+        to_side: left
+        from_pos: 790
+        to_pos: 660
+        points: [[790, 790], [790, 660]]
+        label_pos: [640, 780]
+      - from: scenario-input
+        to: item-validation
+        from_side: right
         to_side: bottom
         from_pos: 852
         to_pos: 1175
         points: [[1175, 852]]
-        label_pos: [640, 842]
+        label_pos: [740, 842]
+      - from: screen-item
+        to: item-validation
+        from_side: bottom
+        to_side: top
+        from_pos: 1175
+        to_pos: 1175
+        label_pos: [1215, 720]
+      - from: item-validation
+        to: screen-message
+        from_side: left
+        to_side: right
+        from_pos: 798
+        to_pos: 798
+        label_pos: [1045, 786]
+      - from: system-use-case
+        to: business-object
+        hide: true
       - from: screen-item
         to: screen-transition
         from_side: left
@@ -484,9 +519,10 @@ views:
     nodes:
       # モデル全体・成果物
       logical-model: { x: 70, y: 108, w: 260, h: 132 }
-      diagram-layout: { x: 410, y: 112, w: 210, h: 116 }
-      spec-docs: { x: 700, y: 128, w: 240, h: 86 }
-      coverage-report: { x: 1020, y: 128, w: 250, h: 86 }
+      diagram-layout: { x: 380, y: 112, w: 200, h: 116 }
+      spec-docs: { x: 630, y: 128, w: 230, h: 86 }
+      coverage-report: { x: 910, y: 128, w: 240, h: 86 }
+      test-cases: { x: 1200, y: 128, w: 250, h: 86 }
       # ビジネスレイヤー
       business-use-case-scenario: { x: 70, y: 354, w: 210, h: 124 }
       business-use-case: { x: 430, y: 354, w: 220, h: 112 }
@@ -516,7 +552,8 @@ views:
       user-interface: { x: 610, y: 1618, w: 200, h: 96 }
       screen-spec: { x: 340, y: 1790, w: 190, h: 66 }
       screen-item: { x: 610, y: 1774, w: 190, h: 132 }
-      screen-message: { x: 70, y: 1784, w: 170, h: 80 }
+      item-validation: { x: 900, y: 1790, w: 190, h: 80 }
+      screen-message: { x: 900, y: 1950, w: 190, h: 80 }
       scenario-input: { x: 610, y: 1950, w: 190, h: 96 }
       action-transition: { x: 1070, y: 1276, w: 150, h: 66 }
       service-node: { x: 1330, y: 1276, w: 160, h: 66 }
@@ -582,6 +619,31 @@ views:
       - from: screen-item
         to: business-object
         hide: true
+      - from: system-use-case
+        to: business-object
+        hide: true
+      - from: screen-item
+        to: item-validation
+        from_side: right
+        to_side: left
+        from_pos: 1830
+        to_pos: 1830
+        label_pos: [850, 1818]
+      - from: item-validation
+        to: screen-message
+        from_side: bottom
+        to_side: top
+        from_pos: 995
+        to_pos: 995
+        label_pos: [1040, 1910]
+      - from: scenario-input
+        to: item-validation
+        from_side: right
+        to_side: left
+        from_pos: 1980
+        to_pos: 1850
+        points: [[845, 1980], [845, 1850]]
+        label_pos: [865, 1920]
       # モデル全体・成果物
       - from: diagram-layout
         to: logical-model
@@ -609,10 +671,18 @@ views:
         to: logical-model
         from_side: top
         to_side: top
-        from_pos: 1145
+        from_pos: 1030
         to_pos: 165
-        points: [[1145, 68], [165, 68]]
-        label_pos: [655, 58]
+        points: [[1030, 74], [165, 74]]
+        label_pos: [600, 64]
+      - from: test-cases
+        to: logical-model
+        from_side: top
+        to_side: top
+        from_pos: 1325
+        to_pos: 125
+        points: [[1325, 58], [125, 58]]
+        label_pos: [740, 48]
       # 論理モデル → 各層の主要ルート
       - from: logical-model
         to: business-use-case

@@ -41,6 +41,169 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
+    private static string FormatLayerCoverageCell(LayerCoverageSummary cov)
+    {
+        if (cov.TotalTransitions == 0 && cov.EffectiveTotalPairs == 0 && cov.ExcludedPairs == 0) return "—";
+        var parts = new List<string>(2) { $"遷移 {cov.CoveredTransitions}/{cov.TotalTransitions}" };
+        if (cov.EffectiveTotalPairs > 0 || cov.ExcludedPairs > 0)
+        {
+            var exText = cov.ExcludedPairs > 0 ? $"・対象外 {cov.ExcludedPairs}" : "";
+            parts.Add($"連続2遷移 {cov.CoveredPairs}/{cov.EffectiveTotalPairs}{exText}");
+        }
+        return $"<span class=\"nowrap\">{SvgHelper.Esc(string.Join(" / ", parts))}</span>";
+    }
+
+    private static string FormatUiCoverageSummaryCell(UseCaseCoverageReport cov, int ucCount, int unscopedCount)
+    {
+        var parts = new List<string>(3) { $"遷移 {cov.CoveredTransitions}/{cov.TotalTransitions}" };
+        if (cov.Pairs.Count > 0)
+        {
+            var exText = cov.ExcludedPairs > 0 ? $"・対象外 {cov.ExcludedPairs}" : "";
+            parts.Add($"連続2遷移 {cov.CoveredPairs}/{cov.EffectiveTotalPairs}{exText}");
+        }
+        if (unscopedCount > 0)
+        {
+            parts.Add($"UC未割当 {unscopedCount}");
+        }
+        return $"<span class=\"nowrap\">{SvgHelper.Esc(string.Join(" / ", parts))}（UC {ucCount}）</span>";
+    }
+
+    private static string RenderProductCoverageDetails(ProductCoverageSummary product, bool hasSystems)
+    {
+        if (product.TotalTransitions == 0 && product.EffectiveTotalPairs == 0 && product.ExcludedPairs == 0) return "";
+        var hasGap = product.CoveredTransitions < product.TotalTransitions || product.UncoveredPairs > 0;
+        var openAttr = hasGap ? " open" : "";
+        var totalExText = product.ExcludedPairs > 0 ? $"・対象外 {product.ExcludedPairs}" : "";
+        var summary = $"全体の網羅状況（遷移 {product.CoveredTransitions}/{product.TotalTransitions} / 連続2遷移 {product.CoveredPairs}/{product.EffectiveTotalPairs}{totalExText}）";
+
+        var rows = new List<string[]>
+        {
+            new[]
+            {
+                "全体（ビジネス＋システム）",
+                FormatRatioBadge(product.CoveredTransitions, product.TotalTransitions),
+                FormatPairRatioBadge(product.CoveredPairs, product.EffectiveTotalPairs, product.UncoveredPairs, product.ExcludedPairs),
+            },
+            new[]
+            {
+                "ビジネス",
+                FormatRatioBadge(product.BusinessLayer.CoveredTransitions, product.BusinessLayer.TotalTransitions),
+                FormatPairRatioBadge(product.BusinessLayer.CoveredPairs, product.BusinessLayer.EffectiveTotalPairs, product.BusinessLayer.UncoveredPairs, product.BusinessLayer.ExcludedPairs),
+            },
+        };
+        if (hasSystems)
+        {
+            rows.Add(new[]
+            {
+                "システム",
+                FormatRatioBadge(product.SystemLayer.CoveredTransitions, product.SystemLayer.TotalTransitions),
+                FormatPairRatioBadge(product.SystemLayer.CoveredPairs, product.SystemLayer.EffectiveTotalPairs, product.SystemLayer.UncoveredPairs, product.SystemLayer.ExcludedPairs),
+            });
+        }
+
+        var sb = new StringBuilder();
+        sb.Append($"<details class=\"ref-fold\"{openAttr}><summary>{SvgHelper.Esc(summary)}</summary>");
+        sb.Append(RenderTable(["対象", "単一遷移（0-switch）", "連続する2遷移（1-switch）"], rows, firstColName: true));
+        sb.Append("</details>");
+        return sb.ToString();
+    }
+
+    private static string FormatRatioBadge(int covered, int total)
+    {
+        if (total == 0) return "—";
+        var pct = (int)Math.Round(covered * 100.0 / total);
+        var cls = covered == total ? "cov-badge cov-ok" : "cov-badge cov-warn";
+        return $"<span class=\"{cls}\">{covered}/{total} ({pct}%)</span>";
+    }
+
+    private static string FormatPairRatioBadge(int covered, int effectiveTotal, int uncovered, int excluded)
+    {
+        if (effectiveTotal == 0 && excluded == 0) return "—";
+        var pct = effectiveTotal > 0 ? (int)Math.Round(covered * 100.0 / effectiveTotal) : 100;
+        var cls = uncovered == 0 ? "cov-badge cov-ok" : "cov-badge cov-warn";
+        var exText = excluded > 0 ? $"・対象外 {excluded}" : "";
+        return $"<span class=\"{cls}\">{covered}/{effectiveTotal} ({pct}%{exText})</span>";
+    }
+
+    private static string RenderUiCoverageDetails(UiCoverageReport uiCov, string sourceFile, bool isDevMode)
+    {
+        var report = uiCov.Coverage;
+        if (report.Pairs.Count == 0 && uiCov.UnscopedTransitions.Count == 0 && uiCov.UnscopedScreens.Count == 0) return "";
+        var hasGap = report.CoveredTransitions < report.TotalTransitions
+            || report.UncoveredPairs > 0
+            || uiCov.UnscopedTransitions.Count > 0
+            || uiCov.UnscopedScreens.Count > 0;
+        var openAttr = hasGap ? " open" : "";
+        var summaryParts = new List<string>(3)
+        {
+            $"遷移 {report.CoveredTransitions}/{report.TotalTransitions}",
+        };
+        if (report.Pairs.Count > 0)
+        {
+            summaryParts.Add($"連続する2遷移 {report.CoveredPairs}/{report.EffectiveTotalPairs}（対象外 {report.ExcludedPairs}・未確認 {report.UncoveredPairs}）");
+        }
+        if (uiCov.UnscopedTransitions.Count > 0)
+        {
+            summaryParts.Add($"UC未割当 {uiCov.UnscopedTransitions.Count}");
+        }
+
+        var sb = new StringBuilder();
+        sb.Append($"<details class=\"ref-fold\"{openAttr}><summary>UI 全体の網羅状況（{SvgHelper.Esc(string.Join(" / ", summaryParts))}）</summary>");
+        if (uiCov.UnscopedTransitions.Count > 0)
+        {
+            sb.Append("<h3 class=\"sub-h3\">どのユーザーユースケースの範囲にも含まれていない画面遷移</h3>");
+            sb.Append(RenderTable(
+                ["操作・イベント", "システムの振る舞い"],
+                uiCov.UnscopedTransitions.Select(t => new[]
+                {
+                    Editable(t.Event, sourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode),
+                    string.IsNullOrWhiteSpace(t.Effect) ? "—" : SvgHelper.Esc(t.Effect),
+                }),
+                firstColName: true));
+        }
+        if (report.Pairs.Count > 0)
+        {
+            sb.Append("<h3 class=\"sub-h3\">画面間遷移の連続する2遷移（1-switch）</h3>");
+            var ordered = report.Pairs
+                .OrderBy(p => p.Status switch
+                {
+                    PairCoverageStatus.Uncovered => 0,
+                    PairCoverageStatus.Excluded => 1,
+                    _ => 2,
+                });
+            sb.Append(RenderTable(
+                ["経由画面", "前の遷移", "次の遷移", "状態", "確認シナリオ・対象外理由"],
+                ordered.Select(p =>
+                {
+                    var badge = p.Status switch
+                    {
+                        PairCoverageStatus.Covered => "<span class=\"cov-badge cov-ok\">確認済み</span>",
+                        PairCoverageStatus.Excluded => "<span class=\"cov-badge cov-muted\">対象外</span>",
+                        _ => "<span class=\"cov-badge cov-warn\">未確認</span>",
+                    };
+                    var detail = p.Status switch
+                    {
+                        PairCoverageStatus.Covered => SvgHelper.Esc(string.Join("、", p.CoveredByScenarios)),
+                        PairCoverageStatus.Excluded => p.ExclusionIndex.HasValue
+                            ? Editable(p.ExclusionReason ?? "", sourceFile, ["excluded_pairs", p.ExclusionIndex.Value.ToString(), "reason"], isDevMode)
+                            : SvgHelper.Esc(p.ExclusionReason ?? ""),
+                        _ => "<span class=\"step-empty\">シナリオ追加または理由付き対象外宣言が必要</span>",
+                    };
+                    return new[]
+                    {
+                        $"<span class=\"nowrap\">{SvgHelper.Esc(p.ViaNodeLabel)}</span>",
+                        SvgHelper.Esc(p.FirstLabel),
+                        SvgHelper.Esc(p.SecondLabel),
+                        badge,
+                        detail,
+                    };
+                }),
+                firstColName: true));
+        }
+        sb.Append("</details>");
+        return sb.ToString();
+    }
+
     private static string FormatCoverageSummaryCell(UseCaseCoverageReport cov, int scenarioCount)
     {
         var parts = new List<string>(2) { $"遷移 {cov.CoveredTransitions}/{cov.TotalTransitions}" };
@@ -187,7 +350,7 @@ public sealed partial class SingleFileHtmlBuilder
                     {
                         SvgHelper.Esc(s.ObjectName),
                         SvgHelper.Esc(s.AxisName),
-                        SvgHelper.Esc(s.StateName),
+                        SvgHelper.Esc(s.IsInitial ? $"{s.StateName}（初期）" : s.StateName),
                         s.Covered ? "<span class=\"cov-badge cov-ok\">到達済み</span>" : "<span class=\"cov-badge cov-muted\">未到達</span>",
                         s.Covered ? SvgHelper.Esc(string.Join("、", s.CoveredByScenarios)) : "—",
                     }),

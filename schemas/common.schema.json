@@ -34,6 +34,9 @@
         "name": {
           "$ref": "#/$defs/text"
         },
+        "initial_state": {
+          "$ref": "#/$defs/id"
+        },
         "states": {
           "type": "array",
           "items": {
@@ -453,6 +456,7 @@
           },
           "then": {
             "properties": {
+              "name": false,
               "postconditions": false,
               "state_changes": false
             }
@@ -712,6 +716,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/ui-transition"
+          },
+          "minItems": 0
+        },
+        "excluded_pairs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/excluded-pair"
           },
           "minItems": 0
         }
@@ -1015,6 +1026,45 @@
               "outcome": false
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "start",
+                  "end",
+                  "merge"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "name": false,
+              "description": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "decision"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "description": false
+            }
+          }
         }
       ]
     },
@@ -1045,10 +1095,10 @@
       "type": "object",
       "properties": {
         "actor": {
-          "type": "string"
+          "$ref": "#/$defs/text"
         },
         "system": {
-          "type": "string"
+          "$ref": "#/$defs/text"
         }
       },
       "required": [],
