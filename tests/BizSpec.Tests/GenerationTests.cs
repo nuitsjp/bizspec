@@ -101,6 +101,18 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/design-business-layer\"", html);
         Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/refine-system-layer\"", html);
         Assert.Contains("data-nav=\"#/systems/bizspec-tool/use-cases/share-docs\"", html);
+        // ステートマシン図の画面ボックスからも画面仕様ページへ移動できること（ADR-60）
+        Assert.Contains("class=\"stm-screen-link\" data-nav=\"#/systems/bizspec-tool/ui/bizspec-cli-viewer/screens/business-object\"", html);
+        // 網羅状況の詳細表・横断表・全画面共通遷移表・扱う情報に詳細ページへのリンクがあること
+        var uiPage = PageHtml(html, "/systems/bizspec-tool/ui/bizspec-cli-viewer");
+        Assert.Contains("<a href=\"#/systems/bizspec-tool/ui/bizspec-cli-viewer/screens/business-object\">個別ビジネスオブジェクト</a>", uiPage);
+        Assert.Contains("<a href=\"#/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\">", uiPage);
+        var bizTop = PageHtml(html, "/");
+        Assert.Contains("data-anchor=\"task-design-business-layer\"", bizTop);
+        Assert.Contains("<a href=\"#/business/objects/logical-model\">論理モデル</a>", bizTop);
+        Assert.Contains("<a href=\"#/business/use-cases/specification-agreement/scenarios/happy-path\">", bizTop);
+        var sucPage = PageHtml(html, "/systems/bizspec-tool/use-cases/design-business-layer");
+        Assert.Contains("<a href=\"#/business/objects/logical-model\">論理モデル</a>", sucPage);
         Assert.Contains("<span class=\"diagram-frame-tab-label\">class bizspec</span>", html);
         Assert.Contains("<span class=\"diagram-frame-tab-label\">bpmn 仕様の作成と合意</span>", html);
         Assert.Contains("<span class=\"diagram-frame-tab-label\">stm bizspec ライブUI</span>", html);

@@ -75,7 +75,7 @@ public sealed partial class SingleFileHtmlBuilder
         ValidationResult? diagnostics = null)
     {
         var appHtml = BuildAppMarkup(model, isDevMode, analysis);
-        return WrapShell(model.Manifest.Name, appHtml, isDevMode, diagnostics);
+        return WrapShell(model.Manifest.Name, appHtml, isDevMode, diagnostics, model);
     }
 
     public string BuildAppMarkup(BizSpecModel model, bool isDevMode) =>
@@ -434,7 +434,87 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string WrapShell(string title, string appHtml, bool isDevMode, ValidationResult? diagnostics)
+    internal sealed record UiDiagnosticDto(
+        string FilePath,
+        string Element,
+        string Message,
+        string? Route,
+        string? Label,
+        string? Anchor);
+
+    internal static UiDiagnosticDto ProjectDiagnosticForUi(Diagnostic d, BizSpecModel? model)
+    {
+        var route = d.TargetRoute;
+        var label = d.TargetLabel;
+        if (string.IsNullOrEmpty(route))
+        {
+            (route, label) = ResolveRouteFromFilePath(d.FilePath, model);
+        }
+        return new UiDiagnosticDto(
+            d.FilePath,
+            d.Element,
+            d.DisplayMessage,
+            route,
+            string.IsNullOrWhiteSpace(label) ? null : label,
+            string.IsNullOrWhiteSpace(d.TargetAnchor) ? null : d.TargetAnchor);
+    }
+
+    private static (string? Route, string? Label) ResolveRouteFromFilePath(string? filePath, BizSpecModel? model)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return (null, null);
+        var normalized = filePath.Replace('\\', '/');
+        if (normalized == "bizspec.yaml" || normalized == "business/actors.yaml")
+        {
+            return ("/", "ビジネス");
+        }
+        if (normalized == "business/objects.yaml")
+        {
+            return ("/business/objects", "ビジネスオブジェクト");
+        }
+        if (normalized == "layouts/class-diagram.yaml")
+        {
+            return ("/business/objects", "ビジネスオブジェクト（クラス図）");
+        }
+        if (model is null) return (null, null);
+
+        foreach (var t in model.Tasks)
+        {
+            if (string.Equals(t.SourceFile, normalized, StringComparison.Ordinal))
+                return ("/", $"ビジネス（作業「{t.Name}」）");
+        }
+        foreach (var b in model.BusinessUseCases)
+        {
+            if (string.Equals(b.SourceFile, normalized, StringComparison.Ordinal))
+                return ($"/business/use-cases/{b.Id}", $"ビジネスユースケース「{b.Name}」");
+        }
+        foreach (var sys in model.Systems)
+        {
+            if (string.Equals(sys.SourceFile, normalized, StringComparison.Ordinal))
+                return ($"/systems/{sys.Id}", $"システム「{sys.Name}」");
+            foreach (var ui in sys.UserInterfaces)
+            {
+                if (string.Equals(ui.SourceFile, normalized, StringComparison.Ordinal))
+                    return ($"/systems/{sys.Id}/ui/{ui.Id}", $"画面遷移「{ui.Name}」");
+                var screensById = ui.Screens.ToFirstById(s => s.Id);
+                foreach (var spec in ui.ScreenSpecs)
+                {
+                    if (string.Equals(spec.SourceFile, normalized, StringComparison.Ordinal))
+                    {
+                        var scName = screensById.TryGetValue(spec.Id, out var sc) ? sc.Name : spec.Id;
+                        return ($"/systems/{sys.Id}/ui/{ui.Id}/screens/{spec.Id}", $"画面仕様「{scName}」");
+                    }
+                }
+            }
+            foreach (var suc in sys.SystemUseCases)
+            {
+                if (string.Equals(suc.SourceFile, normalized, StringComparison.Ordinal))
+                    return ($"/systems/{sys.Id}/use-cases/{suc.Id}", $"システムユースケース「{suc.Name}」");
+            }
+        }
+        return (null, null);
+    }
+
+    private static string WrapShell(string title, string appHtml, bool isDevMode, ValidationResult? diagnostics, BizSpecModel? model = null)
     {
         var sb = new StringBuilder(appHtml.Length + ViewerCss.Length + ViewerJs.Length + (isDevMode ? DevCss.Length + DevJs.Length : 0) + 1024);
         sb.Append("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
@@ -453,11 +533,12 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("<div class=\"banner-stack\">\n  <div id=\"error-banner\" class=\"error-banner\" hidden></div>\n  <div id=\"warning-banner\" class=\"warning-banner\" hidden></div>\n  <div id=\"info-banner\" class=\"info-banner\" hidden></div>\n</div>\n");
             if (diagnostics is not null && (diagnostics.Errors.Count > 0 || diagnostics.Warnings.Count > 0 || diagnostics.Infos.Count > 0))
             {
+                var diagModel = diagnostics.Model ?? model;
                 var diagJson = JsonSerializer.Serialize(new
                 {
-                    errors = diagnostics.Errors.Select(e => new { e.FilePath, e.Element, e.Message }),
-                    warnings = diagnostics.Warnings.Select(w => new { w.FilePath, w.Element, w.Message }),
-                    infos = diagnostics.Infos.Select(i => new { i.FilePath, i.Element, i.Message }),
+                    errors = diagnostics.Errors.Select(e => ProjectDiagnosticForUi(e, diagModel)),
+                    warnings = diagnostics.Warnings.Select(w => ProjectDiagnosticForUi(w, diagModel)),
+                    infos = diagnostics.Infos.Select(i => ProjectDiagnosticForUi(i, diagModel)),
                 }, CamelJsonOptions);
                 sb.Append($"<span hidden data-initial-diagnostics=\"{SvgHelper.Esc(diagJson)}\"></span>\n");
             }

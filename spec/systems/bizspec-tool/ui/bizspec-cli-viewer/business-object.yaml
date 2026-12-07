@@ -55,7 +55,7 @@ items:
     name: 属性
     kind: display
     control: 表
-    description: 属性を書いていなければ、表の代わりにメッセージ no-attribute を表示する。継承元で定義した属性は継承元のページに表示する。
+    description: 属性を書いていなければ、表の代わりにメッセージ「属性はまだ定義されていません。」を表示する。継承元で定義した属性は継承元のページに表示する。
     items:
       - id: attribute-name
         name: 属性

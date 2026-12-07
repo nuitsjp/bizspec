@@ -720,7 +720,8 @@ public sealed class StateMachineSvgRenderer
         IReadOnlySet<string>? coveredTransitions = null,
         IReadOnlySet<string>? highlightTransitions = null,
         string? markerSuffix = null,
-        bool useSharedMarkers = false)
+        bool useSharedMarkers = false,
+        string? screenRoutePrefix = null)
     {
         var ui = layout.Ui;
         var isScoped = layout.IsScoped;
@@ -988,6 +989,12 @@ public sealed class StateMachineSvgRenderer
             var bx = b.Cx - b.W / 2.0;
             var by = b.Cy - b.H / 2.0;
 
+            var hasLink = !string.IsNullOrEmpty(screenRoutePrefix);
+            if (hasLink)
+            {
+                sb.Append($"<g class=\"stm-screen-link\" data-nav=\"{SvgHelper.Esc(screenRoutePrefix + sc.Id)}\" role=\"link\" tabindex=\"0\" aria-label=\"{SvgHelper.Esc(sc.Name)} の画面仕様を開く\"><title>{SvgHelper.Esc(sc.Name)} の画面仕様を開く</title>");
+            }
+
             sb.Append($"<rect class=\"{rc}\" x=\"{SvgHelper.F(bx)}\" y=\"{SvgHelper.F(by)}\" width=\"{SvgHelper.F(b.W)}\" height=\"{SvgHelper.F(b.H)}\" rx=\"10\"/>");
 
             var titleCenterY = by + b.HeaderH / 2.0;
@@ -1026,6 +1033,11 @@ public sealed class StateMachineSvgRenderer
                     }
                     iy += itemH + 2;
                 }
+            }
+
+            if (hasLink)
+            {
+                sb.Append("</g>");
             }
         }
 

@@ -372,6 +372,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     private byte[] GetOrBuildSnapshotBytes()
     {
         ValidationResult result;
+        BizSpecModel? lastValid;
         long gen;
         lock (_stateLock)
         {
@@ -380,17 +381,19 @@ public sealed class BizSpecDevServer : IAsyncDisposable
                 return _cachedSnapshotBytes;
             }
             result = _latest;
+            lastValid = _lastValidModel;
             gen = _generation;
         }
 
+        var diagModel = result.Model ?? lastValid;
         var appHtml = result.IsValid ? _builder.BuildAppMarkup(result.Model!, isDevMode: true, analysis: result.Analysis) : null;
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
             ok = result.IsValid,
             appHtml,
-            errors = result.Errors.Select(d => new { d.FilePath, d.Element, d.Message }),
-            warnings = result.Warnings.Select(d => new { d.FilePath, d.Element, d.Message }),
-            infos = result.Infos.Select(d => new { d.FilePath, d.Element, d.Message }),
+            errors = result.Errors.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
+            warnings = result.Warnings.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
+            infos = result.Infos.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
         }, JsonOptions);
 
         lock (_stateLock)

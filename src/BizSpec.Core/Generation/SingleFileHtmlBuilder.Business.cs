@@ -47,7 +47,7 @@ public sealed partial class SingleFileHtmlBuilder
             firstColName: true));
 
         sb.Append("<h2>作業一覧</h2>");
-        sb.Append(RenderTable(
+        sb.Append(RenderAnchoredTable(
             ["作業", "種類", "担い手", "概要", "システム詳細化"],
             model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t =>
             {
@@ -57,21 +57,21 @@ public sealed partial class SingleFileHtmlBuilder
                     : sucByTaskId.TryGetValue(t.Id, out var suc)
                         ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>"
                         : "<span class=\"badge-warn\">未定義</span>";
-                return new[]
+                return ((string?)$"task-{t.Id}", new[]
                 {
                     Editable(t.Name, t.SourceFile, ["name"], isDevMode),
                     $"<span class=\"nowrap\">{SvgHelper.Esc(FormatTaskKind(t.Kind))}</span>",
                     $"<span class=\"nowrap\">{SvgHelper.Esc(actorName)}</span>",
                     Editable(t.Summary, t.SourceFile, ["summary"], isDevMode),
                     refinement,
-                };
+                });
             }),
             firstColName: true));
 
         var cross = ctx.Analysis.GetBusinessCrossCoverage();
         var productCov = ctx.Analysis.GetProductCoverage();
         sb.Append(RenderProductCoverageDetails(productCov, model.Systems.Count > 0));
-        sb.Append(RenderBusinessCrossCoverageDetails(cross));
+        sb.Append(RenderBusinessCrossCoverageDetails(cross, ctx.Analysis.ObjectsById));
         sb.Append("</section>");
         return sb.ToString();
     }
@@ -486,7 +486,7 @@ public sealed partial class SingleFileHtmlBuilder
                 ["ビジネスオブジェクト", "説明", "状態"],
                 model.Objects.Where(o => usedObjIds.Contains(o.Id)).Select(o => new[]
                 {
-                    Editable(o.Name, o.SourceFile, ["objects", $"id={o.Id}", "name"], isDevMode),
+                    ObjectLink(o.Id, objectsById),
                     Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
                     FormatObjectStates(o, isDevMode),
                 }),

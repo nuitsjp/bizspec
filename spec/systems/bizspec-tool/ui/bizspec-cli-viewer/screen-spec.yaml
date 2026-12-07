@@ -39,7 +39,7 @@ items:
     name: 画面項目
     kind: display
     control: 表
-    description: 画面仕様がないときは表の代わりにメッセージ spec-missing を表示する。
+    description: 画面仕様がないときは、表の代わりにメッセージ「この画面の画面仕様は未記述です。」を表示する。
     items:
       - id: item-number
         name: No.
@@ -93,7 +93,7 @@ items:
         kind: display
         object: item-validation
         attribute: 規則
-        description: チェックの内容と括弧で囲んだチェックの ID、その下に参照するメッセージの ID と文言を表示する。その下に、違反する入力値でそのチェックを確かめるシナリオを表示する。
+        description: チェックの内容と参照するメッセージの文言を表示する。その下に、違反する入力値でそのチェックを確かめるシナリオを表示する。
         items:
           - id: check-scenario
             name: 確認シナリオ
@@ -111,7 +111,7 @@ items:
     name: 操作
     kind: display
     control: 表
-    description: この画面から出る画面遷移と、操作の画面項目が指す全画面共通の画面遷移を表示する。該当がなければメッセージ no-operation を表示する。
+    description: この画面から出る画面遷移と、操作の画面項目が指す全画面共通の画面遷移を表示する。該当がなければ、メッセージ「この画面から出る画面遷移はありません。」を表示する。
     items:
       - id: operation-event
         name: アクターの操作・イベント
@@ -121,7 +121,7 @@ items:
       - id: operation-items
         name: 画面項目
         kind: display
-        description: その画面遷移を指す操作の画面項目の名前を並べる。
+        description: その画面遷移を指す操作の画面項目の名前を並べる。操作項目を持たない画面遷移にはその理由を、どちらも未設定のときは未設定と表示する。
       - id: operation-effect
         name: システムの振る舞い
         kind: display
@@ -171,10 +171,6 @@ items:
     control: 表
     description: メッセージを定義した画面だけに表示する。
     items:
-      - id: message-id
-        name: ID
-        kind: display
-        type: 文字列
       - id: message-text
         name: メッセージ
         kind: display

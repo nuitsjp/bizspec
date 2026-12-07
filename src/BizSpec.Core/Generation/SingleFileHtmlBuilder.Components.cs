@@ -125,7 +125,16 @@ public sealed partial class SingleFileHtmlBuilder
         return $"<span class=\"{cls}\">{covered}/{effectiveTotal} ({pct}%{exText})</span>";
     }
 
-    private static string RenderUiCoverageDetails(UiCoverageReport uiCov, string sourceFile, bool isDevMode)
+    private static string FormatCoverageLinks(IReadOnlyList<CoverageLinkRef>? links, IReadOnlyList<string> fallbackNames)
+    {
+        if (links is { Count: > 0 })
+        {
+            return string.Join("、", links.Select(l => $"<a href=\"#{SvgHelper.Esc(l.Route)}\">{SvgHelper.Esc(l.Name)}</a>"));
+        }
+        return fallbackNames.Count > 0 ? SvgHelper.Esc(string.Join("、", fallbackNames)) : "—";
+    }
+
+    private static string RenderUiCoverageDetails(UiCoverageReport uiCov, SystemDefinition sys, UserInterface ui, bool isDevMode)
     {
         var report = uiCov.Coverage;
         if (report.Pairs.Count == 0 && uiCov.UnscopedTransitions.Count == 0 && uiCov.UnscopedScreens.Count == 0) return "";
@@ -134,7 +143,7 @@ public sealed partial class SingleFileHtmlBuilder
             || uiCov.UnscopedTransitions.Count > 0
             || uiCov.UnscopedScreens.Count > 0;
         var openAttr = hasGap ? " open" : "";
-        var summaryParts = new List<string>(3)
+        var summaryParts = new List<string>(4)
         {
             $"遷移 {report.CoveredTransitions}/{report.TotalTransitions}",
         };
@@ -144,11 +153,29 @@ public sealed partial class SingleFileHtmlBuilder
         }
         if (uiCov.UnscopedTransitions.Count > 0)
         {
-            summaryParts.Add($"UC未割当 {uiCov.UnscopedTransitions.Count}");
+            summaryParts.Add($"UC未割当遷移 {uiCov.UnscopedTransitions.Count}");
+        }
+        if (uiCov.UnscopedScreens.Count > 0)
+        {
+            summaryParts.Add($"UC未参照画面 {uiCov.UnscopedScreens.Count}");
         }
 
+        var screensById = ui.Screens.ToFirstById(s => s.Id);
+        var sourceFile = ui.SourceFile;
         var sb = new StringBuilder();
-        sb.Append($"<details class=\"ref-fold\"{openAttr}><summary>UI 全体の網羅状況（{SvgHelper.Esc(string.Join(" / ", summaryParts))}）</summary>");
+        sb.Append($"<details class=\"ref-fold\" data-anchor=\"sec-ui-coverage\"{openAttr}><summary>UI 全体の網羅状況（{SvgHelper.Esc(string.Join(" / ", summaryParts))}）</summary>");
+        if (uiCov.UnscopedScreens.Count > 0)
+        {
+            sb.Append("<h3 class=\"sub-h3\">どのユーザーユースケースの範囲からも参照されていない画面</h3>");
+            sb.Append(RenderTable(
+                ["画面", "説明"],
+                uiCov.UnscopedScreens.Select(s => new[]
+                {
+                    ScreenLink(sys, ui, s),
+                    string.IsNullOrWhiteSpace(s.Description) ? "—" : SvgHelper.Esc(s.Description),
+                }),
+                firstColName: true));
+        }
         if (uiCov.UnscopedTransitions.Count > 0)
         {
             sb.Append("<h3 class=\"sub-h3\">どのユーザーユースケースの範囲にも含まれていない画面遷移</h3>");
@@ -183,15 +210,18 @@ public sealed partial class SingleFileHtmlBuilder
                     };
                     var detail = p.Status switch
                     {
-                        PairCoverageStatus.Covered => SvgHelper.Esc(string.Join("、", p.CoveredByScenarios)),
+                        PairCoverageStatus.Covered => FormatCoverageLinks(p.CoveredByLinks, p.CoveredByScenarios),
                         PairCoverageStatus.Excluded => p.ExclusionIndex.HasValue
                             ? Editable(p.ExclusionReason ?? "", sourceFile, ["excluded_pairs", p.ExclusionIndex.Value.ToString(), "reason"], isDevMode)
                             : SvgHelper.Esc(p.ExclusionReason ?? ""),
                         _ => "<span class=\"step-empty\">シナリオ追加または理由付き対象外宣言が必要</span>",
                     };
+                    var viaHtml = !string.IsNullOrEmpty(p.ViaNodeId) && screensById.TryGetValue(p.ViaNodeId, out var viaScreen)
+                        ? ScreenLink(sys, ui, viaScreen)
+                        : SvgHelper.Esc(p.ViaNodeLabel);
                     return new[]
                     {
-                        $"<span class=\"nowrap\">{SvgHelper.Esc(p.ViaNodeLabel)}</span>",
+                        $"<span class=\"nowrap\">{viaHtml}</span>",
                         SvgHelper.Esc(p.FirstLabel),
                         SvgHelper.Esc(p.SecondLabel),
                         badge,
@@ -243,7 +273,12 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderCoverageDetails(UseCaseCoverageReport report, string sourceFile, bool isDevMode, string viaLabel)
+    private static string RenderCoverageDetails(
+        UseCaseCoverageReport report,
+        string sourceFile,
+        bool isDevMode,
+        string viaLabel,
+        Func<string, string?>? viaRouteResolver = null)
     {
         if (report.Pairs.Count == 0 && report.Outcomes.Count == 0) return "";
         var hasGap = report.UncoveredPairs > 0 || report.CoveredOutcomes < report.TotalOutcomes;
@@ -259,7 +294,7 @@ public sealed partial class SingleFileHtmlBuilder
         }
 
         var sb = new StringBuilder();
-        sb.Append($"<details class=\"ref-fold\"{openAttr}><summary>網羅状況の詳細（{SvgHelper.Esc(string.Join(" / ", summaryParts))}）</summary>");
+        sb.Append($"<details class=\"ref-fold\" data-anchor=\"sec-coverage\"{openAttr}><summary>網羅状況の詳細（{SvgHelper.Esc(string.Join(" / ", summaryParts))}）</summary>");
         if (report.Pairs.Count > 0)
         {
             var ordered = report.Pairs
@@ -281,15 +316,19 @@ public sealed partial class SingleFileHtmlBuilder
                     };
                     var detail = p.Status switch
                     {
-                        PairCoverageStatus.Covered => SvgHelper.Esc(string.Join("、", p.CoveredByScenarios)),
+                        PairCoverageStatus.Covered => FormatCoverageLinks(p.CoveredByLinks, p.CoveredByScenarios),
                         PairCoverageStatus.Excluded => p.ExclusionIndex.HasValue
                             ? Editable(p.ExclusionReason ?? "", sourceFile, ["excluded_pairs", p.ExclusionIndex.Value.ToString(), "reason"], isDevMode)
                             : SvgHelper.Esc(p.ExclusionReason ?? ""),
                         _ => "<span class=\"step-empty\">シナリオ追加または理由付き対象外宣言が必要</span>",
                     };
+                    var viaRoute = viaRouteResolver is not null && !string.IsNullOrEmpty(p.ViaNodeId) ? viaRouteResolver(p.ViaNodeId) : null;
+                    var viaHtml = !string.IsNullOrEmpty(viaRoute)
+                        ? $"<a href=\"#{SvgHelper.Esc(viaRoute)}\">{SvgHelper.Esc(p.ViaNodeLabel)}</a>"
+                        : SvgHelper.Esc(p.ViaNodeLabel);
                     return new[]
                     {
-                        $"<span class=\"nowrap\">{SvgHelper.Esc(p.ViaNodeLabel)}</span>",
+                        $"<span class=\"nowrap\">{viaHtml}</span>",
                         SvgHelper.Esc(p.FirstLabel),
                         SvgHelper.Esc(p.SecondLabel),
                         badge,
@@ -306,7 +345,7 @@ public sealed partial class SingleFileHtmlBuilder
                 {
                     SvgHelper.Esc(o.OutcomeName),
                     o.Covered ? "<span class=\"cov-badge cov-ok\">確認済み</span>" : "<span class=\"cov-badge cov-warn\">未確認</span>",
-                    o.Covered ? SvgHelper.Esc(string.Join("、", o.CoveredByScenarios)) : "—",
+                    o.Covered ? FormatCoverageLinks(o.CoveredByLinks, o.CoveredByScenarios) : "—",
                 }),
                 firstColName: true));
         }
@@ -314,7 +353,9 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderBusinessCrossCoverageDetails(BusinessCrossCoverageReport cross)
+    private static string RenderBusinessCrossCoverageDetails(
+        BusinessCrossCoverageReport cross,
+        Dictionary<string, BusinessObject> objectsById)
     {
         if (cross.TotalDefUse == 0 && cross.TotalStates == 0) return "";
         var parts = new List<string>(2);
@@ -331,11 +372,13 @@ public sealed partial class SingleFileHtmlBuilder
                     .OrderBy(p => p.Covered ? 1 : 0)
                     .Select(p => new[]
                     {
-                        SvgHelper.Esc(p.ObjectName),
+                        objectsById.ContainsKey(p.ObjectId) ? ObjectLink(p.ObjectId, objectsById) : SvgHelper.Esc(p.ObjectName),
                         SvgHelper.Esc($"{p.WriterTaskName} → {p.ReaderTaskName}"),
-                        SvgHelper.Esc(p.BusinessUseCaseName),
+                        p.BusinessUseCaseLinks is { Count: > 0 }
+                            ? FormatCoverageLinks(p.BusinessUseCaseLinks, [])
+                            : SvgHelper.Esc(p.BusinessUseCaseName),
                         p.Covered ? "<span class=\"cov-badge cov-ok\">確認済み</span>" : "<span class=\"cov-badge cov-warn\">未確認</span>",
-                        p.Covered ? SvgHelper.Esc(string.Join("、", p.CoveredByScenarios)) : "—",
+                        p.Covered ? FormatCoverageLinks(p.CoveredByLinks, p.CoveredByScenarios) : "—",
                     }),
                 firstColName: true));
         }
@@ -348,11 +391,13 @@ public sealed partial class SingleFileHtmlBuilder
                     .OrderBy(s => s.Covered ? 1 : 0)
                     .Select(s => new[]
                     {
-                        SvgHelper.Esc(s.ObjectName),
+                        !string.IsNullOrEmpty(s.ObjectId) && objectsById.ContainsKey(s.ObjectId)
+                            ? ObjectLink(s.ObjectId, objectsById)
+                            : SvgHelper.Esc(s.ObjectName),
                         SvgHelper.Esc(s.AxisName),
                         SvgHelper.Esc(s.IsInitial ? $"{s.StateName}（初期）" : s.StateName),
                         s.Covered ? "<span class=\"cov-badge cov-ok\">到達済み</span>" : "<span class=\"cov-badge cov-muted\">未到達</span>",
-                        s.Covered ? SvgHelper.Esc(string.Join("、", s.CoveredByScenarios)) : "—",
+                        s.Covered ? FormatCoverageLinks(s.CoveredByLinks, s.CoveredByScenarios) : "—",
                     }),
                 firstColName: true));
         }
@@ -453,7 +498,13 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderTable(IReadOnlyList<string> headers, IEnumerable<string[]> rows, bool firstColName = false)
+    private static string RenderTable(IReadOnlyList<string> headers, IEnumerable<string[]> rows, bool firstColName = false) =>
+        RenderAnchoredTable(headers, rows.Select(r => ((string?)null, r)), firstColName);
+
+    private static string RenderAnchoredTable(
+        IReadOnlyList<string> headers,
+        IEnumerable<(string? Anchor, string[] Cells)> rows,
+        bool firstColName = false)
     {
         var sb = new StringBuilder();
         sb.Append("<div class=\"tbl\"><table><thead><tr>");
@@ -463,9 +514,9 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append($"<th{cls}>{SvgHelper.Esc(headers[i])}</th>");
         }
         sb.Append("</tr></thead><tbody>");
-        foreach (var row in rows)
+        foreach (var (anchor, row) in rows)
         {
-            sb.Append("<tr>");
+            sb.Append(string.IsNullOrEmpty(anchor) ? "<tr>" : $"<tr data-anchor=\"{SvgHelper.Esc(anchor)}\">");
             for (var i = 0; i < row.Length; i++)
             {
                 var cls = firstColName && i == 0 ? " class=\"col-name\"" : "";

@@ -214,7 +214,11 @@ public sealed partial class SingleFileHtmlBuilder
         var prepared = _stateMachine.Prepare(ui, isScoped: false);
         sb.Append(RenderDiagramCard(
             $"stm {ui.Name}",
-            _stateMachine.RenderPrepared(prepared, coveredTransitions: uiCoveredTids, useSharedMarkers: true),
+            _stateMachine.RenderPrepared(
+                prepared,
+                coveredTransitions: uiCoveredTids,
+                useSharedMarkers: true,
+                screenRoutePrefix: $"#/systems/{sys.Id}/ui/{ui.Id}/screens/"),
             RenderCoverageBadges(uiCov.Coverage)));
 
         var commonOps = new List<ScreenTransition>();
@@ -254,11 +258,11 @@ public sealed partial class SingleFileHtmlBuilder
             }
             foreach (var t in globalNavs)
             {
-                var dest = screensById.TryGetValue(t.To, out var sc) ? sc.Name : t.To;
+                var destHtml = screensById.TryGetValue(t.To, out var sc) ? ScreenLink(sys, ui, sc) : SvgHelper.Esc(t.To);
                 var effCell = string.IsNullOrWhiteSpace(t.Effect) && !isDevMode
                     ? "—"
                     : Editable(t.Effect ?? "", ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode);
-                rows.Add(["ローカル遷移（サイドメニュー）", Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode), effCell, SvgHelper.Esc(dest)]);
+                rows.Add(["ローカル遷移（サイドメニュー）", Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode), effCell, destHtml]);
             }
             sb.Append(RenderTable(["種別", "アクターの操作・イベント", "システムの振る舞い", "遷移先"], rows, firstColName: true));
         }
@@ -296,7 +300,7 @@ public sealed partial class SingleFileHtmlBuilder
                 firstColName: true));
         }
 
-        sb.Append(RenderUiCoverageDetails(uiCov, ui.SourceFile, isDevMode));
+        sb.Append(RenderUiCoverageDetails(uiCov, sys, ui, isDevMode));
         sb.Append(RenderInputValidationCoverage(uiIndex.CoverageEntries, ui));
         sb.Append("</section>");
         return sb.ToString();
@@ -370,7 +374,7 @@ public sealed partial class SingleFileHtmlBuilder
             }
 
             sb.Append("<h2>画面項目</h2>");
-            var rows = new List<string[]>();
+            var rows = new List<(string? Anchor, string[] Cells)>();
             var confirmations = uiIndex.ConfirmationsByScreen.TryGetValue(screen.Id, out var conf)
                 ? conf
                 : [];
@@ -378,7 +382,7 @@ public sealed partial class SingleFileHtmlBuilder
                 ? specIndex.MessagesById
                 : spec.Messages.ToFirstById(m => m.Id);
             AppendScreenItemRows(rows, spec.Items, [], "", spec, messagesById, confirmations, ctx.Analysis.ObjectsById, isDevMode);
-            sb.Append(RenderTable(
+            sb.Append(RenderAnchoredTable(
                 ["No.", "項目名", "区分", "コントロール", "ビジネスオブジェクト・属性", "型", "桁", "必須", "初期値", "入力チェック", "説明"],
                 rows));
         }
@@ -401,17 +405,38 @@ public sealed partial class SingleFileHtmlBuilder
             var passing = uiIndex.PassingByScreen.TryGetValue(screen.Id, out var p)
                 ? p
                 : [];
-            sb.Append(RenderTable(
+            sb.Append(RenderAnchoredTable(
                 ["アクターの操作・イベント", "画面項目", "システムの振る舞い", "遷移先", "通るシナリオ"],
-                operations.Select(t => new[]
+                operations.Select(t =>
                 {
-                    Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode),
-                    actionItemsByTransition.TryGetValue(t.Id, out var items) ? SvgHelper.Esc(string.Join("、", items.Select(i => i.Name))) : "—",
-                    string.IsNullOrWhiteSpace(t.Effect) && !isDevMode ? "—" : Editable(t.Effect ?? "", ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode),
-                    t.To == "*" || string.Equals(t.To, screen.Id, StringComparison.Ordinal)
-                        ? "現在画面を維持"
-                        : screensById.TryGetValue(t.To, out var dest) ? ScreenLink(sys, ui, dest) : SvgHelper.Esc(t.To),
-                    passing.TryGetValue(t.Id, out var links) ? string.Join("<br>", links) : "—",
+                    string itemCell;
+                    if (actionItemsByTransition.TryGetValue(t.Id, out var items))
+                    {
+                        itemCell = SvgHelper.Esc(string.Join("、", items.Select(i => i.Name)));
+                    }
+                    else if (!string.IsNullOrWhiteSpace(t.NoOperationItem))
+                    {
+                        itemCell = $"<span class=\"note-inline\">画面項目なし（{Editable(t.NoOperationItem, ui.SourceFile, ["transitions", $"id={t.Id}", "no_operation_item"], isDevMode)}）</span>";
+                    }
+                    else if (spec is not null)
+                    {
+                        itemCell = "<span class=\"badge-warn\">未設定</span>";
+                    }
+                    else
+                    {
+                        itemCell = "—";
+                    }
+
+                    return ((string?)$"op-{t.Id}", new[]
+                    {
+                        Editable(t.Event, ui.SourceFile, ["transitions", $"id={t.Id}", "event"], isDevMode),
+                        itemCell,
+                        string.IsNullOrWhiteSpace(t.Effect) && !isDevMode ? "—" : Editable(t.Effect ?? "", ui.SourceFile, ["transitions", $"id={t.Id}", "effect"], isDevMode),
+                        t.To == "*" || string.Equals(t.To, screen.Id, StringComparison.Ordinal)
+                            ? "現在画面を維持"
+                            : screensById.TryGetValue(t.To, out var dest) ? ScreenLink(sys, ui, dest) : SvgHelper.Esc(t.To),
+                        passing.TryGetValue(t.Id, out var links) ? string.Join("<br>", links) : "—",
+                    });
                 }),
                 firstColName: true));
         }
@@ -437,10 +462,9 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append("<h2>メッセージ</h2>");
             sb.Append(RenderTable(
-                ["ID", "メッセージ", "表示条件"],
+                ["メッセージ", "表示条件"],
                 spec.Messages.Select(m => new[]
                 {
-                    $"<span class=\"nowrap\">{SvgHelper.Esc(m.Id)}</span>",
                     Editable(m.Text, spec.SourceFile, ["messages", $"id={m.Id}", "text"], isDevMode),
                     string.IsNullOrWhiteSpace(m.Condition) && !isDevMode ? "—" : Editable(m.Condition ?? "", spec.SourceFile, ["messages", $"id={m.Id}", "condition"], isDevMode),
                 })));
@@ -513,7 +537,7 @@ public sealed partial class SingleFileHtmlBuilder
     }
 
     private static void AppendScreenItemRows(
-        List<string[]> rows,
+        List<(string? Anchor, string[] Cells)> rows,
         IReadOnlyList<ScreenItem> items,
         string[] parentPath,
         string parentNumber,
@@ -538,11 +562,9 @@ public sealed partial class SingleFileHtmlBuilder
                 ? "—"
                 : "<ul class=\"plain\">" + string.Concat(item.Validations.Select((v, vi) =>
                 {
-                    // シナリオの violates に書く ID が分かるよう、チェックの内容に ID を添える
-                    var rule = Editable(v.Rule, spec.SourceFile, [.. path, "validations", vi.ToString(), "rule"], isDevMode)
-                        + $"（{SvgHelper.Esc(v.Id)}）";
+                    var rule = Editable(v.Rule, spec.SourceFile, [.. path, "validations", vi.ToString(), "rule"], isDevMode);
                     var message = !string.IsNullOrEmpty(v.Message) && messagesById.TryGetValue(v.Message, out var m)
-                        ? $"<br><span class=\"note-inline\">{SvgHelper.Esc(m.Id)}：{SvgHelper.Esc(m.Text)}</span>"
+                        ? $"<br><span class=\"note-inline\">メッセージ「{SvgHelper.Esc(m.Text)}」</span>"
                         : "";
                     var confirmed = confirmations.TryGetValue((item.Id, v.Id), out var links)
                         ? $"<br><span class=\"note-inline\">確認シナリオ：{string.Join("、", links)}</span>"
@@ -551,8 +573,22 @@ public sealed partial class SingleFileHtmlBuilder
                             : "<br><span class=\"note-inline\">確認シナリオなし</span>";
                     return $"<li>{rule}{message}{confirmed}</li>";
                 })) + "</ul>";
+            var descCell = Field(item.Description, "description");
+            if (item.Kind == "action")
+            {
+                if (!string.IsNullOrWhiteSpace(item.NoTransition))
+                {
+                    var note = $"<span class=\"note-inline\">画面遷移なし：{Editable(item.NoTransition, spec.SourceFile, [.. path, "no_transition"], isDevMode)}</span>";
+                    descCell = descCell == "—" ? note : $"{descCell}<br>{note}";
+                }
+                else if (item.Transitions.Count == 0)
+                {
+                    var badge = "<span class=\"badge-warn\">画面遷移未設定</span>";
+                    descCell = descCell == "—" ? badge : $"{descCell}<br>{badge}";
+                }
+            }
             var indent = parentPath.Length == 0 ? "" : $" style=\"padding-left:{parentPath.Length / 2 * 16}px\"";
-            rows.Add(
+            rows.Add(($"item-{item.Id}",
             [
                 $"<span class=\"nowrap\">{number}</span>",
                 $"<span class=\"item-name\"{indent}>{Editable(item.Name, spec.SourceFile, [.. path, "name"], isDevMode)}</span>",
@@ -564,8 +600,8 @@ public sealed partial class SingleFileHtmlBuilder
                 item.Required is null ? "—" : item.Required.Value ? "必須" : "任意",
                 Field(item.Initial, "initial"),
                 validationCell,
-                Field(item.Description, "description"),
-            ]);
+                descCell,
+            ]));
             if (item.Items.Count > 0)
             {
                 AppendScreenItemRows(rows, item.Items, path, number, spec, messagesById, confirmations, objectsById, isDevMode);
@@ -639,7 +675,13 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append(RenderDiagramCard(
                 $"stm {targetUi.Name}",
-                _stateMachine.RenderPrepared(preparedStm, scopeSet, suc.Scenarios.Count > 0 ? coveredSet : null, markerSuffix: suc.Id, useSharedMarkers: true),
+                _stateMachine.RenderPrepared(
+                    preparedStm,
+                    scopeSet,
+                    suc.Scenarios.Count > 0 ? coveredSet : null,
+                    markerSuffix: suc.Id,
+                    useSharedMarkers: true,
+                    screenRoutePrefix: $"#/systems/{sys.Id}/ui/{targetUi.Id}/screens/"),
                 statusBar));
         }
 
@@ -660,7 +702,12 @@ public sealed partial class SingleFileHtmlBuilder
             }),
             firstColName: true));
 
-        sb.Append(RenderCoverageDetails(coverage, suc.SourceFile, isDevMode, viaLabel: suc.Kind == "service" ? "経由する節点" : "経由する画面"));
+        sb.Append(RenderCoverageDetails(
+            coverage,
+            suc.SourceFile,
+            isDevMode,
+            viaLabel: suc.Kind == "service" ? "経由する節点" : "経由する画面",
+            viaRouteResolver: targetUi is not null ? id => ScreenRoute(sys, targetUi, id) : null));
 
         if (suc.Kind == "service")
         {
@@ -705,7 +752,7 @@ public sealed partial class SingleFileHtmlBuilder
                 ["ビジネスオブジェクト", "使い方"],
                 suc.Objects.Select((o, idx) => new[]
                 {
-                    SvgHelper.Esc(objectsById.TryGetValue(o.Object, out var bo) ? bo.Name : o.Object),
+                    objectsById.ContainsKey(o.Object) ? ObjectLink(o.Object, objectsById) : SvgHelper.Esc(o.Object),
                     Editable(o.Usage, suc.SourceFile, ["objects", idx.ToString(), "usage"], isDevMode),
                 }),
                 firstColName: true));
@@ -747,7 +794,14 @@ public sealed partial class SingleFileHtmlBuilder
         }
         else if (targetUi is not null && preparedStm is not null)
         {
-            diagramSvg = _stateMachine.RenderPrepared(preparedStm, scopeSet, coveredSet, pathSet, markerSuffix: $"{suc.Id}-{sc.Id}", useSharedMarkers: true);
+            diagramSvg = _stateMachine.RenderPrepared(
+                preparedStm,
+                scopeSet,
+                coveredSet,
+                pathSet,
+                markerSuffix: $"{suc.Id}-{sc.Id}",
+                useSharedMarkers: true,
+                screenRoutePrefix: $"#/systems/{sys.Id}/ui/{targetUi.Id}/screens/");
             sysFrameTitle = $"stm {targetUi.Name}";
         }
         else
@@ -822,7 +876,7 @@ public sealed partial class SingleFileHtmlBuilder
                 if (x.Violates is { } v)
                 {
                     var message = x.ViolatedMessage is { } m
-                        ? $"（{SvgHelper.Esc(m.Id)}：{SvgHelper.Esc(m.Text)}）"
+                        ? $"（メッセージ「{SvgHelper.Esc(m.Text)}」）"
                         : "";
                     cellSb.Append($"<br><span class=\"note-inline\">入力チェック違反：{SvgHelper.Esc(v.Rule)}{message}</span>");
                 }

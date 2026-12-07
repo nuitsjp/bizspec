@@ -13,8 +13,14 @@ public sealed record Diagnostic(
     DiagnosticSeverity Severity,
     string FilePath,
     string Element,
-    string Message) : IComparable<Diagnostic>
+    string Message,
+    string? UiMessage = null,
+    string? TargetRoute = null,
+    string? TargetLabel = null,
+    string? TargetAnchor = null) : IComparable<Diagnostic>
 {
+    public string DisplayMessage => string.IsNullOrWhiteSpace(UiMessage) ? Message : UiMessage;
+
     public int CompareTo(Diagnostic? other)
     {
         if (other is null) return 1;

@@ -62,8 +62,9 @@ public sealed class ValidationTests : IDisposable
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToList();
         Assert.Equal(refinableTasks, refinedTasks);
-        // 情報として示すのは、画面上の操作ではなくエディターなどでの保存で起こる、仕様の編集の画面遷移だけであること
-        Assert.All(result.Infos, d => Assert.StartsWith("transition:tr-edit-", d.Element));
+        // 自己記述モデルでは警告も情報も 0 件に収束していること（ADR-60）
+        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Infos);
     }
 
     [Fact]
@@ -948,9 +949,21 @@ public sealed class ValidationTests : IDisposable
 
         var res = new ModelValidator().LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
-        Assert.Contains(res.Infos, d => d.FilePath == "business/use-cases/flow.yaml" && d.Message.Contains("b1 -> b2") && d.Message.Contains("削除できます"));
-        Assert.Contains(res.Infos, d => d.FilePath == "systems/app/use-cases/t-user.yaml" && d.Message.Contains("u1 -> u2") && d.Message.Contains("削除できます"));
-        Assert.Contains(res.Infos, d => d.FilePath == "systems/app/use-cases/t-svc.yaml" && d.Message.Contains("s1 -> s2") && d.Message.Contains("削除できます"));
+        Assert.Contains(res.Warnings, d => d.FilePath == "business/use-cases/flow.yaml"
+            && d.Message.Contains("b1 -> b2")
+            && d.Message.Contains("削除できます")
+            && d.TargetRoute == "/business/use-cases/flow"
+            && d.TargetAnchor == "sec-coverage");
+        Assert.Contains(res.Warnings, d => d.FilePath == "systems/app/use-cases/t-user.yaml"
+            && d.Message.Contains("u1 -> u2")
+            && d.Message.Contains("削除できます")
+            && d.TargetRoute == "/systems/app/use-cases/t-user"
+            && d.TargetAnchor == "sec-coverage");
+        Assert.Contains(res.Warnings, d => d.FilePath == "systems/app/use-cases/t-svc.yaml"
+            && d.Message.Contains("s1 -> s2")
+            && d.Message.Contains("削除できます")
+            && d.TargetRoute == "/systems/app/use-cases/t-svc"
+            && d.TargetAnchor == "sec-coverage");
     }
 
     [Fact]

@@ -9,6 +9,8 @@ public enum PairCoverageStatus
     Uncovered,
 }
 
+public sealed record CoverageLinkRef(string Name, string Route);
+
 public sealed record TransitionPairEntry(
     string FirstId,
     string FirstLabel,
@@ -18,12 +20,15 @@ public sealed record TransitionPairEntry(
     PairCoverageStatus Status,
     IReadOnlyList<string> CoveredByScenarios,
     string? ExclusionReason,
-    int? ExclusionIndex);
+    int? ExclusionIndex,
+    string? ViaNodeId = null,
+    IReadOnlyList<CoverageLinkRef>? CoveredByLinks = null);
 
 public sealed record OutcomeCoverageEntry(
     string OutcomeName,
     bool Covered,
-    IReadOnlyList<string> CoveredByScenarios);
+    IReadOnlyList<string> CoveredByScenarios,
+    IReadOnlyList<CoverageLinkRef>? CoveredByLinks = null);
 
 public sealed record UseCaseCoverageReport
 {
@@ -83,7 +88,9 @@ public sealed record ObjectDefUseEntry(
     string ReaderTaskName,
     string BusinessUseCaseName,
     bool Covered,
-    IReadOnlyList<string> CoveredByScenarios);
+    IReadOnlyList<string> CoveredByScenarios,
+    IReadOnlyList<CoverageLinkRef>? BusinessUseCaseLinks = null,
+    IReadOnlyList<CoverageLinkRef>? CoveredByLinks = null);
 
 public sealed record ObjectStateReachEntry(
     string ObjectName,
@@ -91,7 +98,9 @@ public sealed record ObjectStateReachEntry(
     string StateName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios,
-    bool IsInitial = false);
+    bool IsInitial = false,
+    string? ObjectId = null,
+    IReadOnlyList<CoverageLinkRef>? CoveredByLinks = null);
 
 public sealed record BusinessCrossCoverageReport
 {
@@ -247,9 +256,10 @@ public static class CoverageEvaluator
             var sim = context.AnalyzeBusinessScenario(buc, sc);
             if (sim.Errors.Count > 0) continue;
             foreach (var tid in sim.ExecutedTransitions) coveredTids.Add(tid);
+            var scRoute = $"/business/use-cases/{buc.Id}/scenarios/{sc.Id}";
             foreach (var key in sim.CausalPairs)
             {
-                AddUniqueScenario(coveredPairMap, key, sc.Id, sc.Name);
+                AddUniqueScenario(coveredPairMap, key, sc.Id, sc.Name, scRoute);
             }
         }
 
@@ -293,9 +303,10 @@ public static class CoverageEvaluator
             if (analysis.Errors.Count > 0) continue;
 
             foreach (var tid in analysis.ExecutedTransitions) coveredTids.Add(tid);
+            var scRoute = $"/systems/{sys.Id}/use-cases/{suc.Id}/scenarios/{sc.Id}";
             foreach (var key in analysis.CausalPairs)
             {
-                AddUniqueScenario(coveredPairMap, key, sc.Id, sc.Name);
+                AddUniqueScenario(coveredPairMap, key, sc.Id, sc.Name, scRoute);
             }
             if (!string.IsNullOrEmpty(analysis.Outcome))
             {
@@ -304,7 +315,7 @@ public static class CoverageEvaluator
                     bucket = new UniqueScenarioList();
                     scenariosByOutcome[analysis.Outcome] = bucket;
                 }
-                bucket.Add(sc.Id, sc.Name);
+                bucket.Add(sc.Id, sc.Name, scRoute);
             }
         }
 
@@ -319,7 +330,8 @@ public static class CoverageEvaluator
                 IReadOnlyList<string> matched = scenariosByOutcome.TryGetValue(oc.Id, out var bucket)
                     ? bucket.Names
                     : [];
-                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched));
+                IReadOnlyList<CoverageLinkRef> matchedLinks = bucket is not null ? bucket.Links : [];
+                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched, matchedLinks));
             }
         }
 
@@ -469,7 +481,7 @@ public static class CoverageEvaluator
         var coveredByTaskPair = new Dictionary<(string Writer, string Reader), (List<BusinessUseCase> Bucs, HashSet<string> BucIds, UniqueTupleScenarioList Scenarios)>();
         var reachedMap = new Dictionary<(string Obj, string Axis, string State), UniqueTupleScenarioList>();
 
-        void RecordState(string obj, string axis, string state, (string BucId, string ScenarioId) key, string label)
+        void RecordState(string obj, string axis, string state, (string BucId, string ScenarioId) key, string label, string route)
         {
             var mapKey = (obj, axis, state);
             if (!reachedMap.TryGetValue(mapKey, out var bucket))
@@ -477,7 +489,7 @@ public static class CoverageEvaluator
                 bucket = new UniqueTupleScenarioList();
                 reachedMap[mapKey] = bucket;
             }
-            bucket.Add(key, label);
+            bucket.Add(key, label, route);
         }
 
         foreach (var entry in bucAnalyses)
@@ -487,6 +499,7 @@ public static class CoverageEvaluator
                 if (analysis.Errors.Count > 0) continue;
                 var scKey = (entry.Buc.Id, sc.Id);
                 var scLabel = FormatScenarioLabel(entry.Buc, sc);
+                var scRoute = $"/business/use-cases/{entry.Buc.Id}/scenarios/{sc.Id}";
 
                 if (analysis.CausalTaskPairs is not null)
                 {
@@ -498,7 +511,7 @@ public static class CoverageEvaluator
                             coveredByTaskPair[pair] = bucket;
                         }
                         if (bucket.BucIds.Add(entry.Buc.Id)) bucket.Bucs.Add(entry.Buc);
-                        bucket.Scenarios.Add(scKey, scLabel);
+                        bucket.Scenarios.Add(scKey, scLabel, scRoute);
                     }
                 }
 
@@ -515,7 +528,7 @@ public static class CoverageEvaluator
                             {
                                 foreach (var ps in objRef.PreconditionStates)
                                 {
-                                    RecordState(objRef.Object, ps.Axis, ps.State, scKey, scLabel);
+                                    RecordState(objRef.Object, ps.Axis, ps.State, scKey, scLabel, scRoute);
                                 }
                                 if (objectsById.TryGetValue(objRef.Object, out var refObj))
                                 {
@@ -523,7 +536,7 @@ public static class CoverageEvaluator
                                     {
                                         if (!string.IsNullOrEmpty(axis.InitialState))
                                         {
-                                            RecordState(refObj.Id, axis.Id, axis.InitialState, scKey, scLabel);
+                                            RecordState(refObj.Id, axis.Id, axis.InitialState, scKey, scLabel, scRoute);
                                         }
                                     }
                                 }
@@ -534,7 +547,7 @@ public static class CoverageEvaluator
                         {
                             foreach (var ch in oc.StateChanges)
                             {
-                                RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
+                                RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel, scRoute);
                             }
                         }
                     }
@@ -542,7 +555,7 @@ public static class CoverageEvaluator
                     {
                         foreach (var ch in tn.StateChanges)
                         {
-                            RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel);
+                            RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel, scRoute);
                         }
                     }
                 }
@@ -605,35 +618,41 @@ public static class CoverageEvaluator
                     if (coveredByTaskPair.TryGetValue(taskPair, out var hit))
                     {
                         var bucName = string.Join("、", hit.Bucs.Select(b => b.Name));
+                        var bucLinks = hit.Bucs.Select(b => new CoverageLinkRef(b.Name, $"/business/use-cases/{b.Id}")).ToList();
                         defUseEntries.Add(new ObjectDefUseEntry(
                             objId, objName,
                             wTask.Id, wTask.Name,
                             rTask.Id, rTask.Name,
                             bucName,
                             true,
-                            hit.Scenarios.Names));
+                            hit.Scenarios.Names,
+                            bucLinks,
+                            hit.Scenarios.Links));
                     }
                     else
                     {
-                        var sharedNames = new List<string>();
+                        var sharedBucs = new List<BusinessUseCase>();
                         if (bucsByTaskId.TryGetValue(wTask.Id, out var wBucs)
                             && bucsByTaskId.TryGetValue(rTask.Id, out var rBucs))
                         {
                             var rSet = new HashSet<BusinessUseCase>(rBucs, ReferenceEqualityComparer.Instance);
                             foreach (var b in wBucs)
                             {
-                                if (rSet.Contains(b)) sharedNames.Add(b.Name);
+                                if (rSet.Contains(b)) sharedBucs.Add(b);
                             }
                         }
-                        var bucName = sharedNames.Count > 0
-                            ? string.Join("、", sharedNames)
+                        var bucName = sharedBucs.Count > 0
+                            ? string.Join("、", sharedBucs.Select(b => b.Name))
                             : "（BUC未統合）";
+                        var bucLinks = sharedBucs.Select(b => new CoverageLinkRef(b.Name, $"/business/use-cases/{b.Id}")).ToList();
                         defUseEntries.Add(new ObjectDefUseEntry(
                             objId, objName,
                             wTask.Id, wTask.Name,
                             rTask.Id, rTask.Name,
                             bucName,
                             false,
+                            [],
+                            bucLinks,
                             []));
                     }
                 }
@@ -651,13 +670,16 @@ public static class CoverageEvaluator
                     IReadOnlyList<string> coveredBy = reachedMap.TryGetValue(key, out var bucket)
                         ? bucket.Names
                         : [];
+                    IReadOnlyList<CoverageLinkRef> coveredLinks = bucket is not null ? bucket.Links : [];
                     stateEntries.Add(new ObjectStateReachEntry(
                         obj.Name,
                         axis.Name,
                         st.Name,
                         coveredBy.Count > 0,
                         coveredBy,
-                        IsInitial: string.Equals(axis.InitialState, st.Id, StringComparison.Ordinal)));
+                        IsInitial: string.Equals(axis.InitialState, st.Id, StringComparison.Ordinal),
+                        ObjectId: obj.Id,
+                        CoveredByLinks: coveredLinks));
                 }
             }
         }
@@ -698,10 +720,11 @@ public static class CoverageEvaluator
                 var analysis = context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet);
                 if (analysis.Errors.Count > 0) continue;
                 foreach (var tid in analysis.ExecutedTransitions) coveredTids.Add(tid);
+                var scRoute = $"/systems/{sys.Id}/use-cases/{suc.Id}/scenarios/{sc.Id}";
                 foreach (var p in analysis.CausalPairs)
                 {
                     sucCoveredPairs.Add(p);
-                    AddUniqueScenario(coveredPairMap, p, $"{suc.Id}/{sc.Id}", sc.Name);
+                    AddUniqueScenario(coveredPairMap, p, $"{suc.Id}/{sc.Id}", sc.Name, scRoute);
                 }
             }
 
@@ -965,6 +988,7 @@ public static class CoverageEvaluator
                 IReadOnlyList<string> coveredBy = coveredPairMap.TryGetValue(key, out var bucket)
                     ? bucket.Names
                     : [];
+                IReadOnlyList<CoverageLinkRef> coveredLinks = bucket is not null ? bucket.Links : [];
                 var (status, reason, exIdx) = ResolvePairStatus(coveredBy, excludedMap, key);
                 pairs.Add(new TransitionPairEntry(
                     firstId,
@@ -975,7 +999,9 @@ public static class CoverageEvaluator
                     status,
                     coveredBy,
                     reason,
-                    exIdx));
+                    exIdx,
+                    viaNodeId,
+                    coveredLinks));
             }
         }
         return pairs;
@@ -1003,14 +1029,15 @@ public static class CoverageEvaluator
         Dictionary<(string First, string Second), UniqueScenarioList> map,
         (string First, string Second) key,
         string scenarioId,
-        string scenarioName)
+        string scenarioName,
+        string scenarioRoute)
     {
         if (!map.TryGetValue(key, out var bucket))
         {
             bucket = new UniqueScenarioList();
             map[key] = bucket;
         }
-        bucket.Add(scenarioId, scenarioName);
+        bucket.Add(scenarioId, scenarioName, scenarioRoute);
     }
 
     private static Dictionary<(string First, string Second), (string Reason, int Index)> BuildExcludedMap(
@@ -1047,10 +1074,15 @@ public static class CoverageEvaluator
     {
         private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
         public List<string> Names { get; } = [];
+        public List<CoverageLinkRef> Links { get; } = [];
 
-        public void Add(string id, string name)
+        public void Add(string id, string name, string route)
         {
-            if (_ids.Add(id)) Names.Add(name);
+            if (_ids.Add(id))
+            {
+                Names.Add(name);
+                Links.Add(new CoverageLinkRef(name, route));
+            }
         }
     }
 
@@ -1058,10 +1090,15 @@ public static class CoverageEvaluator
     {
         private readonly HashSet<(string, string)> _keys = [];
         public List<string> Names { get; } = [];
+        public List<CoverageLinkRef> Links { get; } = [];
 
-        public void Add((string, string) key, string name)
+        public void Add((string, string) key, string name, string route)
         {
-            if (_keys.Add(key)) Names.Add(name);
+            if (_keys.Add(key))
+            {
+                Names.Add(name);
+                Links.Add(new CoverageLinkRef(name, route));
+            }
         }
     }
 }

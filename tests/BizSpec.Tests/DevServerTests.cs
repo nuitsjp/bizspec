@@ -270,12 +270,17 @@ public sealed class DevServerTests : IDisposable
         await server.StartAsync(port: 0);
         using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
 
-        // 初期表示 HTML に警告と情報バナーが埋め込まれていること
+        // 初期表示 HTML に警告バナーとルート付き診断データが埋め込まれていること
         var devHtml = await http.GetStringAsync("/");
+        Assert.Contains("id=\"warning-banner\"", devHtml);
         Assert.Contains("id=\"info-banner\"", devHtml);
         Assert.Contains("data-initial-diagnostics=", devHtml);
-        Assert.Contains("layouts/class-diagram.yaml", devHtml);
-        Assert.Contains("&quot;infos&quot;:[", devHtml);
+        Assert.Contains("&quot;route&quot;:&quot;/business/objects&quot;", devHtml);
+
+        var snap = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+        var firstWarning = snap.GetProperty("warnings")[0];
+        Assert.Equal("/business/objects", firstWarning.GetProperty("route").GetString());
+        Assert.Equal("ビジネスオブジェクト（クラス図）", firstWarning.GetProperty("label").GetString());
 
         // レイアウトファイルを削除して日本語ビュー名を保存したとき \uXXXX へエスケープされないこと
         File.Delete(layoutFile);

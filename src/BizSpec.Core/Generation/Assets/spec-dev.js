@@ -49,10 +49,51 @@ function syncEditModeUI(){
   });
 }
 
-function formatDiagnosticItems(list){
+function escapeAttr(s){
+  return escapeHtml(s).replace(/"/g, '&quot;');
+}
+
+function focusAnchor(anchor){
+  if (!anchor || !activeViewEl) return;
+  var targets = activeViewEl.querySelectorAll('[data-anchor]');
+  var target = null;
+  for (var i = 0; i < targets.length; i++){
+    if (targets[i].getAttribute('data-anchor') === anchor){ target = targets[i]; break; }
+  }
+  if (!target) return;
+  var details = target.tagName === 'DETAILS' ? target : target.closest('details');
+  while (details){
+    details.open = true;
+    details = details.parentElement ? details.parentElement.closest('details') : null;
+  }
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.remove('is-focus-flash');
+  void target.offsetWidth;
+  target.classList.add('is-focus-flash');
+  clearTimeout(target._flashTimer);
+  target._flashTimer = setTimeout(function(){ target.classList.remove('is-focus-flash'); }, 2200);
+}
+
+function formatDiagnosticItems(list, showSource){
   return list.map(function(e){
-    var loc = e.element ? (e.filePath + ' (' + e.element + ')') : e.filePath;
-    return '<li><b>' + escapeHtml(loc) + '</b>: ' + escapeHtml(e.message) + '</li>';
+    var head = '';
+    if (e.route){
+      var label = e.label || e.route;
+      var anchorAttr = e.anchor ? (' data-diag-anchor="' + escapeAttr(e.anchor) + '"') : '';
+      head = '<a class="diag-link" href="#' + escapeAttr(e.route) + '"' + anchorAttr + '>' + escapeHtml(label) + '</a>';
+    } else if (e.label){
+      head = '<b>' + escapeHtml(e.label) + '</b>';
+    } else if (showSource && e.filePath){
+      var loc = e.element ? (e.filePath + ' (' + e.element + ')') : e.filePath;
+      head = '<b>' + escapeHtml(loc) + '</b>';
+    }
+    var src = '';
+    if (showSource && e.filePath && (e.route || e.label)){
+      var srcText = e.element ? (e.filePath + ' (' + e.element + ')') : e.filePath;
+      src = ' <code class="diag-src">' + escapeHtml(srcText) + '</code>';
+    }
+    var sep = head ? '：' : '';
+    return '<li>' + head + sep + escapeHtml(e.message) + src + '</li>';
   }).join('');
 }
 
@@ -60,7 +101,7 @@ function renderErrors(errors){
   var banner = document.getElementById('error-banner');
   if (!banner) return;
   if (!errors || errors.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
-  banner.innerHTML = '<h4>構造エラーが検出されました（直前の図を表示しています）</h4><ul>' + formatDiagnosticItems(errors) + '</ul>';
+  banner.innerHTML = '<h4>構造エラーが検出されました（直前の図を表示しています）</h4><ul>' + formatDiagnosticItems(errors, true) + '</ul>';
   banner.hidden = false;
 }
 
@@ -68,7 +109,7 @@ function renderWarnings(warnings){
   var banner = document.getElementById('warning-banner');
   if (!banner) return;
   if (!warnings || warnings.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
-  banner.innerHTML = '<h4>警告が検出されました（論理モデルの表示は継続しています）</h4><ul>' + formatDiagnosticItems(warnings) + '</ul>';
+  banner.innerHTML = '<h4>警告（' + warnings.length + '件）</h4><ul>' + formatDiagnosticItems(warnings, false) + '</ul>';
   banner.hidden = false;
 }
 
@@ -78,9 +119,31 @@ function renderInfos(infos){
   if (!infos || infos.length === 0){ banner.hidden = true; banner.innerHTML = ''; return; }
   var prevDetails = banner.querySelector('details');
   var openAttr = prevDetails && prevDetails.open ? ' open' : '';
-  banner.innerHTML = '<details' + openAttr + '><summary>情報（' + infos.length + '件）</summary><ul>' + formatDiagnosticItems(infos) + '</ul></details>';
+  banner.innerHTML = '<details' + openAttr + '><summary>情報（' + infos.length + '件）</summary><ul>' + formatDiagnosticItems(infos, false) + '</ul></details>';
   banner.hidden = false;
 }
+
+(function bindBannerNavigation(){
+  var stack = document.querySelector('.banner-stack');
+  if (!stack) return;
+  stack.addEventListener('click', function(e){
+    var link = e.target.closest('a.diag-link');
+    if (!link) return;
+    var href = link.getAttribute('href') || '';
+    var anchor = link.getAttribute('data-diag-anchor') || '';
+    if (!href.startsWith('#')) return;
+    e.preventDefault();
+    var targetRoute = href.slice(1);
+    if (currentRoute() !== targetRoute){
+      location.hash = href;
+    } else {
+      applyRoute(true);
+    }
+    if (anchor){
+      requestAnimationFrame(function(){ focusAnchor(anchor); });
+    }
+  });
+})();
 
 function flushPendingReload(){
   if (pendingReload && !isEditingActive()){

@@ -316,6 +316,8 @@ public sealed class ScreenItem
     public string? Initial { get; set; }
     public List<ItemValidation> Validations { get; set; } = [];
     public List<string> Transitions { get; set; } = [];
+    /// <summary>操作の画面項目が画面遷移を起こさない理由（ADR-60）。</summary>
+    public string? NoTransition { get; set; }
     public string Description { get; set; } = "";
     public List<ScreenItem> Items { get; set; } = [];
 }
@@ -350,6 +352,8 @@ public sealed class ScreenTransition
     public string Event { get; set; } = "";
     public string? Effect { get; set; }
     public string To { get; set; } = "";
+    /// <summary>この画面遷移を起こす操作の画面項目を持たない理由（ADR-60）。</summary>
+    public string? NoOperationItem { get; set; }
 
     [YamlIgnore, JsonIgnore]
     public bool IsConcreteInterScreen =>

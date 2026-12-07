@@ -31,7 +31,16 @@ items:
     name: ステートマシン図
     kind: display
     control: 図
-    description: 画面を状態、画面遷移を遷移として表示する。全画面共通の操作は、全画面を囲む複合状態の上部にまとめる。サイドメニューから開ける画面には、複合状態の内壁にあるメニューの印（≡）から短い矢印を引く。その操作名はマウスを重ねたときのツールチップと、内部遷移・ダイレクト遷移の表で示す。
+    description: 画面を状態、画面遷移を遷移として表示する。画面を選ぶと、その画面の画面仕様を開く。全画面共通の操作は全画面を囲む複合状態の上部にまとめる。サイドメニューから開ける画面には複合状態の内壁にあるメニューの印（≡）から短い矢印を引く。その操作名はマウスを重ねたときのツールチップと、内部遷移・ダイレクト遷移の表で示す。
+    items:
+      - id: state-machine-screen
+        name: 画面
+        kind: action
+        control: 図の画面
+        object: screen
+        attribute: 名前
+        description: 選ぶと、その画面の画面仕様を開く。
+        transitions: [tr-open-screen-spec]
   - id: common-transitions
     name: 内部遷移・ダイレクト遷移（全画面共通）
     kind: display
@@ -55,10 +64,12 @@ items:
         type: 文字列
       - id: common-target
         name: 遷移先
-        kind: display
+        kind: action
+        control: リンク
         object: screen
         attribute: 名前
-        description: 内部遷移では「現在画面を維持」と表示する。
+        description: 内部遷移では「現在画面を維持」と表示する。ローカル遷移の遷移先を選ぶと、その画面の画面仕様を開く。
+        transitions: [tr-open-screen-spec]
   - id: screen-list
     name: 画面
     kind: display
@@ -94,7 +105,7 @@ items:
     kind: display
     control: 折りたたみ表
     object: coverage-report
-    description: 画面遷移全体の単一遷移網羅、連続する2遷移（1-switch）、どのユーザーユースケースにも属さない画面遷移をまとめて表示する。
+    description: 画面遷移全体の単一遷移網羅、連続する2遷移（1-switch）、どのユーザーユースケースにも属さない画面と画面遷移をまとめて表示する。
   - id: input-check-coverage
     name: 入力チェックの確認状況
     kind: display

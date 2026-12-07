@@ -368,6 +368,7 @@ public sealed class ModelValidator
                 continue;
             }
             var screenIds = new HashSet<string>(ui.Screens.Count, StringComparer.Ordinal);
+            var screensById = new Dictionary<string, Screen>(ui.Screens.Count, StringComparer.Ordinal);
             foreach (var screen in ui.Screens)
             {
                 if (string.IsNullOrWhiteSpace(screen.Id))
@@ -382,6 +383,10 @@ public sealed class ModelValidator
                 if (!screenIds.Add(screen.Id))
                 {
                     Error(diagnostics, ui.SourceFile, $"screen:{screen.Id}", $"画面 ID '{screen.Id}' が重複しています。");
+                }
+                else
+                {
+                    screensById[screen.Id] = screen;
                 }
             }
             if (!screenIds.Contains(ui.InitialScreen))
@@ -429,13 +434,13 @@ public sealed class ModelValidator
                 }
             }
             uiTransitions[ui.Id] = transMap;
-            ValidateScreenSpecs(ui, screenIds, transMap, transitionsByFrom, objectsById, attrNamesCache, diagnostics);
+            ValidateScreenSpecs(ui, screenIds, screensById, transMap, transitionsByFrom, objectsById, attrNamesCache, diagnostics);
         }
 
         // 6. System use cases
         var sucIds = new HashSet<string>(StringComparer.Ordinal);
         var refinedBy = new Dictionary<string, string>(StringComparer.Ordinal);
-        var confirmedValidations = new Dictionary<(string UiId, string ScreenId, string ItemId, string ValidationId), string>();
+        var confirmedValidations = new Dictionary<(string UiId, string ScreenId, string ItemId, string ValidationId), (string ScenarioId, string ScenarioName)>();
         foreach (var sys in model.Systems)
         {
             foreach (var suc in sys.SystemUseCases.OrderBy(u => u.Id, StringComparer.Ordinal))
@@ -502,11 +507,16 @@ public sealed class ModelValidator
         {
             if ((task.Kind == "user" || task.Kind == "service") && !refinedBy.ContainsKey(task.Id))
             {
+                var kindLabel = task.Kind == "service" ? "サービス作業" : "ユーザー作業";
                 diagnostics.Add(new Diagnostic(
                     DiagnosticSeverity.Info,
                     task.SourceFile,
                     $"task:{task.Id}",
-                    $"対応するシステムユースケースが未定義の{(task.Kind == "service" ? "サービス" : "ユーザー")}作業です。"));
+                    $"対応するシステムユースケースが未定義の{kindLabel}です。",
+                    UiMessage: $"{kindLabel}「{task.Name}」に対応するシステムユースケースが未定義です。",
+                    TargetRoute: "/",
+                    TargetLabel: "ビジネス（作業一覧）",
+                    TargetAnchor: $"task-{task.Id}"));
             }
         }
 
@@ -527,16 +537,24 @@ public sealed class ModelValidator
                     .Where(p => p.Status == PairCoverageStatus.Covered)
                     .Select(p => (p.FirstId, p.SecondId))
                     .ToHashSet();
+                var uiScreensById = ui.Screens.ToFirstById(s => s.Id);
+                string UiTrLabel(string tid) => uiTransMap.TryGetValue(tid, out var tr)
+                    ? $"{(uiScreensById.TryGetValue(tr.From, out var f) ? f.Name : tr.From)} → {(uiScreensById.TryGetValue(tr.To, out var t) ? t.Name : tr.To)}（{tr.Event}）"
+                    : tid;
                 ValidateExcludedPairs(
                     ui.SourceFile,
                     ui.ExcludedPairs,
                     id => uiTransMap.TryGetValue(id, out var t) && t.IsConcreteInterScreen ? (t.From, t.To) : null,
                     uiCoveredPairs,
-                    diagnostics);
+                    diagnostics,
+                    resolveTransitionLabel: UiTrLabel,
+                    targetRoute: $"/systems/{sys.Id}/ui/{ui.Id}",
+                    targetLabel: $"画面遷移「{ui.Name}」",
+                    targetAnchor: "sec-ui-coverage");
             }
         }
 
-        // 9. 対象外とした入力チェック・未スコープ UI 遷移の Info 通知
+        // 9. 対象外とした入力チェックの不要宣言（Warning）・未スコープ UI 遷移（Info）の通知
         hasErrors = diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
         if (hasErrors) return context;
 
@@ -551,7 +569,11 @@ public sealed class ModelValidator
                         DiagnosticSeverity.Info,
                         ui.SourceFile,
                         $"transition:{tr.Id}",
-                        $"画面遷移 '{tr.Id}' はどのユーザーユースケースの scope にも含まれていません。"));
+                        $"画面遷移 '{tr.Id}' はどのユーザーユースケースの scope にも含まれていません。",
+                        UiMessage: $"画面遷移「{tr.Event}」はどのユーザーユースケースの範囲にも含まれていません。",
+                        TargetRoute: $"/systems/{sys.Id}/ui/{ui.Id}",
+                        TargetLabel: $"画面遷移「{ui.Name}」",
+                        TargetAnchor: "sec-ui-coverage"));
                 }
                 foreach (var screen in uiCov.UnscopedScreens)
                 {
@@ -559,27 +581,36 @@ public sealed class ModelValidator
                         DiagnosticSeverity.Info,
                         ui.SourceFile,
                         $"screen:{screen.Id}",
-                        $"画面 '{screen.Id}' はどのユーザーユースケースの scope からも参照されていません。"));
+                        $"画面 '{screen.Id}' はどのユーザーユースケースの scope からも参照されていません。",
+                        UiMessage: $"画面「{screen.Name}」はどのユーザーユースケースの範囲からも参照されていません。",
+                        TargetRoute: $"/systems/{sys.Id}/ui/{ui.Id}/screens/{screen.Id}",
+                        TargetLabel: $"画面仕様「{screen.Name}」"));
                 }
             }
         }
 
         foreach (var ui in model.UserInterfaces)
         {
+            var screensById = ui.Screens.ToFirstById(s => s.Id);
             foreach (var spec in ui.ScreenSpecs)
             {
+                var screenName = screensById.TryGetValue(spec.Id, out var sc) ? sc.Name : spec.Id;
                 foreach (var item in FlattenItems(spec.Items))
                 {
                     foreach (var v in item.Validations)
                     {
                         if (v.Excluded is not null
-                            && confirmedValidations.TryGetValue((ui.Id, spec.Id, item.Id, v.Id), out var firstScenarioId))
+                            && confirmedValidations.TryGetValue((ui.Id, spec.Id, item.Id, v.Id), out var firstScenario))
                         {
                             diagnostics.Add(new Diagnostic(
-                                DiagnosticSeverity.Info,
+                                DiagnosticSeverity.Warning,
                                 spec.SourceFile,
                                 $"item:{item.Id}",
-                                $"対象外とした入力チェック '{v.Id}' はシナリオ '{firstScenarioId}' で確かめているため、excluded を削除できます。"));
+                                $"対象外とした入力チェック '{v.Id}' はシナリオ '{firstScenario.ScenarioId}' で確かめているため、excluded を削除できます。",
+                                UiMessage: $"画面項目「{item.Name}」の入力チェック「{v.Rule}」はシナリオ「{firstScenario.ScenarioName}」で確認済みのため、対象外の理由は不要です。",
+                                TargetRoute: $"/systems/{ui.SystemId}/ui/{ui.Id}/screens/{spec.Id}",
+                                TargetLabel: $"画面仕様「{screenName}」",
+                                TargetAnchor: $"item-{item.Id}"));
                         }
                     }
                 }
@@ -810,12 +841,33 @@ public sealed class ModelValidator
             }
         }
 
+        string BucNodeLabel(string nid)
+        {
+            if (!nodes.TryGetValue(nid, out var n)) return nid;
+            if (n.Kind == "task" && n.Task is not null && tasks.TryGetValue(n.Task, out var t)) return t.Name;
+            return n.Kind switch { "start" => "開始", "end" => n.Name ?? "終了", "fork" => "並行分岐", "join" => "並行合流", _ => n.Name ?? nid };
+        }
+        string BucTrLabel(string tid)
+        {
+            if (!transitions.TryGetValue(tid, out var tr)) return tid;
+            if (!string.IsNullOrWhiteSpace(tr.Outcome) && nodes.TryGetValue(tr.From, out var fn) && fn.Kind == "task"
+                && fn.Task is not null && tasks.TryGetValue(fn.Task, out var task))
+            {
+                var oc = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, tr.Outcome, StringComparison.Ordinal));
+                if (oc is not null) return $"{task.Name}［{oc.Name}］→ {BucNodeLabel(tr.To)}";
+            }
+            return $"{BucNodeLabel(tr.From)} → {BucNodeLabel(tr.To)}";
+        }
         ValidateExcludedPairs(
             buc.SourceFile,
             buc.ExcludedPairs,
             id => transitions.TryGetValue(id, out var t) ? (t.From, t.To) : null,
             coveredPairs,
-            diagnostics);
+            diagnostics,
+            resolveTransitionLabel: BucTrLabel,
+            targetRoute: $"/business/use-cases/{buc.Id}",
+            targetLabel: $"ビジネスユースケース「{buc.Name}」",
+            targetAnchor: "sec-coverage");
     }
 
     private static void ValidateServiceUseCase(
@@ -994,12 +1046,23 @@ public sealed class ModelValidator
             }
         }
 
+        var svcOutcomeNames = task.Outcomes.ToDictionary(o => o.Id, o => o.Name, StringComparer.Ordinal);
+        string SvcNodeLabel(string nid) =>
+            nodes.TryGetValue(nid, out var n) ? n.FormatDisplayName(svcOutcomeNames, includeEndOutcome: true) : nid;
+        string SvcTrLabel(string tid) =>
+            transitions.TryGetValue(tid, out var tr)
+                ? $"{SvcNodeLabel(tr.From)}{(string.IsNullOrWhiteSpace(tr.Guard) ? "" : $"［{tr.Guard}］")} → {SvcNodeLabel(tr.To)}"
+                : tid;
         ValidateExcludedPairs(
             suc.SourceFile,
             suc.ExcludedPairs,
             id => transitions.TryGetValue(id, out var t) ? (t.From, t.To) : null,
             coveredPairs,
-            diagnostics);
+            diagnostics,
+            resolveTransitionLabel: SvcTrLabel,
+            targetRoute: $"/systems/{suc.SystemId}/use-cases/{suc.Id}",
+            targetLabel: $"システムユースケース「{suc.Name}」",
+            targetAnchor: "sec-coverage");
     }
 
     private static void ValidateUserUseCase(
@@ -1009,7 +1072,7 @@ public sealed class ModelValidator
         Dictionary<string, UserInterface> uis,
         Dictionary<string, Dictionary<string, ScreenTransition>> uiTransitions,
         ModelAnalysisContext context,
-        Dictionary<(string UiId, string ScreenId, string ItemId, string ValidationId), string> confirmedValidations,
+        Dictionary<(string UiId, string ScreenId, string ItemId, string ValidationId), (string ScenarioId, string ScenarioName)> confirmedValidations,
         List<Diagnostic> diagnostics)
     {
         if (string.IsNullOrWhiteSpace(suc.Ui) || !uis.TryGetValue(suc.Ui, out var ui))
@@ -1065,7 +1128,7 @@ public sealed class ModelValidator
                     {
                         if (inp.Violates is not null)
                         {
-                            confirmedValidations.TryAdd((ui.Id, inp.ScreenId, inp.Item.Id, inp.Violates.Id), sc.Id);
+                            confirmedValidations.TryAdd((ui.Id, inp.ScreenId, inp.Item.Id, inp.Violates.Id), (sc.Id, sc.Name));
                         }
                     }
                 }
@@ -1076,6 +1139,9 @@ public sealed class ModelValidator
             }
         }
 
+        string UserTrLabel(string tid) => transMap.TryGetValue(tid, out var tr)
+            ? $"{(uiGraph.ScreensById.TryGetValue(tr.From, out var f) ? f.Name : tr.From)} → {(uiGraph.ScreensById.TryGetValue(tr.To, out var t) ? t.Name : tr.To)}（{tr.Event}）"
+            : tid;
         ValidateExcludedPairs(
             suc.SourceFile,
             suc.ExcludedPairs,
@@ -1085,7 +1151,11 @@ public sealed class ModelValidator
                     ? (t.From, t.To)
                     : null,
             coveredPairs,
-            diagnostics);
+            diagnostics,
+            resolveTransitionLabel: UserTrLabel,
+            targetRoute: $"/systems/{suc.SystemId}/use-cases/{suc.Id}",
+            targetLabel: $"システムユースケース「{suc.Name}」",
+            targetAnchor: "sec-coverage");
     }
 
     private static bool ValidateScenarioHeader(
@@ -1117,7 +1187,11 @@ public sealed class ModelValidator
         List<ExcludedTransitionPair> excludedPairs,
         Func<string, (string From, string To)?> resolveEndpoints,
         HashSet<(string First, string Second)> coveredPairs,
-        List<Diagnostic> diagnostics)
+        List<Diagnostic> diagnostics,
+        Func<string, string>? resolveTransitionLabel = null,
+        string? targetRoute = null,
+        string? targetLabel = null,
+        string? targetAnchor = null)
     {
         var seen = new HashSet<(string First, string Second)>();
         for (var i = 0; i < excludedPairs.Count; i++)
@@ -1157,11 +1231,18 @@ public sealed class ModelValidator
             }
             if (coveredPairs.Contains((ex.First, ex.Second)))
             {
+                var uiPair = resolveTransitionLabel is not null
+                    ? $"「{resolveTransitionLabel(ex.First)}」→「{resolveTransitionLabel(ex.Second)}」"
+                    : $"「{ex.First} → {ex.Second}」";
                 diagnostics.Add(new Diagnostic(
-                    DiagnosticSeverity.Info,
+                    DiagnosticSeverity.Warning,
                     sourceFile,
                     loc,
-                    $"対象外ペア '{ex.First} -> {ex.Second}' は既にシナリオで通過済みのため、excluded_pairs から削除できます。"));
+                    $"対象外ペア '{ex.First} -> {ex.Second}' は既にシナリオで通過済みのため、excluded_pairs から削除できます。",
+                    UiMessage: $"対象外の連続2遷移 {uiPair} は既にシナリオで通過済みのため、対象外宣言は不要です。",
+                    TargetRoute: targetRoute,
+                    TargetLabel: targetLabel,
+                    TargetAnchor: targetAnchor));
             }
         }
     }
@@ -1181,6 +1262,7 @@ public sealed class ModelValidator
     private static void ValidateScreenSpecs(
         UserInterface ui,
         HashSet<string> screenIds,
+        Dictionary<string, Screen> screensById,
         Dictionary<string, ScreenTransition> transitions,
         Dictionary<string, List<ScreenTransition>> transitionsByFrom,
         Dictionary<string, BusinessObject> objectsById,
@@ -1188,6 +1270,7 @@ public sealed class ModelValidator
         List<Diagnostic> diagnostics)
     {
         var specIds = new HashSet<string>(ui.ScreenSpecs.Count, StringComparer.Ordinal);
+        var operatedCommon = new HashSet<string>(StringComparer.Ordinal);
         foreach (var spec in ui.ScreenSpecs)
         {
             var file = spec.SourceFile;
@@ -1200,6 +1283,10 @@ public sealed class ModelValidator
             {
                 Error(diagnostics, file, "id", $"画面仕様 '{spec.Id}' に対応する画面がユーザーインターフェース '{ui.Id}' にありません。");
             }
+
+            var screenName = screensById.TryGetValue(spec.Id, out var screenObj) ? screenObj.Name : spec.Id;
+            var screenRoute = $"/systems/{ui.SystemId}/ui/{ui.Id}/screens/{spec.Id}";
+            var screenLabel = $"画面仕様「{screenName}」";
 
             var messageIds = new HashSet<string>(spec.Messages.Count, StringComparer.Ordinal);
             foreach (var message in spec.Messages)
@@ -1253,24 +1340,89 @@ public sealed class ModelValidator
                     {
                         Error(diagnostics, file, element, $"画面遷移 '{trId}' の遷移元は画面 '{spec.Id}' ではありません。");
                     }
+                    else if (tr.From == "*")
+                    {
+                        operatedCommon.Add(trId);
+                    }
                 }
-                if (item.Kind == "action" && item.Transitions.Count == 0)
+                if (item.Kind == "action")
                 {
-                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Info, file, element,
-                        $"操作の画面項目 '{item.Id}' が画面遷移を指していません。"));
+                    if (item.Transitions.Count == 0 && string.IsNullOrWhiteSpace(item.NoTransition))
+                    {
+                        diagnostics.Add(new Diagnostic(
+                            DiagnosticSeverity.Warning,
+                            file,
+                            element,
+                            $"操作の画面項目 '{item.Id}' が画面遷移を指していません。画面遷移を指定するか、no_transition に理由を記述してください。",
+                            UiMessage: $"操作項目「{item.Name}」に画面遷移が設定されていません。画面遷移を紐付けるか、画面遷移を起こさない理由を記述してください。",
+                            TargetRoute: screenRoute,
+                            TargetLabel: screenLabel,
+                            TargetAnchor: $"item-{item.Id}"));
+                    }
+                    else if (item.Transitions.Count > 0 && !string.IsNullOrWhiteSpace(item.NoTransition))
+                    {
+                        diagnostics.Add(new Diagnostic(
+                            DiagnosticSeverity.Warning,
+                            file,
+                            element,
+                            $"操作の画面項目 '{item.Id}' は画面遷移を指しているため、no_transition を削除できます。",
+                            UiMessage: $"操作項目「{item.Name}」には画面遷移が設定されているため、画面遷移を起こさない理由の記述は不要です。",
+                            TargetRoute: screenRoute,
+                            TargetLabel: screenLabel,
+                            TargetAnchor: $"item-{item.Id}"));
+                    }
                 }
             }
 
-            // 画面から出る画面遷移ごとに、それを起こす操作の画面項目があるかを示す（書き漏れの手がかり）
+            // 画面から出る画面遷移ごとに、操作の画面項目との対応または対象外理由（no_operation_item）を決定論的に検査する（ADR-60）
             if (transitionsByFrom.TryGetValue(spec.Id, out var outgoing))
             {
                 foreach (var tr in outgoing)
                 {
-                    if (!operated.Contains(tr.Id))
+                    var hasOp = operated.Contains(tr.Id);
+                    var hasReason = !string.IsNullOrWhiteSpace(tr.NoOperationItem);
+                    if (!hasOp && !hasReason)
                     {
-                        diagnostics.Add(new Diagnostic(DiagnosticSeverity.Info, file, $"transition:{tr.Id}",
-                            $"画面 '{spec.Id}' から出る画面遷移 '{tr.Id}' を起こす操作の画面項目がありません。"));
+                        diagnostics.Add(new Diagnostic(
+                            DiagnosticSeverity.Warning,
+                            file,
+                            $"transition:{tr.Id}",
+                            $"画面 '{spec.Id}' から出る画面遷移 '{tr.Id}' を起こす操作の画面項目がありません。操作の画面項目を紐付けるか、画面遷移に no_operation_item で理由を記述してください。",
+                            UiMessage: $"画面遷移「{tr.Event}」に対応する操作の画面項目が未設定です。操作の画面項目を紐付けるか、画面項目を持たない理由を記述してください。",
+                            TargetRoute: screenRoute,
+                            TargetLabel: screenLabel,
+                            TargetAnchor: $"op-{tr.Id}"));
                     }
+                    else if (hasOp && hasReason)
+                    {
+                        diagnostics.Add(new Diagnostic(
+                            DiagnosticSeverity.Warning,
+                            ui.SourceFile,
+                            $"transition:{tr.Id}",
+                            $"画面遷移 '{tr.Id}' には操作の画面項目があるため、no_operation_item を削除できます。",
+                            UiMessage: $"画面遷移「{tr.Event}」には操作の画面項目が設定されているため、画面項目を持たない理由の記述は不要です。",
+                            TargetRoute: screenRoute,
+                            TargetLabel: screenLabel,
+                            TargetAnchor: $"op-{tr.Id}"));
+                    }
+                }
+            }
+        }
+
+        if (transitionsByFrom.TryGetValue("*", out var commonTransitions))
+        {
+            foreach (var tr in commonTransitions)
+            {
+                if (operatedCommon.Contains(tr.Id) && !string.IsNullOrWhiteSpace(tr.NoOperationItem))
+                {
+                    diagnostics.Add(new Diagnostic(
+                        DiagnosticSeverity.Warning,
+                        ui.SourceFile,
+                        $"transition:{tr.Id}",
+                        $"画面遷移 '{tr.Id}' には操作の画面項目があるため、no_operation_item を削除できます。",
+                        UiMessage: $"全画面共通の画面遷移「{tr.Event}」には操作の画面項目が設定されているため、画面項目を持たない理由の記述は不要です。",
+                        TargetRoute: $"/systems/{ui.SystemId}/ui/{ui.Id}",
+                        TargetLabel: $"画面遷移「{ui.Name}」"));
                 }
             }
         }
@@ -1350,6 +1502,13 @@ public sealed class ModelValidator
         List<Diagnostic> diagnostics)
     {
         const string file = "layouts/class-diagram.yaml";
+        const string layoutRoute = "/business/objects";
+        const string layoutLabel = "ビジネスオブジェクト（クラス図）";
+        static string ViewDisplayLabel(string key) =>
+            string.Equals(key, "all", StringComparison.Ordinal) ? "全体"
+            : key.StartsWith("group:", StringComparison.Ordinal) ? $"グループ「{key["group:".Length..].Trim()}」"
+            : key;
+
         var validGroups = new HashSet<string>(StringComparer.Ordinal);
         foreach (var obj in allObjects)
         {
@@ -1358,6 +1517,7 @@ public sealed class ModelValidator
 
         foreach (var (viewKey, view) in layout.Views)
         {
+            var viewLabel = ViewDisplayLabel(viewKey);
             if (viewKey.StartsWith("group:", StringComparison.Ordinal))
             {
                 var groupName = viewKey["group:".Length..].Trim();
@@ -1367,7 +1527,10 @@ public sealed class ModelValidator
                         DiagnosticSeverity.Warning,
                         file,
                         $"views.{viewKey}",
-                        $"レイアウトビュー '{viewKey}' のグループ '{groupName}' に属するビジネスオブジェクトがありません。"));
+                        $"レイアウトビュー '{viewKey}' のグループ '{groupName}' に属するビジネスオブジェクトがありません。",
+                        UiMessage: $"クラス図の配置定義にあるグループ「{groupName}」に属するビジネスオブジェクトがありません。",
+                        TargetRoute: layoutRoute,
+                        TargetLabel: layoutLabel));
                 }
             }
 
@@ -1379,7 +1542,10 @@ public sealed class ModelValidator
                         DiagnosticSeverity.Warning,
                         file,
                         $"views.{viewKey}.nodes.{nodeId}",
-                        $"レイアウトに未定義のビジネスオブジェクト '{nodeId}' が含まれています。"));
+                        $"レイアウトに未定義のビジネスオブジェクト '{nodeId}' が含まれています。",
+                        UiMessage: $"クラス図（{viewLabel}）の配置定義に、モデルに存在しないビジネスオブジェクト（{nodeId}）が含まれています。",
+                        TargetRoute: layoutRoute,
+                        TargetLabel: layoutLabel));
                 }
             }
 
@@ -1391,7 +1557,10 @@ public sealed class ModelValidator
                         DiagnosticSeverity.Warning,
                         file,
                         $"views.{viewKey}.inheritances.{parentId}",
-                        $"レイアウトの継承設定に未定義のビジネスオブジェクト '{parentId}' が含まれています。"));
+                        $"レイアウトの継承設定に未定義のビジネスオブジェクト '{parentId}' が含まれています。",
+                        UiMessage: $"クラス図（{viewLabel}）の継承配線定義に、モデルに存在しないビジネスオブジェクト（{parentId}）が含まれています。",
+                        TargetRoute: layoutRoute,
+                        TargetLabel: layoutLabel));
                 }
             }
 
@@ -1404,7 +1573,10 @@ public sealed class ModelValidator
                         DiagnosticSeverity.Warning,
                         file,
                         $"views.{viewKey}.edges[{i}]",
-                        $"レイアウトの関係線に未定義のビジネスオブジェクト '{edge.From}' が含まれています。"));
+                        $"レイアウトの関係線に未定義のビジネスオブジェクト '{edge.From}' が含まれています。",
+                        UiMessage: $"クラス図（{viewLabel}）の関係線定義に、モデルに存在しないビジネスオブジェクト（{edge.From}）が含まれています。",
+                        TargetRoute: layoutRoute,
+                        TargetLabel: layoutLabel));
                 }
                 if (!objectsById.ContainsKey(edge.To))
                 {
@@ -1412,7 +1584,10 @@ public sealed class ModelValidator
                         DiagnosticSeverity.Warning,
                         file,
                         $"views.{viewKey}.edges[{i}]",
-                        $"レイアウトの関係線に未定義のビジネスオブジェクト '{edge.To}' が含まれています。"));
+                        $"レイアウトの関係線に未定義のビジネスオブジェクト '{edge.To}' が含まれています。",
+                        UiMessage: $"クラス図（{viewLabel}）の関係線定義に、モデルに存在しないビジネスオブジェクト（{edge.To}）が含まれています。",
+                        TargetRoute: layoutRoute,
+                        TargetLabel: layoutLabel));
                 }
             }
         }

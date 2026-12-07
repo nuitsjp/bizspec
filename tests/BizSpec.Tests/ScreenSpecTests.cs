@@ -158,8 +158,10 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains("<span class=\"nowrap\">3-1</span>", page);
         Assert.Contains("<a href=\"#/business/objects/order\">受注</a> / 金額", page);
         Assert.Contains("必須", page);
-        Assert.Contains("1以上の整数であること（range）", page);
-        Assert.Contains("amount-range：金額は1以上で入力してください。", page);
+        Assert.Contains("1以上の整数であること", page);
+        Assert.DoesNotContain("（range）", page);
+        Assert.Contains("メッセージ「金額は1以上で入力してください。」", page);
+        Assert.DoesNotContain("amount-range", page);
         Assert.Contains("金額が0以下のとき", page);
         Assert.Contains("確定ボタン", page);
         Assert.Contains("受注を保存", page);
@@ -272,7 +274,8 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains("<a href=\"#/systems/oms/ui/portal/screens/list\">一覧</a>", rows[0]);
         Assert.Contains("新規作成", rows[0]);
         Assert.Contains("金額：0", rows[1]);
-        Assert.Contains("入力チェック違反：1以上の整数であること（amount-range：金額は1以上で入力してください。）", rows[1]);
+        Assert.Contains("入力チェック違反：1以上の整数であること（メッセージ「金額は1以上で入力してください。」）", rows[1]);
+        Assert.DoesNotContain("amount-range", rows[1]);
         Assert.Contains("確定ボタン", rows[1]);
         Assert.Contains("現在画面を維持", rows[1]);
         Assert.Contains("金額：1200", rows[2]);
@@ -343,8 +346,15 @@ public sealed class ScreenSpecTests : IDisposable
 
         var result = new ModelValidator().LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
-        Assert.Contains(result.Infos, d => d.FilePath == "systems/oms/ui/portal/form.yaml" && d.Element == "item:amount"
-            && d.Message.Contains("'range'") && d.Message.Contains("'retry'"));
+        Assert.Contains(result.Warnings, d => d.FilePath == "systems/oms/ui/portal/form.yaml"
+            && d.Element == "item:amount"
+            && d.Message.Contains("'range'")
+            && d.Message.Contains("'retry'")
+            && d.DisplayMessage.Contains("金額")
+            && d.DisplayMessage.Contains("入力エラーから確定")
+            && !d.DisplayMessage.Contains("range")
+            && d.TargetRoute == "/systems/oms/ui/portal/screens/form"
+            && d.TargetAnchor == "item-amount");
         Assert.Equal(PairCoverageStatus.Covered, Assert.Single(CoverageEvaluator.EvaluateInputValidationCoverage(result.Model!).Entries).Status);
     }
 
@@ -405,7 +415,7 @@ public sealed class ScreenSpecTests : IDisposable
     }
 
     [Fact]
-    public void Infos_ReportOperationsMissingFromScreenSpec()
+    public void Warnings_DeterministicallyVerifyOperationAndTransitionLinksWithReasons()
     {
         Write("systems/oms/ui/portal/form.yaml", FormSpec
             .Replace("transitions: [confirm, refresh, reject]", "transitions: [confirm, refresh]")
@@ -414,9 +424,59 @@ public sealed class ScreenSpecTests : IDisposable
         var result = new ModelValidator().LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         const string form = "systems/oms/ui/portal/form.yaml";
-        Assert.Contains(result.Infos, d => d.FilePath == form && d.Element == "transition:reject" && d.Message.Contains("操作の画面項目がありません"));
-        Assert.Contains(result.Infos, d => d.FilePath == form && d.Element == "item:cancel" && d.Message.Contains("画面遷移を指していません"));
-        Assert.DoesNotContain(result.Infos, d => d.Element == "transition:confirm");
+        Assert.Contains(result.Warnings, d => d.FilePath == form
+            && d.Element == "transition:reject"
+            && d.Message.Contains("操作の画面項目がありません")
+            && d.DisplayMessage.Contains("確定する [入力エラー]")
+            && !d.DisplayMessage.Contains("reject")
+            && d.TargetRoute == "/systems/oms/ui/portal/screens/form"
+            && d.TargetAnchor == "op-reject");
+        Assert.Contains(result.Warnings, d => d.FilePath == form
+            && d.Element == "item:cancel"
+            && d.Message.Contains("画面遷移を指していません")
+            && d.DisplayMessage.Contains("取消ボタン")
+            && !d.DisplayMessage.Contains("cancel")
+            && d.TargetRoute == "/systems/oms/ui/portal/screens/form"
+            && d.TargetAnchor == "item-cancel");
+        Assert.DoesNotContain(result.Warnings, d => d.Element == "transition:confirm");
+
+        // 理由付き対象外宣言（no_operation_item / no_transition）を記述すれば警告は 0 件になり、仕様書に理由が表示される
+        Write("systems/oms/ui/portal.yaml", """
+            id: portal
+            name: 受注ポータル
+            initial_screen: list
+            screens:
+              - { id: list, name: 一覧 }
+              - { id: form, name: 受注入力画面, description: 受注を入力する。 }
+            transitions:
+              - { id: open-form, from: list, to: form, event: 新規作成 }
+              - { id: refresh, from: "*", to: "*", event: 再読込 }
+              - { id: confirm, from: form, to: list, event: 確定する, effect: 受注を保存 }
+              - { id: reject, from: form, to: form, event: "確定する [入力エラー]", effect: メッセージを表示, no_operation_item: 入力検査の自動判定で発火するため、画面項目を持たない。 }
+            """);
+        Write("systems/oms/ui/portal/form.yaml", FormSpec
+            .Replace("transitions: [confirm, refresh, reject]", "transitions: [confirm, refresh]")
+            .Replace("  - id: submit", "  - id: cancel\n    name: 取消ボタン\n    kind: action\n    no_transition: 入力欄の初期化のみ行い画面遷移しない。\n  - id: submit"));
+
+        var resolved = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(resolved.IsValid, string.Join(Environment.NewLine, resolved.Errors));
+        Assert.Empty(resolved.Warnings);
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(resolved.Model!, isDevMode: false);
+        var formPage = PageHtml(html, "/systems/oms/ui/portal/screens/form");
+        Assert.Contains("画面項目なし（入力検査の自動判定で発火するため、画面項目を持たない。）", formPage);
+        Assert.Contains("画面遷移なし：入力欄の初期化のみ行い画面遷移しない。", formPage);
+        Assert.Contains("data-anchor=\"op-reject\"", formPage);
+        Assert.Contains("data-anchor=\"item-cancel\"", formPage);
+
+        // 操作の画面項目と遷移を紐付けたのに理由が残っている場合は不要宣言の警告を出す
+        Write("systems/oms/ui/portal/form.yaml", FormSpec
+            .Replace("  - id: submit", "  - id: cancel\n    name: 取消ボタン\n    kind: action\n    transitions: [confirm]\n    no_transition: 不要な理由\n  - id: submit"));
+
+        var stale = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(stale.IsValid, string.Join(Environment.NewLine, stale.Errors));
+        Assert.Contains(stale.Warnings, d => d.Element == "transition:reject" && d.Message.Contains("no_operation_item を削除できます"));
+        Assert.Contains(stale.Warnings, d => d.Element == "item:cancel" && d.Message.Contains("no_transition を削除できます"));
     }
 
     [Fact]
@@ -465,6 +525,8 @@ public sealed class ScreenSpecTests : IDisposable
     [InlineData("items: [{ id: a, name: A, kind: display, required: true }]", "false")]
     [InlineData("items: [{ id: a, name: A, kind: display, validations: [{ rule: R }] }]", "false")]
     [InlineData("items: [{ id: a, name: A, kind: input, transitions: [t] }]", "false")]
+    [InlineData("items: [{ id: a, name: A, kind: display, no_transition: 理由 }]", "false")]
+    [InlineData("items: [{ id: a, name: A, kind: action, no_transition: \" \" }]", "pattern")]
     [InlineData("items: [{ id: a, name: A, kind: input, attribute: 金額 }]", "dependentRequired")]
     [InlineData("items: [{ id: a, name: A, kind: button }]", "enum")]
     [InlineData("items: []", "minItems")]
@@ -488,6 +550,45 @@ public sealed class ScreenSpecTests : IDisposable
     {
         var result = YamlSchemaValidator.Validate("systems/oms/use-cases/x.yaml", "id: x\nname: X\n" + body);
         Assert.Contains(result, d => d.Message.Contains(keyword));
+    }
+
+    [Fact]
+    public void Schema_RejectsWhitespaceOnlyNoOperationItemAndUiCoverageRendersUnscopedScreens()
+    {
+        var schemaErrs = YamlSchemaValidator.Validate("systems/oms/ui/portal.yaml", """
+            id: portal
+            name: ポータル
+            initial_screen: list
+            screens: [{ id: list, name: 一覧 }]
+            transitions: [{ id: t1, from: list, to: list, event: 更新, no_operation_item: "  " }]
+            """);
+        Assert.Contains(schemaErrs, d => d.Message.Contains("pattern"));
+
+        Write("systems/oms/ui/portal.yaml", """
+            id: portal
+            name: 受注ポータル
+            initial_screen: list
+            screens:
+              - { id: list, name: 一覧 }
+              - { id: form, name: 受注入力画面, description: 受注を入力する。 }
+              - { id: orphan, name: 孤立画面, description: まだユースケースに割り当てていない画面。 }
+            transitions:
+              - { id: open-form, from: list, to: form, event: 新規作成 }
+              - { id: refresh, from: "*", to: "*", event: 再読込 }
+              - { id: confirm, from: form, to: list, event: 確定する, effect: 受注を保存 }
+              - { id: reject, from: form, to: form, event: "確定する [入力エラー]", effect: メッセージを表示 }
+            """);
+        var res = new ModelValidator().LoadAndValidate(_root);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+        Assert.Contains(res.Infos, d => d.Element == "screen:orphan"
+            && d.DisplayMessage.Contains("孤立画面")
+            && !d.DisplayMessage.Contains("orphan")
+            && d.TargetRoute == "/systems/oms/ui/portal/screens/orphan");
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: false);
+        var uiPage = PageHtml(html, "/systems/oms/ui/portal");
+        Assert.Contains("どのユーザーユースケースの範囲からも参照されていない画面", uiPage);
+        Assert.Contains("<a href=\"#/systems/oms/ui/portal/screens/orphan\">孤立画面</a>", uiPage);
     }
 
     [Theory]

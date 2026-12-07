@@ -471,6 +471,7 @@ objects:
       - name: 型・桁
       - name: 必須・初期値
       - name: 子項目
+      - name: 画面遷移を起こさない理由
     relations:
       - to: business-object
         kind: association
@@ -513,6 +514,7 @@ objects:
     attributes:
       - name: イベント
       - name: システムの振る舞い
+      - name: 操作項目を持たない理由
     relations:
       - to: screen
         kind: association

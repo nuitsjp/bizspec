@@ -659,6 +659,9 @@
         },
         "effect": {
           "type": "string"
+        },
+        "no_operation_item": {
+          "$ref": "#/$defs/text"
         }
       },
       "required": [
@@ -823,6 +826,9 @@
           "minItems": 1,
           "uniqueItems": true
         },
+        "no_transition": {
+          "$ref": "#/$defs/text"
+        },
         "description": {
           "type": "string"
         },
@@ -877,7 +883,8 @@
           },
           "else": {
             "properties": {
-              "transitions": false
+              "transitions": false,
+              "no_transition": false
             }
           }
         }
