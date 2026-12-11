@@ -39,7 +39,7 @@ YAMLをC#のモデルクラスへ変換する前に検証するため、省略�
 2. 一時的に `kind: human` と書き、問題として表示されることを確認します。
 3. 変更を戻し、`dotnet run --project src/BizSpec.Cli -- validate spec` でも検証します。
 
-別のリポジトリーで使う場合は、`schemas/` とエディターの関連付け設定をコピーし、スキーマへのパスを合わせます。YAML Language Serverに対応する他のエディターでも、同じスキーマを関連付けられます。設定方法は [YAML Language Serverの説明](https://github.com/redhat-developer/yaml-language-server#associating-schemas) を参照してください。
+別のリポジトリーで使う場合は、`bizspec init` を実行すると最小の論理モデル雛形、`schemas/` への JSON Schema 一式、および `.vscode/settings.json` の関連付け設定がまとめて作成されます。`bizspec` のバージョン更新に合わせてスキーマだけを更新したい場合は、`bizspec export-schemas -o schemas` を実行します。YAML Language Server に対応する他のエディターでも、書き出したスキーマを関連付けられます。設定方法は [YAML Language Serverの説明](https://github.com/redhat-developer/yaml-language-server#associating-schemas) を参照してください。
 
 ## 経路の解釈
 

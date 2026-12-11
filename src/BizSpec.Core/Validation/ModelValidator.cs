@@ -221,6 +221,10 @@ public sealed class ModelValidator
             {
                 ValidateDecisionTable(task, table, outcomeIds, diagnostics);
             }
+            if (task.Process is { } manualProcess)
+            {
+                ValidateManualProcess(task, manualProcess, outcomeIds, confirmedDecisionRules, context, diagnostics);
+            }
             taskOutcomeIds[task.Id] = outcomeIds;
         }
 
@@ -637,6 +641,250 @@ public sealed class ModelValidator
                 UiMessage: $"ビジネスオブジェクト「{obj.Name}」はどの作業・システムユースケース・画面項目からも参照されていません。",
                 TargetRoute: $"/business/objects/{obj.Id}",
                 TargetLabel: $"ビジネスオブジェクト「{obj.Name}」"));
+        }
+    }
+
+    private static void ValidateManualProcess(
+        BusinessTask task,
+        ManualProcess process,
+        HashSet<string> outcomeIds,
+        Dictionary<(string TaskId, string RuleId), (string ScenarioId, string ScenarioName)> confirmedDecisionRules,
+        ModelAnalysisContext context,
+        List<Diagnostic> diagnostics)
+    {
+        if (task.Kind != "manual")
+        {
+            Error(diagnostics, task.SourceFile, "process", "内部手順（process）はマニュアル作業（kind: manual）にのみ定義できます。");
+            return;
+        }
+
+        var nodes = new Dictionary<string, ServiceNode>(process.Nodes.Count, StringComparer.Ordinal);
+        var startIds = new List<string>();
+        var endIds = new List<string>();
+        var endOutcomes = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var n in process.Nodes)
+        {
+            if (string.IsNullOrWhiteSpace(n.Id))
+            {
+                Error(diagnostics, task.SourceFile, "process.nodes", "処理節点 ID が空です。");
+                continue;
+            }
+            if (!nodes.TryAdd(n.Id, n))
+            {
+                Error(diagnostics, task.SourceFile, $"process.node:{n.Id}", $"処理節点 ID '{n.Id}' が重複しています。");
+                continue;
+            }
+            if (!ValidServiceNodeKinds.Contains(n.Kind))
+            {
+                Error(diagnostics, task.SourceFile, $"process.node:{n.Id}", $"処理節点種別 '{n.Kind}' は無効です（start / end / action / decision / merge）。");
+                continue;
+            }
+            if (n.Kind == "start") startIds.Add(n.Id);
+            if (n.Kind == "end")
+            {
+                endIds.Add(n.Id);
+                if (string.IsNullOrWhiteSpace(n.Outcome))
+                {
+                    Error(diagnostics, task.SourceFile, $"process.node:{n.Id}", "終了節点（end）には outcome が必要です。");
+                }
+                else
+                {
+                    if (!outcomeIds.Contains(n.Outcome))
+                    {
+                        Error(diagnostics, task.SourceFile, $"process.node:{n.Id}", $"未定義の作業結果 '{n.Outcome}' を指定しています。");
+                    }
+                    else if (!endOutcomes.Add(n.Outcome))
+                    {
+                        Error(diagnostics, task.SourceFile, $"process.node:{n.Id}", $"作業結果 '{n.Outcome}' に対応する終了節点が重複しています（親の作業結果と 1 対 1 である必要があります）。");
+                    }
+                }
+            }
+            if (n.Kind == "action")
+            {
+                if (string.IsNullOrWhiteSpace(n.Name))
+                    Error(diagnostics, task.SourceFile, $"process.node:{n.Id}", "処理節点（action）には name が必要です。");
+                if (string.IsNullOrWhiteSpace(n.Description))
+                    Error(diagnostics, task.SourceFile, $"process.node:{n.Id}", "処理節点（action）には description が必要です。");
+            }
+        }
+
+        if (startIds.Count != 1)
+            Error(diagnostics, task.SourceFile, "process.nodes", $"始点（start）はちょうど 1 つ必要です（現在 {startIds.Count} 個）。");
+        if (endIds.Count == 0)
+            Error(diagnostics, task.SourceFile, "process.nodes", "終点（end）が 1 つ以上必要です。");
+
+        // 親作業の作業結果と子プロセス終了節点の 1 対 1 対応を検査する（ADR-26、ADR-69）
+        foreach (var oc in task.Outcomes)
+        {
+            if (!string.IsNullOrWhiteSpace(oc.Id) && !endOutcomes.Contains(oc.Id))
+            {
+                Error(diagnostics, task.SourceFile, $"process.nodes", $"作業結果 '{oc.Id}'（{oc.Name}）に対応する終了節点（end）が内部手順にありません。");
+            }
+        }
+
+        var transitions = new Dictionary<string, ServiceTransition>(process.Transitions.Count, StringComparer.Ordinal);
+        var outgoing = new Dictionary<string, List<ServiceTransition>>(StringComparer.Ordinal);
+        var incoming = new Dictionary<string, List<ServiceTransition>>(StringComparer.Ordinal);
+        foreach (var tr in process.Transitions)
+        {
+            if (string.IsNullOrWhiteSpace(tr.Id))
+            {
+                Error(diagnostics, task.SourceFile, "process.transitions", "処理遷移 ID が空です。");
+                continue;
+            }
+            if (!transitions.TryAdd(tr.Id, tr))
+            {
+                Error(diagnostics, task.SourceFile, $"process.transition:{tr.Id}", $"処理遷移 ID '{tr.Id}' が重複しています。");
+                continue;
+            }
+            if (!nodes.TryGetValue(tr.From, out var fromNode))
+            {
+                Error(diagnostics, task.SourceFile, $"process.transition:{tr.Id}", $"未定義の遷移元 '{tr.From}' を参照しています。");
+                continue;
+            }
+            if (!nodes.TryGetValue(tr.To, out var toNode))
+            {
+                Error(diagnostics, task.SourceFile, $"process.transition:{tr.Id}", $"未定義の遷移先 '{tr.To}' を参照しています。");
+                continue;
+            }
+            if (toNode.Kind == "start")
+                Error(diagnostics, task.SourceFile, $"process.transition:{tr.Id}", "始点（start）へ入る遷移は禁止です。");
+            if (fromNode.Kind == "end")
+                Error(diagnostics, task.SourceFile, $"process.transition:{tr.Id}", "終点（end）から出る遷移は禁止です。");
+            if (fromNode.Kind == "decision" && string.IsNullOrWhiteSpace(tr.Guard))
+                Error(diagnostics, task.SourceFile, $"process.transition:{tr.Id}", "分岐節点（decision）から出る遷移には guard が必要です。");
+
+            if (!outgoing.TryGetValue(tr.From, out var olist)) outgoing[tr.From] = olist = [];
+            olist.Add(tr);
+            if (!incoming.TryGetValue(tr.To, out var ilist)) incoming[tr.To] = ilist = [];
+            ilist.Add(tr);
+        }
+
+        if (startIds.Count == 1)
+        {
+            var startOuts = outgoing.GetValueOrDefault(startIds[0])?.Count ?? 0;
+            if (startOuts != 1)
+                Error(diagnostics, task.SourceFile, $"process.node:{startIds[0]}", $"始点から出る遷移はちょうど 1 本必要です（現在 {startOuts} 本）。");
+
+            var reachable = new HashSet<string>(StringComparer.Ordinal) { startIds[0] };
+            var queue = new Queue<string>();
+            queue.Enqueue(startIds[0]);
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                if (!outgoing.TryGetValue(cur, out var outs)) continue;
+                foreach (var tr in outs)
+                {
+                    if (reachable.Add(tr.To)) queue.Enqueue(tr.To);
+                }
+            }
+            foreach (var nId in nodes.Keys)
+            {
+                if (!reachable.Contains(nId))
+                    Error(diagnostics, task.SourceFile, $"process.node:{nId}", $"処理節点 '{nId}' は始点から到達できません。");
+            }
+        }
+
+        var hasDupGraphIds = nodes.Count != process.Nodes.Count || transitions.Count != process.Transitions.Count;
+        var graph = new ServiceFlowGraph(nodes, transitions, hasDupGraphIds);
+        context.RegisterManualProcessGraph(task, graph);
+
+        var seenExPairs = new HashSet<(string, string)>();
+        foreach (var ex in process.ExcludedPairs)
+        {
+            if (string.IsNullOrWhiteSpace(ex.Reason))
+                Error(diagnostics, task.SourceFile, "process.excluded_pairs", "対象外ペアには除外理由（reason）が必要です。");
+            if (!transitions.TryGetValue(ex.First, out var firstTr))
+            {
+                Error(diagnostics, task.SourceFile, "process.excluded_pairs", $"未定義の処理遷移 '{ex.First}' を指定しています。");
+                continue;
+            }
+            if (!transitions.TryGetValue(ex.Second, out var secondTr))
+            {
+                Error(diagnostics, task.SourceFile, "process.excluded_pairs", $"未定義の処理遷移 '{ex.Second}' を指定しています。");
+                continue;
+            }
+            if (!string.Equals(firstTr.To, secondTr.From, StringComparison.Ordinal))
+                Error(diagnostics, task.SourceFile, "process.excluded_pairs", $"処理遷移 '{ex.First}' と '{ex.Second}' は連続していません。");
+            if (!seenExPairs.Add((ex.First, ex.Second)))
+                Error(diagnostics, task.SourceFile, "process.excluded_pairs", $"対象外ペア ({ex.First}, {ex.Second}) が重複しています。");
+        }
+
+        var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairs = new HashSet<(string, string)>();
+        var rulesById = task.DecisionTable?.Rules.ToFirstById(r => r.Id);
+
+        foreach (var sc in process.Scenarios)
+        {
+            if (string.IsNullOrWhiteSpace(sc.Id) || !scenarioIds.Add(sc.Id))
+            {
+                Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}", $"シナリオ ID '{sc.Id}' が空または重複しています。");
+            }
+            if (string.IsNullOrWhiteSpace(sc.Name))
+            {
+                Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}", "シナリオ名（name）が空です。");
+            }
+            if (string.IsNullOrWhiteSpace(sc.Outcome) || !outcomeIds.Contains(sc.Outcome))
+            {
+                Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}", $"未定義の作業結果 '{sc.Outcome}' を指定しています。");
+            }
+
+            var analysis = context.AnalyzeManualScenario(task, sc, suppressDuplicateGraphError: hasDupGraphIds);
+            foreach (var err in analysis.Errors)
+            {
+                Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}", err);
+            }
+            if (analysis.Errors.Count == 0)
+            {
+                foreach (var pair in analysis.CausalPairs) coveredPairs.Add(pair);
+            }
+
+            if (sc.Rules.Count > 0)
+            {
+                if (rulesById is null)
+                {
+                    Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}.rules", "作業に決定表（decision_table）が定義されていません。");
+                }
+                else
+                {
+                    var seenRuleIds = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var ruleId in sc.Rules)
+                    {
+                        if (!seenRuleIds.Add(ruleId))
+                        {
+                            Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}.rules", $"判断規則 ID '{ruleId}' が重複しています。");
+                            continue;
+                        }
+                        if (!rulesById.TryGetValue(ruleId, out var rule))
+                        {
+                            Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}.rules", $"未定義の判断規則 '{ruleId}' を参照しています。");
+                            continue;
+                        }
+                        if (!string.Equals(rule.Outcome, sc.Outcome, StringComparison.Ordinal))
+                        {
+                            Error(diagnostics, task.SourceFile, $"process.scenario:{sc.Id}.rules", $"判断規則 '{ruleId}' の作業結果（{rule.Outcome}）がシナリオの終わり方（{sc.Outcome}）と一致しません。");
+                            continue;
+                        }
+                        if (analysis.Errors.Count == 0)
+                        {
+                            confirmedDecisionRules.TryAdd((task.Id, ruleId), (sc.Id, sc.Name));
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach (var ex in process.ExcludedPairs)
+        {
+            if (coveredPairs.Contains((ex.First, ex.Second)))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticSeverity.Warning,
+                    task.SourceFile,
+                    "process.excluded_pairs",
+                    $"対象外ペア ({ex.First}, {ex.Second}) はすでにシナリオで通過済みのため、対象外宣言を削除できます。"));
+            }
         }
     }
 

@@ -103,6 +103,31 @@ outcomes:                             # 1件以上必須
     name: <作業結果名>
     postconditions:                   # 省略可（システムユースケースとテスト仕様へ自動反映。ADR-62）
       - <事後条件>
+process:                              # 省略可（kind: manual のみ指定可。独立 BPMN プロセス。ADR-69）
+  nodes:                              # 2件以上必須（start / end / action / decision / merge。end の outcome は親 outcomes と 1 対 1）
+    - id: <node-id>
+      kind: start | end | action | decision | merge
+      name: <処理名・分岐名>
+      description: <処理の説明>
+      outcome: <outcome-id>           # kind: end のとき必須
+  transitions:                        # 1件以上必須
+    - id: <transition-id>
+      from: <node-id>
+      guard: <条件>                   # from が kind: decision のとき必須
+      to: <node-id>
+  excluded_pairs:                     # 省略可
+    - first: <transition-id>
+      second: <transition-id>
+      reason: <対象外とする合意理由>
+  scenarios:                          # 省略可（テストケース ID は business/tasks/<task-id>/<scenario-id>）
+    - id: <scenario-id>
+      name: <シナリオ名>
+      purpose: <目的>                 # 省略可
+      preconditions: [<事前条件>, ...] # 省略可
+      rules: [<rule-id>, ...]         # 省略可
+      path: [<transition-id>, ...]
+      outcome: <outcome-id>
+      expected: <期待結果>            # 省略可
 ```
 
 ### `business/use-cases/<buc-id>.yaml`

@@ -1,0 +1,188 @@
+using System.Text;
+using BizSpec.Core.Generation;
+using BizSpec.Core.Loading;
+using BizSpec.Core.Validation;
+
+namespace BizSpec.Tests;
+
+public sealed class ManualProcessTests
+{
+    private static string CreateTempModel(string taskYaml)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"bizspec-manual-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(root, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(root, "business", "use-cases"));
+        var utf8 = new UTF8Encoding(false);
+
+        File.WriteAllText(Path.Combine(root, "bizspec.yaml"),
+            "schema_version: \"0.1\"\nname: 手作業テスト\n", utf8);
+        File.WriteAllText(Path.Combine(root, "business", "actors.yaml"),
+            "actors:\n  - id: manager\n    name: 承認者\n", utf8);
+        File.WriteAllText(Path.Combine(root, "business", "objects.yaml"),
+            "objects: []\n", utf8);
+        File.WriteAllText(Path.Combine(root, "business", "tasks", "review-paper.yaml"),
+            taskYaml, utf8);
+        File.WriteAllText(Path.Combine(root, "business", "use-cases", "paper-flow.yaml"),
+            """
+            id: paper-flow
+            name: 紙申請の審査
+            nodes:
+              - { id: s, kind: start }
+              - { id: t-rev, kind: task, task: review-paper }
+              - { id: e-ok, kind: end, name: 承認完了 }
+              - { id: e-ng, kind: end, name: 差し戻し }
+            transitions:
+              - { id: start-rev, from: s, to: t-rev }
+              - { id: rev-ok, from: t-rev, outcome: approved, to: e-ok }
+              - { id: rev-ng, from: t-rev, outcome: rejected, to: e-ng }
+            scenarios:
+              - id: sc-ok
+                name: 承認される
+                path: [start-rev, rev-ok]
+              - id: sc-ng
+                name: 却下される
+                path: [start-rev, rev-ng]
+            """, utf8);
+        return root;
+    }
+
+    [Fact]
+    public void ValidManualProcessPassesValidationCoverageBpmnHtmlCsvAndVerifier()
+    {
+        var taskYaml = """
+            id: review-paper
+            name: 書類審査
+            kind: manual
+            actor: manager
+            summary: 紙の申請書と添付資料を確認して承認可否を判断する。
+            outcomes:
+              - id: approved
+                name: 承認済み
+              - id: rejected
+                name: 却下
+            process:
+              nodes:
+                - { id: p-start, kind: start }
+                - { id: p-check, kind: action, name: 書類確認, description: 押印と添付資料の有無を確認する }
+                - { id: p-judge, kind: decision, name: 不備の有無 }
+                - { id: p-end-ok, kind: end, outcome: approved }
+                - { id: p-end-ng, kind: end, outcome: rejected }
+              transitions:
+                - { id: pt-start, from: p-start, to: p-check }
+                - { id: pt-judge, from: p-check, to: p-judge }
+                - { id: pt-ok, from: p-judge, guard: 不備なし, to: p-end-ok }
+                - { id: pt-ng, from: p-judge, guard: 不備あり, to: p-end-ng }
+              scenarios:
+                - id: ok-flow
+                  name: 不備なしで承認する
+                  purpose: 書類が揃っている場合に承認済みで終わることを確かめる。
+                  path: [pt-start, pt-judge, pt-ok]
+                  outcome: approved
+                  expected: 承認済みで終わる。
+                - id: ng-flow
+                  name: 不備ありで却下する
+                  purpose: 添付資料が不足している場合に却下で終わることを確かめる。
+                  path: [pt-start, pt-judge, pt-ng]
+                  outcome: rejected
+                  expected: 却下で終わる。
+            """;
+
+        var root = CreateTempModel(taskYaml);
+        try
+        {
+            var result = new ModelValidator().LoadAndValidate(root, loadImages: false);
+            Assert.True(result.IsValid, string.Join("\n", result.Diagnostics));
+            Assert.Empty(result.Errors);
+            Assert.Empty(result.Warnings);
+
+            var model = result.Model!;
+            var productCov = CoverageEvaluator.EvaluateProductCoverage(model);
+            // BUC(3 transitions, 2 pairs) + manual process(4 transitions, 3 pairs) = 7 transitions, 5 pairs
+            Assert.Equal(7, productCov.BusinessLayer.TotalTransitions);
+            Assert.Equal(7, productCov.BusinessLayer.CoveredTransitions);
+            Assert.Equal(5, productCov.BusinessLayer.EffectiveTotalPairs);
+            Assert.Equal(5, productCov.BusinessLayer.CoveredPairs);
+
+            // Parent BPMN renders call activity with thick border and link to independent process page
+            var parentSvg = new BpmnSvgRenderer().Render(model, model.BusinessUseCases[0]);
+            Assert.Contains("コールアクティビティ", parentSvg);
+            Assert.Contains("stroke-width=\"2.8\"", parentSvg);
+            Assert.Contains("#/business/tasks/review-paper", parentSvg);
+
+            // HTML includes independent process page
+            var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, isDevMode: false);
+            Assert.Contains("data-route=\"/business/tasks/review-paper\"", html);
+            Assert.Contains("独立プロセス図（BPMN）", html);
+
+            // CSV and TestResultVerifier include business/tasks/review-paper/<sc>
+            var csv = TestCaseCsvBuilder.Build(model);
+            Assert.Contains("business/tasks/review-paper/ok-flow", csv);
+            Assert.Contains("business/tasks/review-paper/ng-flow", csv);
+
+            var expectedIds = TestResultVerifier.CollectExpectedTestCases(model).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+            Assert.Contains("business/tasks/review-paper/ok-flow", expectedIds);
+            Assert.Contains("business/tasks/review-paper/ng-flow", expectedIds);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void NonManualTaskWithProcessIsRejectedBySchema()
+    {
+        var yaml = """
+            id: review-paper
+            name: 書類審査
+            kind: user
+            actor: manager
+            outcomes:
+              - id: approved
+                name: 承認済み
+            process:
+              nodes:
+                - { id: p-start, kind: start }
+                - { id: p-end, kind: end, outcome: approved }
+              transitions:
+                - { id: pt-1, from: p-start, to: p-end }
+            """;
+
+        var diags = YamlSchemaValidator.Validate("business/tasks/review-paper.yaml", yaml);
+        Assert.NotEmpty(diags);
+    }
+
+    [Fact]
+    public void ManualProcessMissingEndForParentOutcomeIsRejected()
+    {
+        var taskYaml = """
+            id: review-paper
+            name: 書類審査
+            kind: manual
+            actor: manager
+            outcomes:
+              - id: approved
+                name: 承認済み
+              - id: rejected
+                name: 却下
+            process:
+              nodes:
+                - { id: p-start, kind: start }
+                - { id: p-end-ok, kind: end, outcome: approved }
+              transitions:
+                - { id: pt-ok, from: p-start, to: p-end-ok }
+            """;
+
+        var root = CreateTempModel(taskYaml);
+        try
+        {
+            var result = new ModelValidator().LoadAndValidate(root, loadImages: false);
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Message.Contains("rejected") && e.Message.Contains("終了節点"));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+}

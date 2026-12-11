@@ -170,7 +170,17 @@ public sealed class BusinessTask
     public List<TaskObjectRef> Objects { get; set; } = [];
     public List<TaskOutcome> Outcomes { get; set; } = [];
     public DecisionTable? DecisionTable { get; set; }
+    /// <summary>マニュアル作業の内部手順（独立 BPMN プロセス）（ADR-18、ADR-26、ADR-69）。</summary>
+    public ManualProcess? Process { get; set; }
     [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+}
+
+public sealed class ManualProcess
+{
+    public List<ServiceNode> Nodes { get; set; } = [];
+    public List<ServiceTransition> Transitions { get; set; } = [];
+    public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
+    public List<SystemScenario> Scenarios { get; set; } = [];
 }
 
 public sealed class TaskObjectRef

@@ -25,14 +25,17 @@ internal sealed class ServiceFlowGraph
         HasDuplicateIds = hasDuplicateIds;
     }
 
-    public static ServiceFlowGraph Build(SystemUseCase useCase)
+    public static ServiceFlowGraph Build(SystemUseCase useCase) =>
+        Build(useCase.Nodes, useCase.Transitions);
+
+    public static ServiceFlowGraph Build(IReadOnlyList<ServiceNode> nodeList, IReadOnlyList<ServiceTransition> transitionList)
     {
-        var nodes = useCase.Nodes.ToFirstById(n => n.Id);
-        var transitions = useCase.Transitions.ToFirstById(t => t.Id);
+        var nodes = nodeList.ToFirstById(n => n.Id);
+        var transitions = transitionList.ToFirstById(t => t.Id);
         return new ServiceFlowGraph(
             nodes,
             transitions,
-            nodes.Count != useCase.Nodes.Count || transitions.Count != useCase.Transitions.Count);
+            nodes.Count != nodeList.Count || transitions.Count != transitionList.Count);
     }
 }
 

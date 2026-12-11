@@ -53,7 +53,9 @@ public sealed partial class SingleFileHtmlBuilder
             {
                 var actorName = actorsById.TryGetValue(t.Actor, out var a) ? a.Name : t.Actor;
                 var refinement = t.Kind == "manual"
-                    ? "—"
+                    ? t.Process is not null
+                        ? $"<a href=\"#/business/tasks/{SvgHelper.Esc(t.Id)}\">独立プロセス</a>"
+                        : "—"
                     : sucByTaskId.TryGetValue(t.Id, out var suc)
                         ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>"
                         : "<span class=\"badge-warn\">未定義</span>";
@@ -70,6 +72,83 @@ public sealed partial class SingleFileHtmlBuilder
 
         var productCov = ctx.Analysis.GetProductCoverage();
         sb.Append(RenderProductCoverageDetails(productCov, model.Systems.Count > 0));
+        sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderManualTaskProcessPage(
+        HtmlRenderContext ctx,
+        BusinessTask task,
+        UseCaseCoverageReport coverage,
+        BpmnSvgRenderer.PreparedLayout preparedBpmn)
+    {
+        var proc = task.Process!;
+        var actorsById = ctx.Analysis.ActorsById;
+        var actorName = actorsById.TryGetValue(task.Actor, out var a) ? a.Name : task.Actor;
+        var outcomesById = task.Outcomes.ToFirstById(o => o.Id);
+        var graph = ctx.Analysis.GetManualProcessGraph(task);
+
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\">");
+        sb.Append("<div class=\"eyebrow\"><a href=\"#/\">ビジネス</a> / マニュアル作業（独立プロセス）</div>");
+        sb.Append($"<h1>{SvgHelper.Esc(task.Name)}</h1>");
+        if (!string.IsNullOrWhiteSpace(task.Summary))
+            sb.Append($"<p class=\"lead\">{SvgHelper.Esc(task.Summary)}</p>");
+        sb.Append("</header>");
+
+        sb.Append("<section class=\"section\">");
+        var metaRows = new List<string[]>
+        {
+            new[] { "担い手", SvgHelper.Esc(actorName) },
+            new[] { "事前条件", task.Preconditions.Count > 0 ? string.Join("<br>", task.Preconditions.Select(SvgHelper.Esc)) : "—" },
+            new[] { "作業結果", string.Join("<br>", task.Outcomes.Select(o => SvgHelper.Esc(o.Name))) },
+        };
+        sb.Append(RenderTable(["項目", "内容"], metaRows, firstColName: true));
+
+        sb.Append("<h2>独立プロセス図（BPMN）</h2>");
+        sb.Append(RenderDiagramCard(
+            $"bpmn {task.Name}",
+            _bpmn.RenderPrepared(preparedBpmn, highlightTransitions: null, markerSuffix: $"manual-{task.Id}", useSharedMarkers: true),
+            ""));
+
+        sb.Append("<h2>シナリオと手順</h2>");
+        if (proc.Scenarios.Count == 0)
+        {
+            sb.Append("<p class=\"note\">この独立プロセスにはシナリオがまだ定義されていません。</p>");
+        }
+        else
+        {
+            foreach (var sc in proc.Scenarios)
+            {
+                var endingName = outcomesById.TryGetValue(sc.Outcome, out var oc) ? oc.Name : sc.Outcome;
+                sb.Append($"<h3>{SvgHelper.Esc(sc.Name)}</h3>");
+                if (!string.IsNullOrWhiteSpace(sc.Purpose))
+                    sb.Append($"<p>{SvgHelper.Esc(sc.Purpose)}</p>");
+                var steps = TestCaseCsvBuilder.DeriveServiceSteps(graph, outcomesById, sc);
+                sb.Append(RenderTable(
+                    ["#", "処理・分岐", "条件・内容", "次へ"],
+                    steps.Select((st, idx) => new[]
+                    {
+                        (idx + 1).ToString(),
+                        SvgHelper.Esc(st.FromName),
+                        SvgHelper.Esc(st.ActionOrGuard),
+                        SvgHelper.Esc(st.NextName),
+                    })));
+                if (!string.IsNullOrWhiteSpace(sc.Expected))
+                    sb.Append($"<p><strong>期待結果：</strong>{SvgHelper.Esc(sc.Expected)}（終わり方：{SvgHelper.Esc(endingName)}）</p>");
+            }
+        }
+
+        sb.Append("<h2>網羅状況</h2>");
+        sb.Append(RenderTable(
+            ["単一遷移（0-switch）", "連続する2遷移（1-switch）", "作業結果網羅"],
+            [new[]
+            {
+                FormatRatioBadge(coverage.CoveredTransitions, coverage.TotalTransitions),
+                FormatPairRatioBadge(coverage.CoveredPairs, coverage.EffectiveTotalPairs, coverage.UncoveredPairs, coverage.ExcludedPairs),
+                FormatRatioBadge(coverage.CoveredOutcomes, coverage.TotalOutcomes),
+            }]));
+
         sb.Append("</section>");
         return sb.ToString();
     }

@@ -11,6 +11,22 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <Version>0.1.0</Version>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>bizspec</ToolCommandName>
+    <PackageId>BizSpec</PackageId>
+    <Authors>nuitsjp</Authors>
+    <Description>業務とシステムの振る舞いを論理モデル（SSOT）で記述し、構造検証・ライブ開発UI・単一HTML仕様書・抽象テストケースCSVを生成するCLIツール。</Description>
+    <PackageProjectUrl>https://github.com/nuitsjp/bizspec</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/nuitsjp/bizspec</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>bizspec;specification;modeling;bpmn;uml;yaml;testing</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BizSpec.Tests" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
 </Project>

@@ -2,10 +2,35 @@
 
 業務をモデルとして記述し、「このシステムで業務が回ることを、どこまで確かめれば十分と言えるか」を決定論的に測るためのツールセットです。
 
-> 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力・抽象テストケース書き出し）
-> C#（.NET 10+）による CLI（`validate` / `serve` / `export` / `export-tests`）を実装し、`spec/` の自己記述モデルおよび `examples/order-management/` の実業務参考モデルに対して動作を確認しています。
+> 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力・抽象テストケース書き出し・実テスト結果突合・外部リポジトリー導入）
+> C#（.NET 10+）による CLI（`init` / `export-schemas` / `validate` / `serve` / `export` / `export-tests` / `verify-tests`）を実装し、`spec/` の自己記述モデルおよび `examples/order-management/` の実業務参考モデルに対して動作を確認しています。
 
-## 使い方
+## 別のリポジトリーで使う
+
+.NET 10 SDK が入っている環境では、.NET Tool（パッケージ ID `BizSpec`）として導入できます。
+
+```bash
+# ローカルツールとして導入する場合
+dotnet new tool-manifest
+dotnet tool install BizSpec
+
+# 最小の論理モデル雛形・JSON Schema・VS Code 設定をまとめて作成する
+dotnet bizspec init
+
+# 構造検証・仕様書生成・実テスト結果突合
+dotnet bizspec validate spec
+dotnet bizspec serve spec
+dotnet bizspec export spec -o out/spec.html
+dotnet bizspec export-tests spec -o out/test-cases.csv
+dotnet bizspec verify-tests spec --results test-results.json
+
+# バージョンアップ後に JSON Schema だけ最新化する場合
+dotnet bizspec export-schemas -o schemas
+```
+
+.NET SDK を使わない環境では GitHub Releases の自己完結バイナリ（`win-x64` / `linux-x64` / `osx-arm64`）から `bizspec` を直接実行できます。
+
+## このリポジトリーでの開発・使い方
 
 使用するツールのバージョンとタスクは [mise.toml](mise.toml) で定義しています。
 
@@ -30,6 +55,9 @@ mise run example:serve
 
 # 自己モデルの画面イメージをライブ UI から撮り直す（package.json で固定した playwright-cli を導入して使う）
 mise run spec:screens
+
+# .NET Tool パッケージ（out/nupkg/BizSpec.*.nupkg）を生成する
+mise run pack
 
 # テスト実行
 mise run test

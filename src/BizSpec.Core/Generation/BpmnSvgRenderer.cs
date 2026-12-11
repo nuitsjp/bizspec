@@ -14,6 +14,7 @@ public sealed class BpmnSvgRenderer
         public List<string> Lines { get; init; } = [];
         public string SubTag { get; init; } = "";
         public string? LinkHash { get; init; }
+        public bool IsCallActivity { get; init; }
         public bool Terminate { get; init; }
         public string ActorId { get; set; } = "";
         public int Col { get; set; }
@@ -42,7 +43,8 @@ public sealed class BpmnSvgRenderer
 
     internal sealed class PreparedLayout
     {
-        public required BusinessUseCase Buc { get; init; }
+        public required string DiagramId { get; init; }
+        public string DiagramTitle { get; init; } = "";
         public string? EmptySvg { get; init; }
         public double TotalW { get; init; }
         public double TotalH { get; init; }
@@ -58,6 +60,85 @@ public sealed class BpmnSvgRenderer
         return RenderPrepared(prepared, highlightTransitions, markerSuffix, useSharedMarkers: false);
     }
 
+    public string RenderManualProcess(BizSpecModel model, BusinessTask task, IReadOnlySet<string>? highlightTransitions = null, string? markerSuffix = null)
+    {
+        var prepared = PrepareManualProcess(model, task);
+        return RenderPrepared(prepared, highlightTransitions, markerSuffix, useSharedMarkers: false);
+    }
+
+    internal PreparedLayout PrepareManualProcess(
+        BizSpecModel model,
+        BusinessTask task,
+        IReadOnlySet<string>? coveredTransitions = null,
+        ModelAnalysisContext? context = null)
+    {
+        var proc = task.Process;
+        if (proc is null || proc.Nodes.Count == 0)
+        {
+            return new PreparedLayout
+            {
+                DiagramId = $"manual-{task.Id}",
+                EmptySvg = $"<svg class=\"diagram-svg\" viewBox=\"0 0 360 120\" role=\"img\" aria-label=\"{SvgHelper.Esc(task.Name + " の独立プロセス図（BPMN）")}\"><rect class=\"pl\" x=\"1\" y=\"1\" width=\"358\" height=\"118\"/><text class=\"fs\" x=\"180\" y=\"64\" text-anchor=\"middle\">節点が定義されていません</text></svg>",
+            };
+        }
+
+        var actorsById = context?.ActorsById ?? model.Actors.ToFirstById(a => a.Id);
+        var defaultActor = !string.IsNullOrWhiteSpace(task.Actor) ? task.Actor : (model.Actors.Count > 0 ? model.Actors[0].Id : "default");
+        IReadOnlySet<string> coveredTids = coveredTransitions
+            ?? context?.GetManualProcessCoverage(task).CoveredTransitions
+            ?? new HashSet<string>(StringComparer.Ordinal);
+
+        var outcomeNames = task.Outcomes.ToFirstById(o => o.Id);
+        var vNodes = new Dictionary<string, VNode>(proc.Nodes.Count, StringComparer.Ordinal);
+        foreach (var n in proc.Nodes)
+        {
+            if (n.Kind == "action")
+            {
+                var label = string.IsNullOrWhiteSpace(n.Name) ? n.Id : n.Name!;
+                var lines = SvgHelper.WrapText(label, 11);
+                var maxW = lines.Max(l => SvgHelper.EstimateTextWidth(l, 12.5));
+                var boxW = Math.Clamp(maxW + 28, 144, 340);
+                var boxH = Math.Max(56, 26 + lines.Count * 16 + 12);
+                vNodes[n.Id] = new VNode
+                {
+                    Id = n.Id,
+                    Kind = "task",
+                    Label = label,
+                    Lines = lines,
+                    SubTag = "マニュアル",
+                    ActorId = defaultActor,
+                    W = boxW,
+                    H = boxH,
+                };
+            }
+            else if (n.Kind == "start")
+            {
+                vNodes[n.Id] = new VNode { Id = n.Id, Kind = "start", ActorId = defaultActor, W = 24, H = 24 };
+            }
+            else if (n.Kind == "end")
+            {
+                var endLabel = !string.IsNullOrWhiteSpace(n.Outcome) && outcomeNames.TryGetValue(n.Outcome, out var oc)
+                    ? oc.Name
+                    : (n.Outcome ?? "終了");
+                vNodes[n.Id] = new VNode { Id = n.Id, Kind = "end", Label = endLabel, ActorId = defaultActor, W = 24, H = 24 };
+            }
+            else if (n.Kind == "decision" || n.Kind == "merge")
+            {
+                vNodes[n.Id] = new VNode { Id = n.Id, Kind = "xgw", ActorId = defaultActor, W = 36, H = 36 };
+            }
+        }
+
+        var vEdges = new List<VEdge>(proc.Transitions.Count);
+        foreach (var tr in proc.Transitions)
+        {
+            if (!vNodes.ContainsKey(tr.From) || !vNodes.ContainsKey(tr.To)) continue;
+            var uncovered = proc.Scenarios.Count > 0 && !coveredTids.Contains(tr.Id);
+            vEdges.Add(new VEdge(tr.From, tr.To, tr.Guard ?? "", tr.Id, uncovered));
+        }
+
+        return LayoutAndBuildPrepared(model, $"manual-{task.Id}", task.Name, actorsById, defaultActor, vNodes, vEdges);
+    }
+
     internal PreparedLayout Prepare(
         BizSpecModel model,
         BusinessUseCase buc,
@@ -68,7 +149,7 @@ public sealed class BpmnSvgRenderer
         {
             return new PreparedLayout
             {
-                Buc = buc,
+                DiagramId = buc.Id,
                 EmptySvg = $"<svg class=\"diagram-svg\" viewBox=\"0 0 360 120\" role=\"img\" aria-label=\"{SvgHelper.Esc(buc.Name + " の業務フロー図（BPMN）")}\"><rect class=\"pl\" x=\"1\" y=\"1\" width=\"358\" height=\"118\"/><text class=\"fs\" x=\"180\" y=\"64\" text-anchor=\"middle\">節点が定義されていません</text></svg>",
             };
         }
@@ -152,14 +233,19 @@ public sealed class BpmnSvgRenderer
                 var maxW = lines.Max(l => SvgHelper.EstimateTextWidth(l, 12.5));
                 var boxW = Math.Clamp(maxW + 28, 144, 340);
                 var boxH = Math.Max(56, 26 + lines.Count * 16 + 12);
-                var kindTag = task.Kind switch
-                {
-                    "user" => "ユーザー",
-                    "service" => "サービス",
-                    "manual" => "マニュアル",
-                    _ => task.Kind,
-                };
-                var linkHash = sucByTaskId.TryGetValue(task.Id, out var suc) ? $"#/systems/{suc.SystemId}/use-cases/{suc.Id}" : null;
+                var isCallActivity = task.Kind == "manual" && task.Process is not null;
+                var kindTag = isCallActivity
+                    ? "コールアクティビティ"
+                    : task.Kind switch
+                    {
+                        "user" => "ユーザー",
+                        "service" => "サービス",
+                        "manual" => "マニュアル",
+                        _ => task.Kind,
+                    };
+                var linkHash = isCallActivity
+                    ? $"#/business/tasks/{task.Id}"
+                    : sucByTaskId.TryGetValue(task.Id, out var suc) ? $"#/systems/{suc.SystemId}/use-cases/{suc.Id}" : null;
                 vNodes[n.Id] = new VNode
                 {
                     Id = n.Id,
@@ -168,6 +254,7 @@ public sealed class BpmnSvgRenderer
                     Lines = lines,
                     SubTag = kindTag,
                     LinkHash = linkHash,
+                    IsCallActivity = isCallActivity,
                     ActorId = actorId,
                     W = boxW,
                     H = boxH,
@@ -203,7 +290,7 @@ public sealed class BpmnSvgRenderer
         {
             return new PreparedLayout
             {
-                Buc = buc,
+                DiagramId = buc.Id,
                 EmptySvg = $"<svg class=\"diagram-svg\" viewBox=\"0 0 360 120\" role=\"img\" aria-label=\"{SvgHelper.Esc(buc.Name + " の業務フロー図（BPMN）")}\"><rect class=\"pl\" x=\"1\" y=\"1\" width=\"358\" height=\"118\"/></svg>",
             };
         }
@@ -232,6 +319,18 @@ public sealed class BpmnSvgRenderer
             }
         }
 
+        return LayoutAndBuildPrepared(model, buc.Id, buc.Name, actorsById, defaultActor, vNodes, vEdges);
+    }
+
+    private static PreparedLayout LayoutAndBuildPrepared(
+        BizSpecModel model,
+        string diagramId,
+        string diagramTitle,
+        Dictionary<string, Actor> actorsById,
+        string defaultActor,
+        Dictionary<string, VNode> vNodes,
+        List<VEdge> vEdges)
+    {
         // 2. Order lanes according to actors.yaml definition order (only participating actors)
         var usedActors = new HashSet<string>(StringComparer.Ordinal);
         foreach (var vn in vNodes.Values) usedActors.Add(vn.ActorId);
@@ -391,7 +490,7 @@ public sealed class BpmnSvgRenderer
         frameSb.Append($"<rect class=\"pl\" x=\"1\" y=\"{SvgHelper.F(poolY)}\" width=\"{SvgHelper.F(totalW - 2)}\" height=\"{SvgHelper.F(poolH)}\"/>");
         frameSb.Append($"<line class=\"pl\" x1=\"27\" y1=\"{SvgHelper.F(poolY)}\" x2=\"27\" y2=\"{SvgHelper.F(poolY + poolH)}\"/>");
         frameSb.Append($"<line class=\"pl\" x1=\"{SvgHelper.F(headerW)}\" y1=\"{SvgHelper.F(poolY)}\" x2=\"{SvgHelper.F(headerW)}\" y2=\"{SvgHelper.F(poolY + poolH)}\"/>");
-        frameSb.Append($"<text class=\"ll\" transform=\"translate(18,{SvgHelper.F(poolY + poolH / 2.0)}) rotate(-90)\" text-anchor=\"middle\">{SvgHelper.Esc(buc.Name)}</text>");
+        frameSb.Append($"<text class=\"ll\" transform=\"translate(18,{SvgHelper.F(poolY + poolH / 2.0)}) rotate(-90)\" text-anchor=\"middle\">{SvgHelper.Esc(diagramTitle)}</text>");
 
         for (var i = 0; i < laneOrder.Count; i++)
         {
@@ -541,7 +640,8 @@ public sealed class BpmnSvgRenderer
 
         return new PreparedLayout
         {
-            Buc = buc,
+            DiagramId = diagramId,
+            DiagramTitle = diagramTitle,
             TotalW = totalW,
             TotalH = totalH,
             StaticBody = frameSb.ToString(),
@@ -570,7 +670,7 @@ public sealed class BpmnSvgRenderer
         else
         {
             var suffix = string.IsNullOrEmpty(markerSuffix) ? "" : "__" + SvgHelper.SanitizeId(markerSuffix);
-            markerId = $"fa-{SvgHelper.SanitizeId(layout.Buc.Id)}{suffix}";
+            markerId = $"fa-{SvgHelper.SanitizeId(layout.DiagramId)}{suffix}";
             markerHiId = markerId + "-hi";
             markerUncId = markerId + "-unc";
         }
@@ -615,7 +715,7 @@ public sealed class BpmnSvgRenderer
             return IsHighlighted(e) ? baseCls + " ft-hi" : baseCls + " is-dimmed";
         }
 
-        sb.Append($"<svg class=\"diagram-svg\" viewBox=\"0 0 {SvgHelper.F(layout.TotalW)} {SvgHelper.F(layout.TotalH)}\" role=\"img\" aria-label=\"{SvgHelper.Esc(layout.Buc.Name + " の業務フロー図（BPMN）")}\">");
+        sb.Append($"<svg class=\"diagram-svg\" viewBox=\"0 0 {SvgHelper.F(layout.TotalW)} {SvgHelper.F(layout.TotalH)}\" role=\"img\" aria-label=\"{SvgHelper.Esc(layout.DiagramTitle + " の業務フロー図（BPMN）")}\">");
         if (!useSharedMarkers)
         {
             sb.Append("<defs>");
@@ -660,10 +760,12 @@ public sealed class BpmnSvgRenderer
         var hasLink = !string.IsNullOrEmpty(vn.LinkHash);
         if (hasLink)
         {
-            sb.Append($"<g class=\"task-link\" data-nav=\"{SvgHelper.Esc(vn.LinkHash)}\" role=\"link\" tabindex=\"0\"><title>{SvgHelper.Esc(vn.Label + " のシステム詳細化を開く")}</title>");
+            var titleSuffix = vn.IsCallActivity ? " の独立プロセスを開く" : " のシステム詳細化を開く";
+            sb.Append($"<g class=\"task-link\" data-nav=\"{SvgHelper.Esc(vn.LinkHash)}\" role=\"link\" tabindex=\"0\"><title>{SvgHelper.Esc(vn.Label + titleSuffix)}</title>");
         }
         var rectCls = hasLink ? "fb fb-linked" : "fb";
-        sb.Append($"<rect class=\"{rectCls}\" x=\"{SvgHelper.F(x)}\" y=\"{SvgHelper.F(y)}\" width=\"{SvgHelper.F(vn.W)}\" height=\"{SvgHelper.F(vn.H)}\" rx=\"9\"/>");
+        var strokeAttr = vn.IsCallActivity ? " stroke-width=\"2.8\"" : "";
+        sb.Append($"<rect class=\"{rectCls}\" x=\"{SvgHelper.F(x)}\" y=\"{SvgHelper.F(y)}\" width=\"{SvgHelper.F(vn.W)}\" height=\"{SvgHelper.F(vn.H)}\" rx=\"9\"{strokeAttr}/>");
         sb.Append($"<text class=\"fy\" x=\"{SvgHelper.F(x + 8)}\" y=\"{SvgHelper.F(y + 14)}\">{SvgHelper.Esc(vn.SubTag)}</text>");
         if (hasLink)
         {
@@ -673,6 +775,13 @@ public sealed class BpmnSvgRenderer
         var textAreaCenterY = textAreaTop + (vn.H - 20.0) / 2.0;
         var baseY = textAreaCenterY - (vn.Lines.Count - 1) * 8.0 + 4.5;
         SvgHelper.AppendCenteredTextLines(sb, vn.Cx, baseY, 16, vn.Lines, "fn");
+        if (vn.IsCallActivity)
+        {
+            var mx = vn.Cx - 6.0;
+            var my = y + vn.H - 14.0;
+            sb.Append($"<rect class=\"fb\" x=\"{SvgHelper.F(mx)}\" y=\"{SvgHelper.F(my)}\" width=\"12\" height=\"12\" rx=\"2\"/>");
+            sb.Append($"<path class=\"fg\" d=\"M{SvgHelper.F(vn.Cx - 3.5)} {SvgHelper.F(my + 6)} L{SvgHelper.F(vn.Cx + 3.5)} {SvgHelper.F(my + 6)} M{SvgHelper.F(vn.Cx)} {SvgHelper.F(my + 2.5)} L{SvgHelper.F(vn.Cx)} {SvgHelper.F(my + 9.5)}\"/>");
+        }
         if (hasLink) sb.Append("</g>");
     }
 

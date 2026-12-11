@@ -265,6 +265,9 @@
         },
         "decision_table": {
           "$ref": "#/$defs/decision-table"
+        },
+        "process": {
+          "$ref": "#/$defs/manual-process"
         }
       },
       "required": [
@@ -273,6 +276,110 @@
         "kind",
         "actor",
         "outcomes"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "manual"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "process"
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "manual-scenario": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 0
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 0
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 1
+        },
+        "outcome": {
+          "$ref": "#/$defs/id"
+        },
+        "expected": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "manual-process": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/service-node"
+          },
+          "minItems": 2
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/service-transition"
+          },
+          "minItems": 1
+        },
+        "excluded_pairs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/excluded-pair"
+          },
+          "minItems": 0
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/manual-scenario"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "nodes",
+        "transitions"
       ],
       "additionalProperties": false
     },

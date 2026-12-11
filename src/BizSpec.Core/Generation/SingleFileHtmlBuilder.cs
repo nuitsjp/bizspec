@@ -133,6 +133,18 @@ public sealed partial class SingleFileHtmlBuilder
             }
         }
 
+        // 1. Business -> Manual task independent process pages (ADR-26, ADR-69)
+        foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
+        {
+            if (task.Kind != "manual" || task.Process is null) continue;
+            var taskRoute = $"/business/tasks/{task.Id}";
+            var (coverage, coveredSet) = ctx.Analysis.GetManualProcessCoverage(task);
+            var preparedBpmn = _bpmn.PrepareManualProcess(model, task, coveredSet, ctx.Analysis);
+            sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(taskRoute)}\" data-parent-route=\"/\">");
+            sb.Append(RenderManualTaskProcessPage(ctx, task, coverage, preparedBpmn));
+            sb.Append("</article>");
+        }
+
         // 2. Systems overview + each system
         if (ctx.OrderedSystems.Count > 0)
         {

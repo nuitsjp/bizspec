@@ -58,6 +58,25 @@ public static class TestCaseCsvBuilder
             }
         }
 
+        // 1b. マニュアル作業の内部手順テスト（ADR-69）
+        foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
+        {
+            if (task.Kind != "manual" || task.Process is null) continue;
+            var graph = context.GetManualProcessGraph(task);
+            var outcomesById = task.Outcomes.ToFirstById(o => o.Id);
+            foreach (var sc in task.Process.Scenarios)
+            {
+                outcomesById.TryGetValue(sc.Outcome, out var outcome);
+                var caseId = $"business/tasks/{task.Id}/{sc.Id}";
+                var preconditions = string.Join("\n", sc.Preconditions);
+                var rulesText = FormatSystemRules(sc, task);
+                var ending = FormatSystemEnding(outcome, sc.Outcome);
+                WriteServiceSteps(
+                    sb, graph, outcomesById, sc,
+                    caseId, "ビジネス（マニュアル作業）", "ビジネス", task.Name, sc.Name, sc.Purpose, preconditions, rulesText, sc.Expected, ending);
+            }
+        }
+
         // 2. システムユースケーステスト
         foreach (var sys in model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal))
         {
@@ -89,7 +108,7 @@ public static class TestCaseCsvBuilder
                     {
                         WriteServiceSteps(
                             sb, serviceGraph!, outcomesById, sc,
-                            caseId, sys.Name, suc.Name, sc.Name, sc.Purpose, preconditions, rulesText, sc.Expected, ending);
+                            caseId, "システム", sys.Name, suc.Name, sc.Name, sc.Purpose, preconditions, rulesText, sc.Expected, ending);
                     }
                 }
             }
@@ -282,20 +301,12 @@ public static class TestCaseCsvBuilder
         }
     }
 
-    private static void WriteServiceSteps(
-        StringBuilder sb,
+    internal sealed record DerivedServiceStep(string FromName, string ActionOrGuard, string NextName);
+
+    internal static List<DerivedServiceStep> DeriveServiceSteps(
         ServiceFlowGraph graph,
         Dictionary<string, TaskOutcome> outcomesById,
-        SystemScenario sc,
-        string caseId,
-        string sysName,
-        string sucName,
-        string scName,
-        string purpose,
-        string preconditions,
-        string rulesText,
-        string expected,
-        string ending)
+        SystemScenario sc)
     {
         var outcomeNames = outcomesById.ToDictionary(kv => kv.Key, kv => kv.Value.Name, StringComparer.Ordinal);
         string NodeName(string id) =>
@@ -303,9 +314,10 @@ public static class TestCaseCsvBuilder
                 ? n.FormatDisplayName(outcomeNames, includeEndOutcome: true)
                 : id;
 
-        for (var i = 0; i < sc.Path.Count; i++)
+        var steps = new List<DerivedServiceStep>(sc.Path.Count);
+        foreach (var tid in sc.Path)
         {
-            if (!graph.Transitions.TryGetValue(sc.Path[i], out var t)) continue;
+            if (!graph.Transitions.TryGetValue(tid, out var t)) continue;
             var fromName = NodeName(t.From);
             var toName = NodeName(t.To);
             var trigger = string.IsNullOrWhiteSpace(t.Guard) ? fromName : $"{fromName} [{t.Guard}]";
@@ -314,15 +326,40 @@ public static class TestCaseCsvBuilder
             {
                 response = $"{toName}：{toNode.Description}";
             }
+            steps.Add(new DerivedServiceStep(fromName, trigger, response));
+        }
+        return steps;
+    }
+
+    private static void WriteServiceSteps(
+        StringBuilder sb,
+        ServiceFlowGraph graph,
+        Dictionary<string, TaskOutcome> outcomesById,
+        SystemScenario sc,
+        string caseId,
+        string layerLabel,
+        string targetName,
+        string sucName,
+        string scName,
+        string purpose,
+        string preconditions,
+        string rulesText,
+        string expected,
+        string ending)
+    {
+        var steps = DeriveServiceSteps(graph, outcomesById, sc);
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var step = steps[i];
             AppendRow(
                 sb,
-                caseId, "システム", sysName, sucName, scName, purpose, preconditions, rulesText,
+                caseId, layerLabel, targetName, sucName, scName, purpose, preconditions, rulesText,
                 (i + 1).ToString(CultureInfo.InvariantCulture),
                 "",
                 "",
-                fromName,
-                trigger,
-                response,
+                step.FromName,
+                step.ActionOrGuard,
+                step.NextName,
                 expected,
                 ending);
         }

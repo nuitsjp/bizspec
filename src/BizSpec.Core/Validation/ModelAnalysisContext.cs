@@ -15,6 +15,7 @@ internal sealed class ModelAnalysisContext
     public Dictionary<string, SystemUseCase> SystemUseCaseByTaskId { get; }
 
     private readonly Dictionary<BusinessUseCase, BusinessFlowGraph> _businessGraphs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<BusinessTask, ServiceFlowGraph> _manualProcessGraphs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemUseCase, ServiceFlowGraph> _serviceGraphs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UserInterface, UiFlowGraph> _uiGraphs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, UserInterface> _uisById;
@@ -23,6 +24,7 @@ internal sealed class ModelAnalysisContext
     private readonly Dictionary<SystemScenario, ScenarioInputAnalysis> _inputAnalyses = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<BusinessUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _bucCoverage = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<BusinessTask, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _manualProcessCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _sucCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UserInterface, (UiCoverageReport Report, HashSet<string> CoveredTransitions)> _uiCoverage = new(ReferenceEqualityComparer.Instance);
     private ProductCoverageSummary? _productCoverage;
@@ -51,6 +53,45 @@ internal sealed class ModelAnalysisContext
 
     internal void RegisterBusinessGraph(BusinessUseCase buc, BusinessFlowGraph graph) =>
         _businessGraphs[buc] = graph;
+
+    public ServiceFlowGraph GetManualProcessGraph(BusinessTask task)
+    {
+        if (!_manualProcessGraphs.TryGetValue(task, out var graph))
+        {
+            var proc = task.Process;
+            graph = proc is not null
+                ? ServiceFlowGraph.Build(proc.Nodes, proc.Transitions)
+                : new ServiceFlowGraph([], [], false);
+            _manualProcessGraphs[task] = graph;
+        }
+        return graph;
+    }
+
+    internal void RegisterManualProcessGraph(BusinessTask task, ServiceFlowGraph graph) =>
+        _manualProcessGraphs[task] = graph;
+
+    public ScenarioFlowAnalysis AnalyzeManualScenario(
+        BusinessTask task,
+        SystemScenario sc,
+        bool suppressDuplicateGraphError = false)
+    {
+        if (!suppressDuplicateGraphError && _systemAnalyses.TryGetValue(sc, out var cached))
+            return cached;
+        var analysis = ScenarioFlowAnalyzer.AnalyzeService(GetManualProcessGraph(task), sc, suppressDuplicateGraphError);
+        if (!suppressDuplicateGraphError)
+            _systemAnalyses[sc] = analysis;
+        return analysis;
+    }
+
+    public (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions) GetManualProcessCoverage(BusinessTask task)
+    {
+        if (!_manualProcessCoverage.TryGetValue(task, out var result))
+        {
+            result = CoverageEvaluator.EvaluateManualProcessCore(this, task);
+            _manualProcessCoverage[task] = result;
+        }
+        return result;
+    }
 
     public ServiceFlowGraph GetServiceGraph(SystemUseCase suc)
     {

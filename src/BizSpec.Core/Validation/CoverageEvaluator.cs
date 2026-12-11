@@ -271,6 +271,83 @@ public static class CoverageEvaluator
         return (report, coveredTids);
     }
 
+    internal static (UseCaseCoverageReport Report, HashSet<string> CoveredTransitionIds) EvaluateManualProcessCore(
+        ModelAnalysisContext context, BusinessTask task)
+    {
+        var proc = task.Process;
+        if (proc is null)
+        {
+            return (new UseCaseCoverageReport(0, 0, [], []), new HashSet<string>(StringComparer.Ordinal));
+        }
+
+        var coveredTids = new HashSet<string>(StringComparer.Ordinal);
+        var coveredPairMap = new Dictionary<(string First, string Second), UniqueScenarioList>();
+        var scenariosByOutcome = new Dictionary<string, UniqueScenarioList>(StringComparer.Ordinal);
+
+        foreach (var sc in proc.Scenarios)
+        {
+            var analysis = context.AnalyzeManualScenario(task, sc);
+            if (analysis.Errors.Count > 0) continue;
+
+            foreach (var tid in analysis.ExecutedTransitions) coveredTids.Add(tid);
+            var scRoute = $"/business/tasks/{task.Id}";
+            foreach (var key in analysis.CausalPairs)
+            {
+                AddUniqueScenario(coveredPairMap, key, sc.Id, sc.Name, scRoute);
+            }
+            if (!string.IsNullOrEmpty(analysis.Outcome))
+            {
+                if (!scenariosByOutcome.TryGetValue(analysis.Outcome, out var bucket))
+                {
+                    bucket = new UniqueScenarioList();
+                    scenariosByOutcome[analysis.Outcome] = bucket;
+                }
+                bucket.Add(sc.Id, sc.Name, scRoute);
+            }
+        }
+
+        var outcomeNames = new Dictionary<string, string>(task.Outcomes.Count, StringComparer.Ordinal);
+        var outcomeEntries = new List<OutcomeCoverageEntry>(task.Outcomes.Count);
+        foreach (var oc in task.Outcomes)
+        {
+            outcomeNames.TryAdd(oc.Id, oc.Name);
+            IReadOnlyList<string> matched = scenariosByOutcome.TryGetValue(oc.Id, out var bucket) ? bucket.Names : [];
+            IReadOnlyList<CoverageLinkRef> matchedLinks = bucket is not null ? bucket.Links : [];
+            outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched, matchedLinks));
+        }
+
+        var excludedMap = BuildExcludedMap(proc.ExcludedPairs);
+        var graph = context.GetManualProcessGraph(task);
+        string NodeName(string id) =>
+            graph.Nodes.TryGetValue(id, out var n)
+                ? n.FormatDisplayName(outcomeNames, includeEndOutcome: true)
+                : id;
+        string TrLabel(ServiceTransition tr)
+        {
+            var guard = string.IsNullOrWhiteSpace(tr.Guard) ? "" : $"［{tr.Guard}］";
+            return $"{NodeName(tr.From)}{guard} → {NodeName(tr.To)}";
+        }
+
+        var pairs = BuildTransitionPairs(
+            proc.Transitions,
+            t => t.Id,
+            t => t.From,
+            t => t.To,
+            TrLabel,
+            NodeName,
+            coveredPairMap,
+            excludedMap);
+
+        var coveredCount = 0;
+        foreach (var id in coveredTids)
+        {
+            if (graph.Transitions.ContainsKey(id)) coveredCount++;
+        }
+
+        var report = new UseCaseCoverageReport(coveredCount, proc.Transitions.Count, pairs, outcomeEntries);
+        return (report, coveredTids);
+    }
+
     public static UseCaseCoverageReport EvaluateSystemUseCase(BizSpecModel model, SystemDefinition sys, SystemUseCase suc) =>
         EvaluateSystemUseCaseCore(new ModelAnalysisContext(model), sys, suc).Report;
 
@@ -420,6 +497,26 @@ public static class CoverageEvaluator
                 confirmedByRule[mapKey] = bucket;
             }
             bucket.Add(key, name, route);
+        }
+
+        // マニュアル作業の内部手順シナリオによる確認
+        foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
+        {
+            if (task.Kind != "manual" || task.Process is null || task.DecisionTable is null) continue;
+            var rulesById = task.DecisionTable.Rules.ToFirstById(r => r.Id);
+            foreach (var sc in task.Process.Scenarios)
+            {
+                if (sc.Rules.Count == 0) continue;
+                var analysis = context.AnalyzeManualScenario(task, sc);
+                if (analysis.Errors.Count > 0) continue;
+                var scRoute = $"/business/tasks/{task.Id}";
+                foreach (var ruleId in sc.Rules)
+                {
+                    if (!rulesById.TryGetValue(ruleId, out var rule)) continue;
+                    if (!string.Equals(rule.Outcome, sc.Outcome, StringComparison.Ordinal)) continue;
+                    Record(task.Id, ruleId, $"manual:{task.Id}/{sc.Id}", sc.Name, scRoute);
+                }
+            }
         }
 
         // システムシナリオによる確認
@@ -645,6 +742,16 @@ public static class CoverageEvaluator
         foreach (var buc in model.BusinessUseCases)
         {
             var (report, _) = context.GetBusinessCoverage(buc);
+            bizCovTr += report.CoveredTransitions;
+            bizTotTr += report.TotalTransitions;
+            bizCovPair += report.CoveredPairs;
+            bizExPair += report.ExcludedPairs;
+            bizUncovPair += report.UncoveredPairs;
+        }
+        foreach (var task in model.Tasks)
+        {
+            if (task.Kind != "manual" || task.Process is null) continue;
+            var (report, _) = context.GetManualProcessCoverage(task);
             bizCovTr += report.CoveredTransitions;
             bizTotTr += report.TotalTransitions;
             bizCovPair += report.CoveredPairs;
