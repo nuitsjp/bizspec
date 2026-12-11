@@ -100,6 +100,14 @@ public sealed class DevServerTests : IDisposable
         Assert.DoesNotContain("data-layout-toggle", exportedHtml);
         Assert.DoesNotContain("data-node-id=", exportedHtml);
 
+        // 5b. /api/export-tests returns UTF-8 CSV containing both business and system test cases
+        var testsCsvResp = await http.GetAsync("/api/export-tests");
+        testsCsvResp.EnsureSuccessStatusCode();
+        Assert.Equal("text/csv", testsCsvResp.Content.Headers.ContentType?.MediaType);
+        var testsCsv = await testsCsvResp.Content.ReadAsStringAsync();
+        Assert.Contains("business/specification-agreement/happy-path", testsCsv);
+        Assert.Contains("bizspec-tool/share-docs/share-docs-happy", testsCsv);
+
         // 6. /api/layout/class-diagram saves node coordinates while preserving existing edges, and supports reset
         var layoutResp = await http.PostAsJsonAsync("/api/layout/class-diagram", new
         {

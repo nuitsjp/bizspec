@@ -25,9 +25,9 @@ internal sealed class ModelAnalysisContext
     private readonly Dictionary<BusinessUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _bucCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _sucCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UserInterface, (UiCoverageReport Report, HashSet<string> CoveredTransitions)> _uiCoverage = new(ReferenceEqualityComparer.Instance);
-    private BusinessCrossCoverageReport? _businessCrossCoverage;
     private ProductCoverageSummary? _productCoverage;
     private InputValidationCoverageReport? _inputValidationCoverage;
+    private DecisionRuleCoverageReport? _decisionRuleCoverage;
 
     public ModelAnalysisContext(BizSpecModel model)
     {
@@ -90,17 +90,14 @@ internal sealed class ModelAnalysisContext
     public ScenarioFlowAnalysis AnalyzeBusinessScenario(
         BusinessUseCase buc,
         BusinessScenario sc,
-        bool computeCausalTaskPairs = false,
         bool suppressDuplicateGraphError = false)
     {
-        if (!suppressDuplicateGraphError
-            && _businessAnalyses.TryGetValue(sc, out var cached)
-            && (!computeCausalTaskPairs || cached.CausalTaskPairs is not null || cached.Errors.Count > 0))
+        if (!suppressDuplicateGraphError && _businessAnalyses.TryGetValue(sc, out var cached))
         {
             return cached;
         }
         var graph = GetBusinessGraph(buc);
-        var analysis = ScenarioFlowAnalyzer.AnalyzeBusiness(graph, sc, computeCausalTaskPairs, suppressDuplicateGraphError);
+        var analysis = ScenarioFlowAnalyzer.AnalyzeBusiness(graph, sc, suppressDuplicateGraphError);
         if (!suppressDuplicateGraphError)
         {
             _businessAnalyses[sc] = analysis;
@@ -189,12 +186,12 @@ internal sealed class ModelAnalysisContext
         return result;
     }
 
-    public BusinessCrossCoverageReport GetBusinessCrossCoverage() =>
-        _businessCrossCoverage ??= CoverageEvaluator.EvaluateBusinessCrossCoverage(this);
-
     public ProductCoverageSummary GetProductCoverage() =>
         _productCoverage ??= CoverageEvaluator.EvaluateProductCoverage(this);
 
     public InputValidationCoverageReport GetInputValidationCoverage() =>
         _inputValidationCoverage ??= CoverageEvaluator.EvaluateInputValidationCoverage(this);
+
+    public DecisionRuleCoverageReport GetDecisionRuleCoverage() =>
+        _decisionRuleCoverage ??= CoverageEvaluator.EvaluateDecisionRuleCoverage(this);
 }

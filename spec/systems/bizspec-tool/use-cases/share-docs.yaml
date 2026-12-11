@@ -3,49 +3,48 @@ kind: user
 refines: share-docs
 ui: bizspec-cli-viewer
 name: 仕様書と図の共有
-summary: 関係者がブラウザーだけで読める仕様書を、サイドバーの「仕様書を書き出す」で 1 つの HTML ファイルとして書き出し、関係者へ渡す。
-trigger: システムの詳細化を終え、関係者に仕様書と図を読んでもらう準備が整った。
+summary: テスト章で網羅状況と対象外理由を確かめ、サイドバーから関係者向けの仕様書（単一 HTML）と抽象テストケース（CSV）を書き出して関係者へ渡す。
+trigger: システムの詳細化を終え、関係者に仕様書とテスト仕様を読んでもらう準備が整った。
 preconditions:
   - 仕様に構造エラーがなく、網羅状況を確かめ終えている
   - ライブ UI が起動している
 objects:
   - object: logical-model
-    usage: 仕様書に載せる、業務とシステムの仕様。
+    usage: 仕様書とテスト仕様に載せる、業務とシステムの仕様。
   - object: diagram-layout
     usage: 保存したクラス図の配置を、仕様書の図にも使う。
   - object: coverage-report
     usage: シナリオで確かめた経路と網羅率を、仕様書に載せる。
   - object: spec-docs
     usage: ネットワークにつながなくても読める、1 つの HTML ファイルとして書き出す。
+  - object: test-cases
+    usage: ビジネスシナリオとシステムシナリオを抽象テストケースの CSV として書き出す。
 
-scope: [tr-export-html]
-entry: tr-export-html
+scope: [tr-nav-tests, tr-nav-test-detail, tr-open-test-detail, tr-back-tests, tr-export-html, tr-export-tests]
+entry: tr-nav-tests
+
+excluded_pairs:
+  - first: tr-back-tests
+    second: tr-open-test-detail
+    reason: テスト一覧へ戻ってから別のユースケーステストを開く2周目の操作は、1周目と同じ確かめ方のため個別シナリオ化しない。
 
 scenarios:
   - id: share-docs-happy
-    name: 仕様書を書き出して渡す
-    purpose: 関係者が読める仕様書を書き出し、そのまま関係者へ渡せることを確かめる。
+    name: テストを確かめて仕様書を渡す
+    purpose: テスト章で網羅状況・対象外理由と個別のテスト仕様を確かめ、関係者向けの仕様書（単一 HTML）を書き出して渡せることを確かめる。
     preconditions:
       - 仕様に構造エラーがない
       - ライブ UI が起動している
     outcome: shared
-    path: [tr-export-html]
-    steps:
-      - actor: サイドバーの「仕様書を書き出す」を押す。
-        system: 文言編集やレイアウト編集の操作を除いた、関係者向けの仕様書を 1 つの HTML ファイルとしてダウンロードさせる。
-      - actor: ダウンロードした HTML ファイルを関係者へ渡し、レビューを依頼する。
-    expected: 最新の仕様を載せた仕様書が関係者へ渡り、作業結果「共有済み」で終わる。
+    path: [tr-nav-tests, tr-open-test-detail, tr-back-tests, tr-export-html]
+    expected: テスト仕様を確認したうえで最新の仕様書が書き出され、作業結果「共有済み」で終わる。
 
-  - id: share-docs-verify-dist
-    name: 仕様書を確かめてから渡す
-    purpose: 書き出した仕様書を関係者と同じようにブラウザーで開き、編集の操作が出ないことと、図やシナリオが崩れずに表示されることを確かめてから渡せることを確かめる。
+  - id: share-docs-export-tests
+    name: テストCSVもあわせて書き出す
+    purpose: テスト一覧からサイドメニューで個別のユースケーステストを開き、仕様書（単一 HTML）とビジネス・システムの抽象テストケース（CSV）を書き出して渡せることを確かめる。
     preconditions:
       - 仕様に構造エラーがない
       - ライブ UI が起動している
     outcome: shared
-    path: [tr-export-html]
-    steps:
-      - actor: サイドバーの「仕様書を書き出す」を押す。
-        system: 文言編集やレイアウト編集の操作を除いた、関係者向けの仕様書を 1 つの HTML ファイルとしてダウンロードさせる。
-      - actor: ダウンロードした HTML ファイルをブラウザーで開き、編集の操作が出ないこと、図とシナリオのページが崩れずに表示されることを確かめてから、関係者へ渡す。
-    expected: 表示を確かめた仕様書が関係者へ渡り、作業結果「共有済み」で終わる。
+    path: [tr-nav-tests, tr-nav-test-detail, tr-export-html, tr-export-tests]
+    expected: 単一 HTML 仕様書と抽象テストケース CSV の両方が書き出され、作業結果「共有済み」で終わる。

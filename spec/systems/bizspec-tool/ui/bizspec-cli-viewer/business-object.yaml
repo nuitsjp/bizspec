@@ -93,24 +93,6 @@ items:
         attribute: 名前・説明
         description: 選ぶと、そのビジネスオブジェクトのページを開く。
         transitions: [tr-open-related-object]
-  - id: state-axis-table
-    name: 状態軸
-    kind: display
-    control: 表
-    description: 状態軸を書いていなければ、表ごと表示しない。
-    items:
-      - id: state-axis-name
-        name: 状態軸
-        kind: display
-        object: state-axis
-        attribute: 名前
-        type: 文字列
-      - id: state-names
-        name: 状態
-        kind: display
-        object: object-state
-        attribute: 名前
-        description: 状態軸に属する状態を「、」で区切って並べる。
   - id: screen-item-table
     name: このビジネスオブジェクトを使う画面項目
     kind: display

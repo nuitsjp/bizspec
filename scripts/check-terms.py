@@ -27,7 +27,7 @@ def iter_target_files() -> list[Path]:
     readme = ROOT / "README.md"
     if readme.is_file():
         targets.append(readme)
-    for folder, pattern in (("docs", "*.md"), ("spec", "*.yaml"), ("schemas", "*.json")):
+    for folder, pattern in (("docs", "*.md"), ("spec", "*.yaml"), ("examples", "*.yaml"), ("schemas", "*.json")):
         base = ROOT / folder
         if base.is_dir():
             targets.extend(sorted(base.rglob(pattern)))

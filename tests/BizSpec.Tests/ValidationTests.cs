@@ -143,7 +143,6 @@ public sealed class ValidationTests : IDisposable
                 name: 不正経路
                 purpose: 検証
                 path: [t2, t1]
-                steps: ["a"]
                 expected: "b"
             """);
         // ng 終了節点が欠落したサービスユースケース
@@ -173,8 +172,6 @@ public sealed class ValidationTests : IDisposable
                 purpose: 確認
                 outcome: ok
                 path: [t1, t2]
-                steps:
-                  - system: 処理する
                 expected: "完了"
             """);
 
@@ -239,9 +236,6 @@ public sealed class ValidationTests : IDisposable
                 purpose: 確認
                 outcome: done
                 path: [tr1]
-                steps:
-                  - actor: 操作する
-                    system: 画面を更新する
                 expected: "完了"
             """);
 
@@ -274,65 +268,6 @@ public sealed class ValidationTests : IDisposable
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Message.Contains("循環しています"));
         Assert.Contains(result.Errors, e => e.Message.Contains("未定義のビジネスオブジェクト 'missing-obj'"));
-    }
-
-    [Fact]
-    public void Validate_SystemScenarioEmptyStep_ReportsError()
-    {
-        var dir = CreateTempDir();
-        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
-        Directory.CreateDirectory(Path.Combine(dir, "systems", "sys-a", "ui"));
-        Directory.CreateDirectory(Path.Combine(dir, "systems", "sys-a", "use-cases"));
-
-        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: empty-step\n");
-        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - id: user\n    name: 利用者\n    role: 操作\n");
-        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
-        File.WriteAllText(Path.Combine(dir, "business", "tasks", "t1.yaml"), """
-            id: t1
-            name: 作業1
-            kind: user
-            actor: user
-            summary: 概要
-            outcomes:
-              - id: done
-                name: 完了
-            """);
-        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "system.yaml"), "id: sys-a\nname: システムA\n");
-        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "ui", "ui-a.yaml"), """
-            id: ui-a
-            name: UI-A
-            description: 説明
-            initial_screen: s1
-            screens:
-              - { id: s1, name: 画面1, description: 説明 }
-            transitions:
-              - { id: tr1, from: s1, event: 操作, to: s1 }
-            """);
-        File.WriteAllText(Path.Combine(dir, "systems", "sys-a", "use-cases", "uc-a.yaml"), """
-            id: uc-a
-            kind: user
-            refines: t1
-            ui: ui-a
-            name: UC-A
-            summary: 概要
-            trigger: 開始
-            scope: [tr1]
-            entry: tr1
-            scenarios:
-              - id: sc1
-                name: 空ステップあり
-                purpose: 確認
-                outcome: done
-                path: [tr1]
-                steps:
-                  - actor: ""
-                    system: ""
-                expected: "完了"
-            """);
-
-        var result = new ModelValidator().LoadAndValidate(dir);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-a/use-cases/uc-a.yaml" && e.Element == "/scenarios/0/steps/0");
     }
 
     [Fact]
@@ -385,9 +320,6 @@ public sealed class ValidationTests : IDisposable
                 purpose: 確認
                 outcome: done
                 path: [tr-common, tr-move, tr-common]
-                steps:
-                  - actor: 操作する
-                    system: 応答する
                 expected: "完了"
             """);
 
@@ -425,12 +357,6 @@ public sealed class ValidationTests : IDisposable
             Assert.Equal(0, cov.UncoveredPairs);
             Assert.Equal(cov.TotalOutcomes, cov.CoveredOutcomes);
         }
-
-        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(model);
-        Assert.True(cross.TotalDefUse > 0);
-        Assert.Equal(cross.TotalDefUse, cross.CoveredDefUse);
-        Assert.True(cross.TotalStates > 0);
-        Assert.True(cross.CoveredStates > 0);
     }
 
     [Fact]
@@ -534,7 +460,6 @@ public sealed class ValidationTests : IDisposable
                 name: 在庫のみ
                 purpose: 不正ケース
                 path: [tr-start, tr-to-stock, tr-stock-done, tr-finish]
-                steps: ["在庫のみ確認"]
                 expected: "完了"
             """);
 
@@ -567,13 +492,11 @@ public sealed class ValidationTests : IDisposable
                 name: 両枝実行（順次）
                 purpose: 在庫確認と与信確認の両方完了後に終了する
                 path: [tr-start, tr-to-stock, tr-stock-done, tr-to-credit, tr-credit-done, tr-finish]
-                steps: ["在庫確認と与信確認を並行実行して合流後に終了する"]
                 expected: "受注完了"
               - id: parallel-interleaved
                 name: 両枝実行（交互）
                 purpose: 交互に進めても合流できることを確認する
                 path: [tr-start, tr-to-stock, tr-to-credit, tr-credit-done, tr-stock-done, tr-finish]
-                steps: ["在庫と与信を交互に進める"]
                 expected: "受注完了"
             """);
 
@@ -659,8 +582,6 @@ public sealed class ValidationTests : IDisposable
                 name: 確認済み
                 outcome: done
                 path: [tr-open, tr-save]
-                steps:
-                  - { actor: 開いて保存する, system: 一覧へ戻る }
             """);
         File.WriteAllText(Path.Combine(dir, "systems", "order-sys", "use-cases", "uc-b.yaml"), """
             id: uc-b
@@ -682,102 +603,159 @@ public sealed class ValidationTests : IDisposable
     }
 
     [Fact]
-    public void DefUseCoverage_DetectsCrossBucPairsAndRespectsParallelCausality()
+    public void Validate_DecisionTableTerminateAndUnusedObjectDiagnostics()
     {
         var dir = CreateTempDir();
         Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
         Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "app", "use-cases"));
 
-        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: defuse-test\n");
-        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: staff, name: 担当者 }\n");
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: new-rules\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: sys, name: システム }\n");
         File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
             objects:
-              - { id: master, name: マスター }
-              - { id: order, name: 受注 }
+              - { id: used-obj, name: 使用中オブジェクト }
+              - { id: unused-obj, name: 未使用オブジェクト }
+              - { id: abs-obj, name: 抽象オブジェクト, stereotype: abstract }
             """);
-        // マスターメンテ側（update のみ）と業務利用側（read のみ）を別 BUC に分離（ADR-17 検知対象）
-        File.WriteAllText(Path.Combine(dir, "business", "tasks", "edit-master.yaml"), """
-            id: edit-master
-            name: マスター更新
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "judge.yaml"), """
+            id: judge
+            name: 審査する
+            kind: service
+            actor: sys
+            objects: [{ object: used-obj, access: [read] }]
+            decision_table:
+              conditions: [区分, 金額]
+              rules:
+                - { id: r1, when: [既存, 100万円未満], outcome: ok }
+                - { id: r2, when: [新規, 100万円以上], outcome: ng, excluded: 画面で制限 }
+            outcomes:
+              - { id: ok, name: 承認 }
+              - { id: ng, name: 却下 }
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "sub.yaml"), """
+            id: sub
+            name: 並行作業
             kind: manual
-            actor: staff
-            objects: [{ object: master, access: [update] }]
-            outcomes: [{ id: done, name: 完了 }]
+            actor: sys
+            outcomes:
+              - { id: done, name: 完了 }
             """);
-        File.WriteAllText(Path.Combine(dir, "business", "tasks", "use-master.yaml"), """
-            id: use-master
-            name: マスター参照
-            kind: manual
-            actor: staff
-            objects: [{ object: master, access: [read] }]
-            outcomes: [{ id: done, name: 完了 }]
-            """);
-        // 並行枝に配置される order の write / read タスク（因果関係なし）
-        File.WriteAllText(Path.Combine(dir, "business", "tasks", "write-order.yaml"), """
-            id: write-order
-            name: 受注書込
-            kind: manual
-            actor: staff
-            objects: [{ object: order, access: [update] }]
-            outcomes: [{ id: done, name: 完了 }]
-            """);
-        File.WriteAllText(Path.Combine(dir, "business", "tasks", "read-order.yaml"), """
-            id: read-order
-            name: 受注読取
-            kind: manual
-            actor: staff
-            objects: [{ object: order, access: [read] }]
-            outcomes: [{ id: done, name: 完了 }]
-            """);
-        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "maint.yaml"), """
-            id: maint
-            name: マスターメンテ
-            nodes:
-              - { id: s, kind: start }
-              - { id: t, kind: task, task: edit-master }
-              - { id: e, kind: end, name: 終了 }
-            transitions:
-              - { id: go, from: s, to: t }
-              - { id: fin, from: t, outcome: done, to: e }
-            scenarios:
-              - { id: sc1, name: 正常系, path: [go, fin] }
-            """);
-        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "parallel-order.yaml"), """
-            id: parallel-order
-            name: 並行受注処理
+        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "flow.yaml"), """
+            id: flow
+            name: 審査フロー
             nodes:
               - { id: s, kind: start }
               - { id: fk, kind: fork }
-              - { id: tw, kind: task, task: write-order }
-              - { id: tr, kind: task, task: read-order }
+              - { id: tj, kind: task, task: judge }
+              - { id: ts, kind: task, task: sub }
               - { id: jn, kind: join }
-              - { id: mu, kind: task, task: use-master }
-              - { id: e, kind: end, name: 終了 }
+              - { id: e-ok, kind: end, name: 完了 }
+              - { id: e-ng, kind: end, name: 却下終了, terminate: true }
             transitions:
               - { id: t-s, from: s, to: fk }
-              - { id: t-w, from: fk, to: tw }
-              - { id: t-r, from: fk, to: tr }
-              - { id: t-wj, from: tw, outcome: done, to: jn }
-              - { id: t-rj, from: tr, outcome: done, to: jn }
-              - { id: t-jm, from: jn, to: mu }
-              - { id: t-me, from: mu, outcome: done, to: e }
+              - { id: t-fj, from: fk, to: tj }
+              - { id: t-fs, from: fk, to: ts }
+              - { id: t-j-ok, from: tj, outcome: ok, to: jn }
+              - { id: t-j-ng, from: tj, outcome: ng, to: e-ng }
+              - { id: t-s-done, from: ts, outcome: done, to: jn }
+              - { id: t-fin, from: jn, to: e-ok }
             scenarios:
-              - { id: sc-par, name: 正常系, path: [t-s, t-w, t-wj, t-r, t-rj, t-jm, t-me] }
+              - id: sc-term-ok
+                name: 却下で全体終了
+                rules: [{ task: judge, rule: r2 }]
+                path: [t-s, t-fj, t-fs, t-j-ng]
+              - id: sc-after-term-err
+                name: 全体終了後に別枝を進める不正経路
+                path: [t-s, t-fj, t-fs, t-j-ng, t-s-done]
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "system.yaml"), "id: app\nname: App\n");
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "use-cases", "judge.yaml"), """
+            id: judge
+            kind: service
+            refines: judge
+            name: 審査サービス
+            nodes:
+              - { id: s, kind: start }
+              - { id: d, kind: decision, name: 判定 }
+              - { id: e1, kind: end, outcome: ok }
+              - { id: e2, kind: end, outcome: ng }
+            transitions:
+              - { id: t1, from: s, to: d }
+              - { id: t2, from: d, guard: OK, to: e1 }
+              - { id: t3, from: d, guard: NG, to: e2 }
+            scenarios:
+              - id: sc-ok
+                name: ルール不整合
+                rules: [r2]
+                outcome: ok
+                path: [t1, t2]
             """);
 
         var res = new ModelValidator().LoadAndValidate(dir);
-        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+        Assert.False(res.IsValid);
+        // 1. terminate 後に別枝の遷移を続けたシナリオはエラー、terminate だけで終わる sc-term-ok はエラーなし
+        Assert.Contains(res.Errors, e => e.Element == "scenario:sc-after-term-err" && e.Message.Contains("停止終点"));
+        Assert.DoesNotContain(res.Errors, e => e.Element == "scenario:sc-term-ok");
+        // 2. システムシナリオの rules (r2 -> ng) と outcome (ok) の不一致がエラー
+        Assert.Contains(res.Errors, e => e.FilePath == "systems/app/use-cases/judge.yaml" && e.Message.Contains("判断規則 'r2'"));
 
-        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(res.Model!);
-        // 1. 別 BUC に分かれた (master: edit-master -> use-master) が未確認として検出されること
-        var masterPair = Assert.Single(cross.DefUsePairs, p => p.ObjectId == "master");
-        Assert.False(masterPair.Covered);
-        Assert.Equal("edit-master", masterPair.WriterTaskId);
-        Assert.Equal("use-master", masterPair.ReaderTaskId);
+        // 構造エラーを解消すると、冗長な excluded 警告と未使用非抽象ビジネスオブジェクト Info が報告されること
+        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "flow.yaml"), """
+            id: flow
+            name: 審査フロー
+            nodes:
+              - { id: s, kind: start }
+              - { id: fk, kind: fork }
+              - { id: tj, kind: task, task: judge }
+              - { id: ts, kind: task, task: sub }
+              - { id: jn, kind: join }
+              - { id: e-ok, kind: end, name: 完了 }
+              - { id: e-ng, kind: end, name: 却下終了, terminate: true }
+            transitions:
+              - { id: t-s, from: s, to: fk }
+              - { id: t-fj, from: fk, to: tj }
+              - { id: t-fs, from: fk, to: ts }
+              - { id: t-j-ok, from: tj, outcome: ok, to: jn }
+              - { id: t-j-ng, from: tj, outcome: ng, to: e-ng }
+              - { id: t-s-done, from: ts, outcome: done, to: jn }
+              - { id: t-fin, from: jn, to: e-ok }
+            scenarios:
+              - id: sc-term-ok
+                name: 却下で全体終了
+                rules: [{ task: judge, rule: r2 }]
+                path: [t-s, t-fj, t-fs, t-j-ng]
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "use-cases", "judge.yaml"), """
+            id: judge
+            kind: service
+            refines: judge
+            name: 審査サービス
+            nodes:
+              - { id: s, kind: start }
+              - { id: d, kind: decision, name: 判定 }
+              - { id: e1, kind: end, outcome: ok }
+              - { id: e2, kind: end, outcome: ng }
+            transitions:
+              - { id: t1, from: s, to: d }
+              - { id: t2, from: d, guard: OK, to: e1 }
+              - { id: t3, from: d, guard: NG, to: e2 }
+            scenarios:
+              - id: sc-ok
+                name: 正常
+                rules: [r1]
+                outcome: ok
+                path: [t1, t2]
+            """);
 
-        // 2. 並行枝の (order: write-order -> read-order) は記述順で前にあっても因果関係がないため未確認のままになること
-        var orderPair = Assert.Single(cross.DefUsePairs, p => p.ObjectId == "order");
-        Assert.False(orderPair.Covered);
+        var validRes = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(validRes.IsValid, string.Join(Environment.NewLine, validRes.Errors));
+        // 3. excluded な r2 がビジネスシナリオ sc-term-ok で確認されたため冗長警告が出る
+        Assert.Contains(validRes.Warnings, w => w.FilePath == "business/tasks/judge.yaml" && w.Message.Contains("r2") && w.Message.Contains("excluded"));
+        // 4. 未使用の非抽象ビジネスオブジェクトのみ Info が出る（抽象オブジェクトは出ない）
+        Assert.Contains(validRes.Infos, i => i.Element == "object:unused-obj");
+        Assert.DoesNotContain(validRes.Infos, i => i.Element == "object:abs-obj");
+        Assert.DoesNotContain(validRes.Infos, i => i.Element == "object:used-obj");
     }
 
     [Fact]
@@ -893,7 +871,6 @@ public sealed class ValidationTests : IDisposable
               - id: sc1
                 name: Happy
                 path: [b1, b2, b3]
-                steps: ["a"]
             """);
         File.WriteAllText(Path.Combine(dir, "systems", "app", "system.yaml"), "id: app\nname: App\n");
         File.WriteAllText(Path.Combine(dir, "systems", "app", "ui", "main.yaml"), """
@@ -923,7 +900,6 @@ public sealed class ValidationTests : IDisposable
                 name: User happy
                 outcome: done
                 path: [u1, u2]
-                steps: [{ actor: click, system: show }]
             """);
         File.WriteAllText(Path.Combine(dir, "systems", "app", "use-cases", "t-svc.yaml"), """
             id: t-svc
@@ -944,7 +920,6 @@ public sealed class ValidationTests : IDisposable
                 name: Service happy
                 outcome: done
                 path: [s1, s2]
-                steps: [{ system: run }]
             """);
 
         var res = new ModelValidator().LoadAndValidate(dir);
@@ -979,7 +954,6 @@ public sealed class ValidationTests : IDisposable
                 {
                     Id = "o1",
                     Name = "",
-                    StateAxes = [new BizSpec.Core.Models.StateAxis { Id = "ax1", Name = "", States = [] }],
                 },
             ],
             Tasks = [],
@@ -1011,13 +985,12 @@ public sealed class ValidationTests : IDisposable
         Assert.Contains(res.Errors, e => e.Element == "name");
         Assert.Contains(res.Errors, e => e.Element == "actor:a1");
         Assert.Contains(res.Errors, e => e.Element == "object:o1");
-        Assert.Contains(res.Errors, e => e.Element == "object:o1.ax1" && e.Message.Contains("1 件以上"));
         Assert.Contains(res.Errors, e => e.Element == "screen:s1");
         Assert.Contains(res.Errors, e => e.Element == "transition:tr1" && e.Message.Contains("event"));
     }
 
     [Fact]
-    public void Validate_GraphReachabilityStartArityStateIntegrityAndLayoutWarnings()
+    public void Validate_GraphReachabilityStartArityAndLayoutWarnings()
     {
         var model = new BizSpec.Core.Models.BizSpecModel
         {
@@ -1031,16 +1004,6 @@ public sealed class ValidationTests : IDisposable
                     Name = "申請",
                     Group = "本体",
                     SourceFile = "business/objects.yaml",
-                    StateAxes =
-                    [
-                        new()
-                        {
-                            Id = "st",
-                            Name = "状態",
-                            InitialState = "missing-init",
-                            States = [new() { Id = "open", Name = "受付" }, new() { Id = "done", Name = "完了" }],
-                        },
-                    ],
                 },
             ],
             Tasks =
@@ -1052,32 +1015,8 @@ public sealed class ValidationTests : IDisposable
                     Kind = "manual",
                     Actor = "a1",
                     SourceFile = "business/tasks/t1.yaml",
-                    Objects =
-                    [
-                        new()
-                        {
-                            Object = "o1",
-                            Access = ["read"],
-                            PreconditionStates =
-                            [
-                                new() { Axis = "st", State = "open" },
-                                new() { Axis = "st", State = "done" },
-                            ],
-                        },
-                    ],
-                    Outcomes =
-                    [
-                        new()
-                        {
-                            Id = "ok",
-                            Name = "完了",
-                            StateChanges =
-                            [
-                                new() { Object = "o1", Axis = "st", State = "open" },
-                                new() { Object = "o1", Axis = "st", State = "done" },
-                            ],
-                        },
-                    ],
+                    Objects = [new() { Object = "o1", Access = ["read"] }],
+                    Outcomes = [new() { Id = "ok", Name = "完了" }],
                 },
                 new()
                 {
@@ -1143,10 +1082,6 @@ public sealed class ValidationTests : IDisposable
 
         var res = new ModelValidator().Validate(model);
         Assert.False(res.IsValid);
-        Assert.Contains(res.Errors, e => e.Element == "object:o1.st.initial_state");
-        Assert.Contains(res.Errors, e => e.Element == "objects:o1.precondition_states" && e.Message.Contains("重複"));
-        Assert.Contains(res.Errors, e => e.Element == "outcomes:ok.state_changes" && e.Message.Contains("重複"));
-        Assert.Contains(res.Errors, e => e.Element == "outcomes:ok.state_changes" && e.Message.Contains("create または update"));
         Assert.Contains(res.Errors, e => e.FilePath == "business/use-cases/buc1.yaml" && e.Message.Contains("1 つだけ"));
         Assert.Contains(res.Errors, e => e.FilePath == "business/use-cases/buc1.yaml" && e.Element == "node:s1" && e.Message.Contains("ちょうど 1 本"));
         Assert.Contains(res.Errors, e => e.FilePath == "business/use-cases/buc2.yaml" && e.Element == "node:n2" && e.Message.Contains("到達できません"));

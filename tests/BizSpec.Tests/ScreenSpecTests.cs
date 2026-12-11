@@ -267,8 +267,8 @@ public sealed class ScreenSpecTests : IDisposable
 
         var html = new SingleFileHtmlBuilder().BuildDocument(result.Model, isDevMode: false);
         var scenarioPage = PageHtml(html, "/systems/oms/use-cases/enter-order/scenarios/retry");
-        // 画面と操作の表：path の画面遷移ごとに、その時点の画面・入力値・操作の画面項目・遷移先を並べる
-        Assert.Contains("<h2>画面と操作</h2>", scenarioPage);
+        // 手順（画面と操作）の表：path の画面遷移ごとに、その時点の画面・入力値・操作の画面項目・システムの振る舞い・遷移先を並べる
+        Assert.Contains("<h2>手順（画面と操作）</h2>", scenarioPage);
         var rows = scenarioPage.Split("<tr>").Where(r => r.Contains("<span class=\"nowrap\">")).ToList();
         Assert.Equal(3, rows.Count);
         Assert.Contains("<a href=\"#/systems/oms/ui/portal/screens/list\">一覧</a>", rows[0]);
@@ -398,19 +398,19 @@ public sealed class ScreenSpecTests : IDisposable
         var bytes = File.ReadAllBytes(output);
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         var csv = File.ReadAllText(output);
-        Assert.StartsWith("テストケースID,システム,システムユースケース,シナリオ,目的,事前条件,手順,画面,入力値,操作の画面項目,アクターの操作・イベント,期待する応答,期待結果,終わり方\r\n", csv);
+        Assert.StartsWith("テストケースID,種別,対象,ユースケース,シナリオ,目的,事前条件,確認する判断規則,手順,画面・担い手,入力値,操作の画面項目・作業,操作・イベント,期待する応答・事後条件,期待結果,終わり方\r\n", csv);
         var rows = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries)[1..];
         Assert.Equal(6, rows.Length);
-        Assert.StartsWith("oms/enter-order/retry,受注管理,受注入力操作,入力エラーから確定,", rows[0]);
+        Assert.StartsWith("oms/enter-order/retry,システム,受注管理,受注入力操作,入力エラーから確定,", rows[0]);
         Assert.Contains(",1,一覧,,,新規作成,遷移先：受注入力画面,", rows[0]);
         // 違反する入力値には入力チェックを添え、期待する応答にメッセージを含める
         Assert.Contains(",2,受注入力画面,金額：0（入力チェック違反：1以上の整数であること）,確定ボタン,確定する [入力エラー],\"メッセージを表示\nメッセージ「金額は1以上で入力してください。」を表示する\n現在画面を維持\",", rows[1]);
         Assert.Contains(",3,受注入力画面,金額：1200,確定ボタン,確定する,\"受注を保存\n遷移先：一覧\",", rows[2]);
         Assert.EndsWith(",作業結果「入力済」", rows[2]);
-        Assert.StartsWith("oms/nightly/ok,受注管理,夜間集計処理,集計成功,", rows[3]);
-        Assert.Contains(",1,,,,開始,受注を集計する,", rows[3]);
-        Assert.Contains(",2,,,,受注を集計する,集計結果,", rows[4]);
-        Assert.Contains(",3,,,,集計結果 [集計成功],終了,", rows[5]);
+        Assert.StartsWith("oms/nightly/ok,システム,受注管理,夜間集計処理,集計成功,", rows[3]);
+        Assert.Contains(",1,,,開始,開始,受注を集計する：当日の受注を集計する,", rows[3]);
+        Assert.Contains(",2,,,受注を集計する,受注を集計する,集計結果,", rows[4]);
+        Assert.Contains(",3,,,集計結果,集計結果 [集計成功],終了（集計済）,", rows[5]);
         Assert.EndsWith(",作業結果「集計済」", rows[5]);
     }
 

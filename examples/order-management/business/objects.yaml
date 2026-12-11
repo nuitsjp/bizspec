@@ -1,0 +1,71 @@
+objects:
+  - id: customer
+    name: 顧客
+    group: 受注
+    description: 注文を行う法人取引先。
+    attributes:
+      - name: 顧客コード
+        type: 文字列
+        description: 取引先を一意に識別するコード。
+      - name: 顧客区分
+        type: 区分
+        description: 既存または新規の取引区分。
+      - name: 与信限度額
+        type: 金額
+        description: 掛売りで許容する上限金額。
+
+  - id: order
+    name: 受注
+    group: 受注
+    description: 顧客から受け付けた1件の注文。
+    attributes:
+      - name: 受注番号
+        type: 文字列
+        description: 受注を一意に識別する番号。
+      - name: 合計金額
+        type: 金額
+        description: 受注明細の合計金額。
+      - name: 配送先住所
+        type: 文字列
+        description: 商品の納品先住所。
+    relations:
+      - to: customer
+        kind: association
+        label: 注文元
+        multiplicity: "1"
+      - to: order-item
+        kind: composition
+        label: 明細
+        multiplicity: "1..*"
+
+  - id: order-item
+    name: 受注明細
+    group: 受注
+    description: 受注に含まれる商品ごとの数量と単価。
+    attributes:
+      - name: 商品コード
+        type: 文字列
+        description: 対象商品を識別するコード。
+      - name: 数量
+        type: 整数
+        description: 注文数。
+      - name: 単価
+        type: 金額
+        description: 商品1点あたりの販売価格。
+
+  - id: shipment
+    name: 出荷指示
+    group: 出荷
+    description: 倉庫担当が梱包・発送するための出荷情報。
+    attributes:
+      - name: 出荷番号
+        type: 文字列
+        description: 出荷指示を一意に識別する番号。
+      - name: 出荷日
+        type: 日付
+        description: 発送予定または完了日。
+    relations:
+      - to: order
+        kind: association
+        label: 対象受注
+        multiplicity: "1"

@@ -68,10 +68,8 @@ public sealed partial class SingleFileHtmlBuilder
             }),
             firstColName: true));
 
-        var cross = ctx.Analysis.GetBusinessCrossCoverage();
         var productCov = ctx.Analysis.GetProductCoverage();
         sb.Append(RenderProductCoverageDetails(productCov, model.Systems.Count > 0));
-        sb.Append(RenderBusinessCrossCoverageDetails(cross, ctx.Analysis.ObjectsById));
         sb.Append("</section>");
         return sb.ToString();
     }
@@ -216,23 +214,6 @@ public sealed partial class SingleFileHtmlBuilder
                 ""));
         }
 
-        if (obj.StateAxes.Count > 0)
-        {
-            sb.Append("<h2>状態軸</h2>");
-            sb.Append(RenderTable(
-                ["状態軸", "状態"],
-                obj.StateAxes.Select(ax => new[]
-                {
-                    Editable(ax.Name, obj.SourceFile, EditPath("state_axes", $"id={ax.Id}", "name"), isDevMode),
-                    string.Join("、", ax.States.Select(s =>
-                    {
-                        var label = Editable(s.Name, obj.SourceFile, EditPath("state_axes", $"id={ax.Id}", "states", $"id={s.Id}", "name"), isDevMode);
-                        return string.Equals(ax.InitialState, s.Id, StringComparison.Ordinal) ? $"{label}（初期）" : label;
-                    })),
-                }),
-                firstColName: true));
-        }
-
         if (ctx.ScreenItemRefs.TryGetValue(obj.Id, out var refs))
         {
             sb.Append("<h2>このビジネスオブジェクトを使う画面項目</h2>");
@@ -352,7 +333,8 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("<dt>事後条件</dt><dd><ul class=\"post-groups\">");
         foreach (var end in ends)
         {
-            sb.Append($"<li><b>{Editable(end.Name ?? "", buc.SourceFile, ["nodes", $"id={end.Id}", "name"], isDevMode)}</b>");
+            var termBadge = end.Terminate ? "<span class=\"term-badge\">全体終了</span>" : "";
+            sb.Append($"<li><b>{Editable(end.Name ?? "", buc.SourceFile, ["nodes", $"id={end.Id}", "name"], isDevMode)}</b>{termBadge}");
             if (end.Postconditions.Count == 1)
             {
                 sb.Append($"：{Editable(end.Postconditions[0], buc.SourceFile, ["nodes", $"id={end.Id}", "postconditions", "0"], isDevMode)}");
@@ -366,16 +348,19 @@ public sealed partial class SingleFileHtmlBuilder
                 }
                 sb.Append("</ul>");
             }
-            var endStateHtml = FormatStateChanges(end.StateChanges, objectsById);
-            if (!string.IsNullOrEmpty(endStateHtml))
-            {
-                sb.Append($"<div class=\"state-meta\"><span class=\"state-meta-label\">状態変更</span>{endStateHtml}</div>");
-            }
             sb.Append("</li>");
         }
         sb.Append("</ul></dd></dl>");
 
-        var statusBar = RenderCoverageBadges(coverage);
+        var bucTasks = buc.Nodes
+            .Where(n => n.Kind == "task" && n.Task is not null && tasksById.ContainsKey(n.Task))
+            .Select(n => tasksById[n.Task!])
+            .ToList();
+        var bucTaskIds = bucTasks.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        var bucRuleCov = new DecisionRuleCoverageReport(
+            ctx.DecisionRuleCoverage.Entries.Where(e => bucTaskIds.Contains(e.Task.Id)).ToList());
+
+        var statusBar = RenderCoverageBadges(coverage, bucRuleCov.Entries.Count > 0 ? bucRuleCov : null);
         sb.Append(RenderDiagramCard($"bpmn {buc.Name}", _bpmn.RenderPrepared(preparedBpmn, useSharedMarkers: true), statusBar));
 
         // Clean scenario index table -> navigates to dedicated scenario page
@@ -386,7 +371,7 @@ public sealed partial class SingleFileHtmlBuilder
             {
                 var scEnds = ctx.Analysis.AnalyzeBusinessScenario(buc, sc).EndNodes;
                 var endName = scEnds.Count > 0
-                    ? string.Join("、", scEnds.Distinct(StringComparer.Ordinal).Select(id => nodesById.TryGetValue(id, out var n) ? n.Name ?? "—" : "—"))
+                    ? string.Join("、", scEnds.Distinct(StringComparer.Ordinal).Select(id => nodesById.TryGetValue(id, out var n) ? (n.Name ?? "—") + (n.Terminate ? "（全体終了）" : "") : "—"))
                     : "—";
                 var href = $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}";
                 return new[]
@@ -401,10 +386,6 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append(RenderCoverageDetails(coverage, buc.SourceFile, isDevMode, viaLabel: "経由する作業・節点"));
 
         // Tasks table
-        var bucTasks = buc.Nodes
-            .Where(n => n.Kind == "task" && n.Task is not null && tasksById.ContainsKey(n.Task))
-            .Select(n => tasksById[n.Task!])
-            .ToList();
         sb.Append("<h2>作業</h2>");
         sb.Append(RenderTable(
             ["作業", "種類", "担い手", "概要", "事前条件", "作業結果と事後条件"],
@@ -414,42 +395,22 @@ public sealed partial class SingleFileHtmlBuilder
                     ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(t.Name)} ↗</a>"
                     : Editable(t.Name, t.SourceFile, ["name"], isDevMode);
                 var actorName = actorsById.TryGetValue(t.Actor, out var a) ? a.Name : t.Actor;
-                var preStatesHtml = FormatPreconditionStates(t.Objects, objectsById);
-                string preCellHtml;
-                if (t.Preconditions.Count == 0 && string.IsNullOrEmpty(preStatesHtml))
-                {
-                    preCellHtml = "—";
-                }
-                else
-                {
-                    var preParts = new List<string>(2);
-                    if (t.Preconditions.Count > 0)
-                    {
-                        preParts.Add(RenderEditableList(t.Preconditions, t.SourceFile, ["preconditions"], isDevMode));
-                    }
-                    if (!string.IsNullOrEmpty(preStatesHtml))
-                    {
-                        preParts.Add($"<div class=\"state-meta\"><span class=\"state-meta-label\">前提状態</span>{preStatesHtml}</div>");
-                    }
-                    preCellHtml = string.Concat(preParts);
-                }
+                var preCellHtml = t.Preconditions.Count == 0
+                    ? "—"
+                    : RenderEditableList(t.Preconditions, t.SourceFile, ["preconditions"], isDevMode);
 
                 var outcomesHtml = string.Concat(t.Outcomes.Select(o =>
                 {
-                    var stateHtml = FormatStateChanges(o.StateChanges, objectsById);
                     var condHtml = o.Postconditions.Count switch
                     {
-                        0 => string.IsNullOrEmpty(stateHtml) ? "—" : "",
+                        0 => "—",
                         1 => Editable(o.Postconditions[0], t.SourceFile, ["outcomes", $"id={o.Id}", "postconditions", "0"], isDevMode),
                         _ => "<ul class=\"post-sub\">" + string.Concat(o.Postconditions.Select((p, i) => $"<li>{Editable(p, t.SourceFile, ["outcomes", $"id={o.Id}", "postconditions", i.ToString()], isDevMode)}</li>")) + "</ul>",
                     };
-                    var headHtml = string.IsNullOrEmpty(condHtml)
+                    var headHtml = condHtml == "—"
                         ? $"<b>{Editable(o.Name, t.SourceFile, ["outcomes", $"id={o.Id}", "name"], isDevMode)}</b>"
                         : $"<b>{Editable(o.Name, t.SourceFile, ["outcomes", $"id={o.Id}", "name"], isDevMode)}</b>：{condHtml}";
-                    var stateBlock = string.IsNullOrEmpty(stateHtml)
-                        ? ""
-                        : $"<div class=\"state-meta\"><span class=\"state-meta-label\">状態変更</span>{stateHtml}</div>";
-                    return $"<div class=\"outcome-item\">{headHtml}{stateBlock}</div>";
+                    return $"<div class=\"outcome-item\">{headHtml}</div>";
                 }));
                 return new[]
                 {
@@ -463,10 +424,17 @@ public sealed partial class SingleFileHtmlBuilder
             }),
             firstColName: true));
 
+        // 業務に紐づく判断規則（決定表）を表示（ADR-64）
+        foreach (var t in bucTasks)
+        {
+            if (t.DecisionTable is null) continue;
+            var tRules = ctx.DecisionRuleCoverage.ForTask(t.Id);
+            sb.Append(RenderDecisionTableSection(t, tRules, isDevMode, includeTaskPrefixInHeading: true));
+        }
+
         // Actors & Objects (collapsible secondary reference)
         var usedActorIds = bucTasks.Select(t => t.Actor).ToHashSet(StringComparer.Ordinal);
         var usedObjIds = bucTasks.SelectMany(t => t.Objects.Select(o => o.Object))
-            .Concat(ends.SelectMany(e => e.StateChanges.Select(s => s.Object)))
             .ToHashSet(StringComparer.Ordinal);
 
         sb.Append("<details class=\"ref-fold\"><summary>アクター・扱う情報の詳細を表示</summary>");
@@ -483,12 +451,11 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append("<h3>扱う情報</h3>");
             sb.Append(RenderTable(
-                ["ビジネスオブジェクト", "説明", "状態"],
+                ["ビジネスオブジェクト", "説明"],
                 model.Objects.Where(o => usedObjIds.Contains(o.Id)).Select(o => new[]
                 {
                     ObjectLink(o.Id, objectsById),
                     Editable(o.Description, o.SourceFile, ["objects", $"id={o.Id}", "description"], isDevMode),
-                    FormatObjectStates(o, isDevMode),
                 }),
                 firstColName: true));
         }
@@ -511,8 +478,13 @@ public sealed partial class SingleFileHtmlBuilder
         var prevHref = index > 0 ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index - 1].Id)}" : null;
         var nextHref = index + 1 < buc.Scenarios.Count ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index + 1].Id)}" : null;
         var analysis = ctx.Analysis.AnalyzeBusinessScenario(buc, sc);
-        var endName = analysis.EndNodes.Count > 0
-            ? string.Join("、", analysis.EndNodes.Distinct(StringComparer.Ordinal).Select(id => nodesById.TryGetValue(id, out var n) ? n.Name ?? "—" : "—"))
+        var distinctEnds = analysis.EndNodes
+            .Distinct(StringComparer.Ordinal)
+            .Select(id => nodesById.TryGetValue(id, out var n) ? n : null)
+            .Where(n => n is not null)
+            .ToList();
+        var endName = distinctEnds.Count > 0
+            ? string.Join("、", distinctEnds.Select(n => (n!.Name ?? "—") + (n.Terminate ? "（全体終了）" : "")))
             : "—";
         var pathSet = analysis.ExecutedTransitions.ToHashSet(StringComparer.Ordinal);
         var highlightedSvg = _bpmn.RenderPrepared(preparedBpmn, pathSet, markerSuffix: sc.Id, useSharedMarkers: true);
@@ -531,22 +503,92 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("<dl class=\"facts\">");
         sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, buc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, buc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
+        if (sc.Rules.Count > 0)
+        {
+            sb.Append($"<dt>確認する判断規則</dt><dd>{RenderBusinessScenarioRuleSummary(ctx, sc)}</dd>");
+        }
+        sb.Append($"<dt>テスト仕様</dt><dd><a href=\"#/tests/business/{SvgHelper.Esc(buc.Id)}\">{SvgHelper.Esc(buc.Name)}のビジネスユースケーステストを開く →</a></dd>");
         sb.Append("</dl>");
 
         sb.Append(RenderDiagramCard($"bpmn {buc.Name}", highlightedSvg, ""));
 
-        sb.Append("<h2>手順と期待結果</h2>");
+        sb.Append("<h2>手順（作業の流れ）</h2>");
+        sb.Append(RenderBusinessScenarioStepsTable(ctx, buc, analysis));
+
+        sb.Append("<h2>期待結果と終わり方</h2>");
         sb.Append("<dl class=\"facts\">");
-        sb.Append("<dt>手順</dt><dd><ol class=\"steps\">");
-        for (var i = 0; i < sc.Steps.Count; i++)
-        {
-            sb.Append($"<li>{Editable(sc.Steps[i], buc.SourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString()], isDevMode)}</li>");
-        }
-        sb.Append("</ol></dd>");
         sb.Append($"<dt>期待結果</dt><dd>{Editable(sc.Expected, buc.SourceFile, ["scenarios", $"id={sc.Id}", "expected"], isDevMode)}</dd>");
-        sb.Append($"<dt>終わり方</dt><dd>{SvgHelper.Esc(endName)}</dd>");
+        sb.Append($"<dt>終わり方</dt><dd>{RenderBusinessEndingWithPostconditions(distinctEnds!)}</dd>");
         sb.Append("</dl>");
         sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private static string RenderBusinessScenarioStepsTable(
+        HtmlRenderContext ctx,
+        BusinessUseCase buc,
+        ScenarioFlowAnalysis analysis)
+    {
+        var graph = ctx.Analysis.GetBusinessGraph(buc);
+        var steps = TestCaseCsvBuilder.DeriveBusinessSteps(ctx.Analysis, graph, ctx.SystemsById, analysis);
+        if (steps.Count == 0) return "<p class=\"note\">手順を導出できませんでした。</p>";
+
+        var rows = steps.Select((step, idx) =>
+        {
+            var workHtml = step.RefinedSuc is not null
+                ? $"<a href=\"#/systems/{SvgHelper.Esc(step.RefinedSuc.SystemId)}/use-cases/{SvgHelper.Esc(step.RefinedSuc.Id)}\">{SvgHelper.Esc(step.TaskName)} ↗</a><br><span class=\"note-inline\">{SvgHelper.Esc(step.TaskKindLabel)}（{SvgHelper.Esc(step.SystemName ?? "")}）</span>"
+                : $"{SvgHelper.Esc(step.TaskName)}<br><span class=\"note-inline\">{SvgHelper.Esc(step.TaskKindLabel)}</span>";
+            var postHtml = step.Postconditions.Count == 0
+                ? "—"
+                : "<ul class=\"plain\">" + string.Concat(step.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p)}</li>")) + "</ul>";
+            return new[]
+            {
+                $"<span class=\"nowrap\">{idx + 1}</span>",
+                $"<span class=\"nowrap\">{SvgHelper.Esc(step.ActorName)}</span>",
+                workHtml,
+                $"<span class=\"nowrap\"><b>{SvgHelper.Esc(step.OutcomeLabel)}</b></span>",
+                postHtml,
+                $"<span class=\"nowrap\">{SvgHelper.Esc(step.NextNodeLabel)}</span>",
+            };
+        });
+        return RenderTable(["#", "担い手", "作業", "作業結果", "事後条件", "次へ"], rows);
+    }
+
+    private static string RenderBusinessScenarioRuleSummary(HtmlRenderContext ctx, BusinessScenario sc)
+    {
+        var items = new List<string>(sc.Rules.Count);
+        foreach (var rref in sc.Rules)
+        {
+            if (!ctx.Analysis.TasksById.TryGetValue(rref.Task, out var task) || task.DecisionTable is not { } table) continue;
+            var rule = table.Rules.FirstOrDefault(r => string.Equals(r.Id, rref.Rule, StringComparison.Ordinal));
+            if (rule is null) continue;
+            var ocName = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, rule.Outcome, StringComparison.Ordinal))?.Name ?? rule.Outcome;
+            items.Add($"<li><b>{SvgHelper.Esc(task.Name)}</b>：{SvgHelper.Esc(TestCaseCsvBuilder.FormatRuleSummary(table, rule, ocName))}</li>");
+        }
+        return items.Count == 0 ? "—" : $"<ul class=\"plain\">{string.Concat(items)}</ul>";
+    }
+
+    private static string RenderBusinessEndingWithPostconditions(IReadOnlyList<BusinessNode> ends)
+    {
+        if (ends.Count == 0) return "—";
+        var sb = new StringBuilder("<ul class=\"post-groups\">");
+        foreach (var end in ends)
+        {
+            var termBadge = end.Terminate ? "<span class=\"term-badge\">全体終了</span>" : "";
+            sb.Append($"<li><b>{SvgHelper.Esc(end.Name ?? end.Id)}</b>{termBadge}");
+            if (end.Postconditions.Count == 1)
+            {
+                sb.Append($"：{SvgHelper.Esc(end.Postconditions[0])}");
+            }
+            else if (end.Postconditions.Count > 1)
+            {
+                sb.Append("<ul class=\"post-sub\">");
+                foreach (var p in end.Postconditions) sb.Append($"<li>{SvgHelper.Esc(p)}</li>");
+                sb.Append("</ul>");
+            }
+            sb.Append("</li>");
+        }
+        sb.Append("</ul>");
         return sb.ToString();
     }
 }

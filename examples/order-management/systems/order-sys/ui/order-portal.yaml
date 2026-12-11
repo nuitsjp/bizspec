@@ -1,0 +1,18 @@
+id: order-portal
+name: 受注ポータル
+description: 営業担当が受注一覧の確認と新規受注の登録を行う Web 画面群。
+initial_screen: order-list
+
+screens:
+  - id: order-list
+    name: 受注一覧
+    description: 登録済みの受注を一覧表示し、新規受注登録画面を開く起点画面。
+  - id: order-form
+    name: 受注登録
+    description: 顧客コード・合計金額・配送先住所を入力して受注を確定する画面。
+
+transitions:
+  - { id: tr-open-form, from: order-list, event: 「新規受注」を押す, effect: 受注登録画面を開く, to: order-form }
+  - { id: tr-submit-ok, from: order-form, event: "「登録」を押す [入力不備なし]", effect: 受注を保存して受注一覧へ戻る, to: order-list }
+  - { id: tr-submit-err, from: order-form, event: "「登録」を押す [入力不備あり]", effect: 入力エラーメッセージを表示する, to: order-form }
+  - { id: tr-cancel-form, from: order-form, event: 「中止」を押す, effect: 入力内容を破棄して受注一覧へ戻る, to: order-list }

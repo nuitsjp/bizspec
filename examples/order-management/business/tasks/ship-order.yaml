@@ -1,0 +1,17 @@
+id: ship-order
+name: 商品を出荷する
+kind: manual
+actor: warehouse-staff
+summary: 出荷指示に沿って商品を梱包し、配送業者へ引き渡す。
+preconditions:
+  - 与信が承認され、在庫引当が完了している
+objects:
+  - object: order
+    access: [read]
+  - object: shipment
+    access: [update]
+outcomes:
+  - id: shipped
+    name: 出荷完了
+    postconditions:
+      - 商品が発送され、出荷指示に出荷日が記録されている

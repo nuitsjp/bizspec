@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Core.Validation;
@@ -7,7 +6,6 @@ internal sealed record BusinessFlowSimulationResult(
     IReadOnlyList<string> ExecutedTransitions,
     IReadOnlyList<string> EndNodes,
     IReadOnlyList<(string First, string Second)> CausalPairs,
-    IReadOnlySet<(string WriterTaskId, string ReaderTaskId)>? CausalTaskPairs,
     IReadOnlyList<string> Errors);
 
 internal sealed class BusinessFlowGraph
@@ -94,31 +92,26 @@ internal sealed class BusinessFlowGraph
 
 /// <summary>
 /// ビジネスユースケースのシナリオ path を BPMN トークン意味論で実行し、
-/// 並行分岐（fork）・並行合流（join）を含む経路の妥当性検証と因果的な連続2遷移ペア・因果的タスク順序ペアの抽出を行う。
+/// 並行分岐（fork）・並行合流（join）・停止終点（terminate）を含む経路の妥当性検証と因果的な連続2遷移ペアの抽出を行う。
 /// </summary>
 internal static class BusinessFlowSimulator
 {
-    private readonly record struct FlowToken(string? SourceTid, ImmutableHashSet<string>? PrecedingTasks);
-
-    private static readonly ImmutableHashSet<string> EmptyTasks =
-        ImmutableHashSet.Create<string>(StringComparer.Ordinal);
+    private readonly record struct FlowToken(string? SourceTid);
 
     public static BusinessFlowSimulationResult Simulate(
         BusinessScenario sc,
-        BusinessFlowGraph graph,
-        bool computeCausalTaskPairs = false)
+        BusinessFlowGraph graph)
     {
         var nodes = graph.Nodes;
         var transitions = graph.Transitions;
         var errors = new List<string>();
         var causalPairs = new List<(string First, string Second)>(Math.Max(0, sc.Path.Count - 1));
-        var causalTaskPairs = computeCausalTaskPairs ? new HashSet<(string WriterTaskId, string ReaderTaskId)>() : null;
         var executed = new List<string>(sc.Path.Count);
         var endNodes = new List<string>();
 
         if (sc.Path.Count == 0)
         {
-            return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, causalTaskPairs, errors);
+            return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, errors);
         }
 
         var nodeTokens = new Dictionary<string, Queue<FlowToken>>(StringComparer.Ordinal);
@@ -149,7 +142,7 @@ internal static class BusinessFlowSimulator
             }
 
             // 最初の遷移元に応じた初期トークンを置いて後続の連続性検証を継続する
-            var initialToken = new FlowToken(null, computeCausalTaskPairs ? EmptyTasks : null);
+            var initialToken = new FlowToken(null);
             if (firstNode.Kind == "fork")
             {
                 forkEdgeTokens ??= new Dictionary<string, Queue<FlowToken>>(StringComparer.Ordinal);
@@ -174,17 +167,24 @@ internal static class BusinessFlowSimulator
         }
 
         var hadFiringError = false;
+        string? terminatedEndId = null;
         List<string>? joinSourceTids = null;
 
         for (var i = 0; i < sc.Path.Count; i++)
         {
             var tr = transitions[sc.Path[i]];
+            if (terminatedEndId is not null)
+            {
+                hadFiringError = true;
+                errors.Add($"停止終点 '{terminatedEndId}' に到達したあとに遷移 '{tr.Id}' を実行できません。");
+                continue;
+            }
+
             var fromNode = nodes[tr.From];
             var toNode = nodes[tr.To];
 
             string? singleSourceTid = null;
             joinSourceTids?.Clear();
-            ImmutableHashSet<string>? precedingTasks = computeCausalTaskPairs ? EmptyTasks : null;
             var fired = false;
 
             if (fromNode.Kind == "fork")
@@ -193,7 +193,6 @@ internal static class BusinessFlowSimulator
                 {
                     var tok = q.Dequeue();
                     singleSourceTid = tok.SourceTid;
-                    precedingTasks = tok.PrecedingTasks;
                     fired = true;
                 }
                 else
@@ -229,17 +228,11 @@ internal static class BusinessFlowSimulator
                     if (missing is null)
                     {
                         joinSourceTids ??= new List<string>(incoming.Count);
-                        ImmutableHashSet<string>.Builder? builder = computeCausalTaskPairs
-                            ? ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal)
-                            : null;
                         foreach (var inTr in incoming)
                         {
                             var tok = joinEdgeTokens![inTr.Id].Dequeue();
                             if (tok.SourceTid is not null) joinSourceTids.Add(tok.SourceTid);
-                            if (builder is not null && tok.PrecedingTasks is not null)
-                                builder.UnionWith(tok.PrecedingTasks);
                         }
-                        if (builder is not null) precedingTasks = builder.ToImmutable();
                         fired = true;
                     }
                     else
@@ -255,7 +248,6 @@ internal static class BusinessFlowSimulator
                 {
                     var tok = q.Dequeue();
                     singleSourceTid = tok.SourceTid;
-                    precedingTasks = tok.PrecedingTasks;
                     fired = true;
                 }
                 else
@@ -270,7 +262,11 @@ internal static class BusinessFlowSimulator
 
             if (!fired) continue;
             executed.Add(tr.Id);
-            if (toNode.Kind == "end") endNodes.Add(toNode.Id);
+            if (toNode.Kind == "end")
+            {
+                endNodes.Add(toNode.Id);
+                if (toNode.Terminate) terminatedEndId = toNode.Id;
+            }
 
             if (singleSourceTid is not null)
             {
@@ -284,25 +280,7 @@ internal static class BusinessFlowSimulator
                 }
             }
 
-            if (computeCausalTaskPairs)
-            {
-                if (fromNode.Kind == "task" && !string.IsNullOrEmpty(fromNode.Task))
-                {
-                    precedingTasks = (precedingTasks ?? EmptyTasks).Add(fromNode.Task);
-                }
-                if (toNode.Kind == "task" && !string.IsNullOrEmpty(toNode.Task) && precedingTasks is { Count: > 0 })
-                {
-                    foreach (var writerTaskId in precedingTasks)
-                    {
-                        if (!string.Equals(writerTaskId, toNode.Task, StringComparison.Ordinal))
-                        {
-                            causalTaskPairs!.Add((writerTaskId, toNode.Task));
-                        }
-                    }
-                }
-            }
-
-            var outToken = new FlowToken(tr.Id, precedingTasks);
+            var outToken = new FlowToken(tr.Id);
             if (toNode.Kind == "fork")
             {
                 if (graph.OutgoingByFork is not null && graph.OutgoingByFork.TryGetValue(toNode.Id, out var forkOuts))
@@ -331,7 +309,8 @@ internal static class BusinessFlowSimulator
             errors.Add($"path が終点で終わっていません（終端節点: '{lastTo}'）。");
         }
 
-        if (!hadFiringError)
+        // 停止終点（terminate: true）へ到達した場合は、他の並行枝の残トークンを打ち切って正常終了とする（ADR-65）
+        if (!hadFiringError && terminatedEndId is null)
         {
             if (forkEdgeTokens is not null)
             {
@@ -367,7 +346,7 @@ internal static class BusinessFlowSimulator
             }
         }
 
-        return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, causalTaskPairs, errors);
+        return new BusinessFlowSimulationResult(executed, endNodes, causalPairs, errors);
     }
 
     private static List<string>? CollectNonEmptyKeys(Dictionary<string, Queue<FlowToken>> map)

@@ -1,0 +1,23 @@
+id: allocate-stock
+name: 在庫を引き当てる
+kind: service
+actor: inventory-system
+summary: 受注明細の商品数量に対して倉庫の有効在庫を引き当て、出荷指示を作成する。
+preconditions:
+  - 受注が登録されている
+objects:
+  - object: order
+    access: [read]
+  - object: order-item
+    access: [read]
+  - object: shipment
+    access: [create]
+outcomes:
+  - id: allocated
+    name: 引当完了
+    postconditions:
+      - 対象商品の在庫が引き当てられ、出荷指示が作成されている
+  - id: shortage
+    name: 在庫不足
+    postconditions:
+      - 在庫は引き当てられず、欠品が記録されている

@@ -71,6 +71,11 @@ items:
         kind: display
         object: screen-transition
         attribute: イベント
+      - id: step-effect
+        name: システムの振る舞い
+        kind: display
+        object: screen-transition
+        attribute: システムの振る舞い
       - id: step-target
         name: 遷移先
         kind: action
@@ -79,28 +84,6 @@ items:
         attribute: 名前
         description: 遷移先が同じ画面のときは「現在画面を維持」と表示する。
         transitions: [tr-open-spec-from-ssc]
-  - id: steps
-    name: 手順
-    kind: display
-    control: 表
-    object: system-use-case-scenario
-    attribute: 手順
-    items:
-      - id: step-number
-        name: "#"
-        kind: display
-        type: 整数
-        initial: "1"
-      - id: step-actor
-        name: アクター
-        kind: display
-        type: 文字列
-        description: 空のときは「—」を表示する。
-      - id: step-system
-        name: システム
-        kind: display
-        type: 文字列
-        description: 空のときは「—」を表示する。
   - id: expected
     name: 期待結果
     kind: display

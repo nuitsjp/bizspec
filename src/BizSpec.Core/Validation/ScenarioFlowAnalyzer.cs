@@ -7,8 +7,7 @@ public sealed record ScenarioFlowAnalysis(
     IReadOnlyList<(string First, string Second)> CausalPairs,
     IReadOnlyList<string> EndNodes,
     string? Outcome,
-    IReadOnlyList<string> Errors,
-    IReadOnlySet<(string WriterTaskId, string ReaderTaskId)>? CausalTaskPairs = null);
+    IReadOnlyList<string> Errors);
 
 internal sealed class ServiceFlowGraph
 {
@@ -105,12 +104,11 @@ internal sealed class UiFlowGraph
 public static class ScenarioFlowAnalyzer
 {
     public static ScenarioFlowAnalysis AnalyzeBusiness(BusinessUseCase useCase, BusinessScenario scenario) =>
-        AnalyzeBusiness(BusinessFlowGraph.Build(useCase), scenario, computeCausalTaskPairs: true);
+        AnalyzeBusiness(BusinessFlowGraph.Build(useCase), scenario);
 
     internal static ScenarioFlowAnalysis AnalyzeBusiness(
         BusinessFlowGraph graph,
         BusinessScenario scenario,
-        bool computeCausalTaskPairs = false,
         bool suppressDuplicateGraphError = false)
     {
         var errors = new List<string>();
@@ -127,9 +125,9 @@ public static class ScenarioFlowAnalyzer
         }
         if (errors.Count > 0) return new([], [], [], null, errors);
 
-        var result = BusinessFlowSimulator.Simulate(scenario, graph, computeCausalTaskPairs);
+        var result = BusinessFlowSimulator.Simulate(scenario, graph);
         return result.Errors.Count == 0
-            ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors, result.CausalTaskPairs)
+            ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors)
             : new([], [], [], null, result.Errors);
     }
 

@@ -23,6 +23,8 @@ const routes = {
   "screen-spec": "/systems/bizspec-tool/ui/bizspec-cli-viewer/screens/business-objects",
   "system-uc": "/systems/bizspec-tool/use-cases/refine-system-layer",
   "system-scenario": "/systems/bizspec-tool/use-cases/refine-system-layer/scenarios/refine-system-happy",
+  "tests-top": "/tests",
+  "tests-detail": "/tests/business/specification-agreement",
 };
 
 // 画面仕様ページが埋め込む撮影済みイメージの対応（2 回目はこの依存画面だけ撮り直す）

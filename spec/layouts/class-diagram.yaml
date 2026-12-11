@@ -103,9 +103,9 @@ views:
       task-transition: { x: 740, y: 112, w: 190, h: 64 }
       node: { x: 1020, y: 112, w: 170, h: 64 }
       task-outcome: { x: 740, y: 252, w: 190, h: 80 }
-      state-axis: { x: 70, y: 400, w: 200, h: 64 }
+      decision-table: { x: 70, y: 400, w: 200, h: 72 }
       business-object: { x: 70, y: 504, w: 200, h: 98 }
-      object-state: { x: 70, y: 644, w: 200, h: 64 }
+      decision-rule: { x: 70, y: 644, w: 200, h: 72 }
       task: { x: 430, y: 380, w: 230, h: 380 }
       start-node: { x: 1020, y: 356, w: 170, h: 48 }
       end-node: { x: 1020, y: 428, w: 170, h: 80 }
@@ -192,22 +192,6 @@ views:
         to_pos: 292
         points: [[580, 292]]
         label_pos: [665, 280]
-      - from: task-outcome
-        to: object-state
-        from_side: bottom
-        to_side: right
-        from_pos: 765
-        to_pos: 690
-        points: [[765, 356], [404, 356], [404, 690]]
-        label_pos: [338, 704]
-      - from: end-node
-        to: object-state
-        from_side: right
-        to_side: bottom
-        from_pos: 468
-        to_pos: 170
-        points: [[1232, 468], [1232, 896], [170, 896]]
-        label_pos: [620, 886]
       - from: task
         to: business-object
         from_side: left
@@ -216,27 +200,28 @@ views:
         to_pos: 574
         label_pos: [344, 562]
       - from: task
-        to: object-state
+        to: decision-table
         from_side: left
         to_side: right
-        from_pos: 660
-        to_pos: 660
-        label_pos: [344, 648]
-      - from: business-object
-        to: state-axis
-        from_side: top
-        to_side: bottom
-        from_pos: 170
-        to_pos: 170
-        label_pos: [215, 484]
-      - from: state-axis
-        to: object-state
+        from_pos: 436
+        to_pos: 436
+        label_pos: [344, 424]
+      - from: decision-table
+        to: decision-rule
         from_side: left
         to_side: left
-        from_pos: 432
-        to_pos: 676
-        points: [[46, 432], [46, 676]]
+        from_pos: 436
+        to_pos: 680
+        points: [[46, 436], [46, 680]]
         label_pos: [94, 628]
+      - from: decision-rule
+        to: task-outcome
+        from_side: right
+        to_side: bottom
+        from_pos: 690
+        to_pos: 765
+        points: [[404, 690], [404, 356], [765, 356]]
+        label_pos: [338, 704]
       - from: business-object
         to: business-object
         from_side: right
@@ -529,9 +514,9 @@ views:
       task-transition: { x: 740, y: 354, w: 190, h: 64 }
       node: { x: 1020, y: 354, w: 170, h: 64 }
       task-outcome: { x: 740, y: 494, w: 190, h: 80 }
-      state-axis: { x: 70, y: 642, w: 200, h: 64 }
+      decision-table: { x: 70, y: 642, w: 200, h: 72 }
       business-object: { x: 70, y: 746, w: 200, h: 98 }
-      object-state: { x: 70, y: 886, w: 200, h: 64 }
+      decision-rule: { x: 70, y: 886, w: 200, h: 72 }
       task: { x: 430, y: 622, w: 230, h: 380 }
       start-node: { x: 1020, y: 598, w: 170, h: 48 }
       end-node: { x: 1020, y: 670, w: 170, h: 80 }
@@ -786,22 +771,6 @@ views:
         to_pos: 534
         points: [[580, 534]]
         label_pos: [665, 522]
-      - from: task-outcome
-        to: object-state
-        from_side: bottom
-        to_side: right
-        from_pos: 765
-        to_pos: 932
-        points: [[765, 598], [404, 598], [404, 932]]
-        label_pos: [338, 946]
-      - from: end-node
-        to: object-state
-        from_side: right
-        to_side: bottom
-        from_pos: 710
-        to_pos: 170
-        points: [[1232, 710], [1232, 1138], [170, 1138]]
-        label_pos: [620, 1128]
       - from: task
         to: business-object
         from_side: left
@@ -810,27 +779,28 @@ views:
         to_pos: 816
         label_pos: [344, 804]
       - from: task
-        to: object-state
+        to: decision-table
         from_side: left
         to_side: right
-        from_pos: 902
-        to_pos: 902
-        label_pos: [344, 890]
-      - from: business-object
-        to: state-axis
-        from_side: top
-        to_side: bottom
-        from_pos: 170
-        to_pos: 170
-        label_pos: [215, 726]
-      - from: state-axis
-        to: object-state
+        from_pos: 678
+        to_pos: 678
+        label_pos: [344, 666]
+      - from: decision-table
+        to: decision-rule
         from_side: left
         to_side: left
-        from_pos: 674
-        to_pos: 918
-        points: [[46, 674], [46, 918]]
+        from_pos: 678
+        to_pos: 922
+        points: [[46, 678], [46, 922]]
         label_pos: [94, 870]
+      - from: decision-rule
+        to: task-outcome
+        from_side: right
+        to_side: bottom
+        from_pos: 932
+        to_pos: 765
+        points: [[404, 932], [404, 598], [765, 598]]
+        label_pos: [338, 946]
       - from: business-object
         to: business-object
         from_side: right

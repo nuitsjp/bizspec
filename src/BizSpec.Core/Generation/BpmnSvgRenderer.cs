@@ -14,6 +14,7 @@ public sealed class BpmnSvgRenderer
         public List<string> Lines { get; init; } = [];
         public string SubTag { get; init; } = "";
         public string? LinkHash { get; init; }
+        public bool Terminate { get; init; }
         public string ActorId { get; set; } = "";
         public int Col { get; set; }
         public int SubRow { get; set; }
@@ -190,7 +191,7 @@ public sealed class BpmnSvgRenderer
             }
             else if (n.Kind == "end")
             {
-                vNodes[n.Id] = new VNode { Id = n.Id, Kind = "end", Label = n.Name ?? "", ActorId = actorId, W = 24, H = 24 };
+                vNodes[n.Id] = new VNode { Id = n.Id, Kind = "end", Label = n.Name ?? "", Terminate = n.Terminate, ActorId = actorId, W = 24, H = 24 };
             }
             else if (n.Kind == "fork" || n.Kind == "join")
             {
@@ -519,6 +520,10 @@ public sealed class BpmnSvgRenderer
                     break;
                 case "end":
                     nodesSb.Append($"<circle class=\"fe\" cx=\"{SvgHelper.F(vn.Cx)}\" cy=\"{SvgHelper.F(vn.Cy)}\" r=\"10\"/>");
+                    if (vn.Terminate)
+                    {
+                        nodesSb.Append($"<circle class=\"fk\" cx=\"{SvgHelper.F(vn.Cx)}\" cy=\"{SvgHelper.F(vn.Cy)}\" r=\"5.5\"/>");
+                    }
                     nodesSb.Append($"<text class=\"fs\" x=\"{SvgHelper.F(vn.Cx)}\" y=\"{SvgHelper.F(vn.Cy + 26)}\" text-anchor=\"middle\">{SvgHelper.Esc(vn.Label)}</text>");
                     break;
                 case "xgw":

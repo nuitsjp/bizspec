@@ -245,9 +245,10 @@ public sealed partial class SingleFileHtmlBuilder
         return $"<span class=\"nowrap\">{SvgHelper.Esc(string.Join(" / ", parts))}（シナリオ {scenarioCount}）</span>";
     }
 
-    private static string RenderCoverageBadges(UseCaseCoverageReport report)
+    private static string RenderCoverageBadges(UseCaseCoverageReport report, DecisionRuleCoverageReport? decisionRules = null)
     {
-        if (report.TotalTransitions == 0 && report.Pairs.Count == 0 && report.TotalOutcomes == 0) return "";
+        var hasRules = decisionRules is { Entries.Count: > 0 };
+        if (report.TotalTransitions == 0 && report.Pairs.Count == 0 && report.TotalOutcomes == 0 && !hasRules) return "";
         var sb = new StringBuilder();
         sb.Append("<span class=\"diagram-status\" data-diagram-status>");
         if (report.TotalTransitions > 0)
@@ -268,6 +269,14 @@ public sealed partial class SingleFileHtmlBuilder
         {
             var cls = report.CoveredOutcomes == report.TotalOutcomes ? "cov-badge cov-ok" : "cov-badge cov-warn";
             sb.Append($"<span class=\"{cls}\" title=\"詳細化先作業の全作業結果に対するシナリオ到達数\">作業結果 {report.CoveredOutcomes}/{report.TotalOutcomes}</span>");
+        }
+        if (hasRules)
+        {
+            var eff = decisionRules!.EffectiveTotal;
+            var pct = eff > 0 ? (int)Math.Round(decisionRules.Covered * 100.0 / eff) : 100;
+            var cls = decisionRules.Uncovered == 0 ? "cov-badge cov-ok" : "cov-badge cov-warn";
+            var exText = decisionRules.Excluded > 0 ? $"・対象外 {decisionRules.Excluded}" : "";
+            sb.Append($"<span class=\"{cls}\" title=\"判断規則（決定表）のルール確認数 / 対象（理由付き対象外を除く）\">判断規則 {decisionRules.Covered}/{eff} ({pct}%{exText})</span>");
         }
         sb.Append("</span>");
         return sb.ToString();
@@ -353,55 +362,60 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderBusinessCrossCoverageDetails(
-        BusinessCrossCoverageReport cross,
-        Dictionary<string, BusinessObject> objectsById)
+    private static string RenderDecisionTableSection(
+        BusinessTask task,
+        DecisionRuleCoverageReport taskRuleCov,
+        bool isDevMode,
+        bool includeTaskPrefixInHeading = false)
     {
-        if (cross.TotalDefUse == 0 && cross.TotalStates == 0) return "";
-        var parts = new List<string>(2);
-        if (cross.TotalDefUse > 0) parts.Add($"変更→参照ペア {cross.CoveredDefUse}/{cross.TotalDefUse}");
-        if (cross.TotalStates > 0) parts.Add($"状態到達 {cross.CoveredStates}/{cross.TotalStates}");
+        if (task.DecisionTable is not { } table || taskRuleCov.Entries.Count == 0) return "";
+        var title = string.IsNullOrWhiteSpace(table.Name) ? "判断規則" : $"判断規則（{table.Name}）";
+        if (includeTaskPrefixInHeading)
+        {
+            title = $"{task.Name}の{title}";
+        }
         var sb = new StringBuilder();
-        sb.Append($"<details class=\"ref-fold\"><summary>ビジネスレイヤー横断の網羅状況（{SvgHelper.Esc(string.Join(" / ", parts))}）</summary>");
-        if (cross.TotalDefUse > 0)
+        sb.Append($"<h2 data-anchor=\"sec-decision-table\">{SvgHelper.Esc(title)}</h2>");
+        sb.Append("<div class=\"tbl\"><table><thead><tr>");
+        sb.Append("<th class=\"step-num\">#</th>");
+        foreach (var cond in table.Conditions)
         {
-            sb.Append("<h3 class=\"sub-h3\">ビジネスオブジェクトの変更 → 参照ペア</h3>");
-            sb.Append(RenderTable(
-                ["オブジェクト", "変更作業 → 参照作業", "ビジネスユースケース", "状態", "確認シナリオ"],
-                cross.DefUsePairs
-                    .OrderBy(p => p.Covered ? 1 : 0)
-                    .Select(p => new[]
-                    {
-                        objectsById.ContainsKey(p.ObjectId) ? ObjectLink(p.ObjectId, objectsById) : SvgHelper.Esc(p.ObjectName),
-                        SvgHelper.Esc($"{p.WriterTaskName} → {p.ReaderTaskName}"),
-                        p.BusinessUseCaseLinks is { Count: > 0 }
-                            ? FormatCoverageLinks(p.BusinessUseCaseLinks, [])
-                            : SvgHelper.Esc(p.BusinessUseCaseName),
-                        p.Covered ? "<span class=\"cov-badge cov-ok\">確認済み</span>" : "<span class=\"cov-badge cov-warn\">未確認</span>",
-                        p.Covered ? FormatCoverageLinks(p.CoveredByLinks, p.CoveredByScenarios) : "—",
-                    }),
-                firstColName: true));
+            sb.Append($"<th class=\"dt-cond\">{SvgHelper.Esc(cond)}</th>");
         }
-        if (cross.TotalStates > 0)
+        sb.Append("<th class=\"dt-out\">作業結果</th>");
+        sb.Append("<th>状態</th>");
+        sb.Append("<th>確認シナリオ・対象外理由</th>");
+        sb.Append("</tr></thead><tbody>");
+
+        for (var i = 0; i < taskRuleCov.Entries.Count; i++)
         {
-            sb.Append("<h3 class=\"sub-h3\">ビジネスオブジェクトの状態到達</h3>");
-            sb.Append(RenderTable(
-                ["オブジェクト", "状態軸", "状態", "到達", "確認シナリオ"],
-                cross.ObjectStates
-                    .OrderBy(s => s.Covered ? 1 : 0)
-                    .Select(s => new[]
-                    {
-                        !string.IsNullOrEmpty(s.ObjectId) && objectsById.ContainsKey(s.ObjectId)
-                            ? ObjectLink(s.ObjectId, objectsById)
-                            : SvgHelper.Esc(s.ObjectName),
-                        SvgHelper.Esc(s.AxisName),
-                        SvgHelper.Esc(s.IsInitial ? $"{s.StateName}（初期）" : s.StateName),
-                        s.Covered ? "<span class=\"cov-badge cov-ok\">到達済み</span>" : "<span class=\"cov-badge cov-muted\">未到達</span>",
-                        s.Covered ? FormatCoverageLinks(s.CoveredByLinks, s.CoveredByScenarios) : "—",
-                    }),
-                firstColName: true));
+            var entry = taskRuleCov.Entries[i];
+            var rowCls = entry.Status == PairCoverageStatus.Uncovered ? " class=\"is-uncovered\"" : "";
+            sb.Append($"<tr{rowCls}>");
+            sb.Append($"<td class=\"step-num\">{i + 1}</td>");
+            for (var c = 0; c < table.Conditions.Count; c++)
+            {
+                var val = c < entry.Rule.When.Count ? entry.Rule.When[c] : "—";
+                sb.Append($"<td>{Editable(val, task.SourceFile, ["decision_table", "rules", $"id={entry.Rule.Id}", "when", c.ToString()], isDevMode)}</td>");
+            }
+            sb.Append($"<td><b>{SvgHelper.Esc(entry.OutcomeName)}</b></td>");
+            var badge = entry.Status switch
+            {
+                PairCoverageStatus.Covered => "<span class=\"cov-badge cov-ok\">確認済み</span>",
+                PairCoverageStatus.Excluded => "<span class=\"cov-badge cov-muted\">対象外</span>",
+                _ => "<span class=\"cov-badge cov-warn\">未確認</span>",
+            };
+            sb.Append($"<td>{badge}</td>");
+            var detail = entry.Status switch
+            {
+                PairCoverageStatus.Covered => FormatCoverageLinks(entry.ConfirmedBy, []),
+                PairCoverageStatus.Excluded => Editable(entry.Rule.Excluded ?? "", task.SourceFile, ["decision_table", "rules", $"id={entry.Rule.Id}", "excluded"], isDevMode),
+                _ => "<span class=\"step-empty\">シナリオ追加または理由付き対象外宣言が必要</span>",
+            };
+            sb.Append($"<td>{detail}</td>");
+            sb.Append("</tr>");
         }
-        sb.Append("</details>");
+        sb.Append("</tbody></table></div>");
         return sb.ToString();
     }
 
@@ -550,72 +564,5 @@ public sealed partial class SingleFileHtmlBuilder
         }
         var emptyEffectHtml = Editable("", sourceFile, ["transitions", $"id={t.Id}", "effect"], true);
         return $"{eventHtml}<span class=\"edit-only\"> / {emptyEffectHtml}</span>";
-    }
-
-    private static string FormatObjectStates(BusinessObject obj, bool isDevMode)
-    {
-        if (obj.StateAxes.Count == 0) return "—";
-        return string.Join("<br>", obj.StateAxes.Select(ax =>
-        {
-            var axisName = Editable(ax.Name, obj.SourceFile, ["objects", $"id={obj.Id}", "state_axes", $"id={ax.Id}", "name"], isDevMode);
-            var states = string.Join("、", ax.States.Select(s =>
-                Editable(s.Name, obj.SourceFile, ["objects", $"id={obj.Id}", "state_axes", $"id={ax.Id}", "states", $"id={s.Id}", "name"], isDevMode)));
-            return $"<b>{axisName}</b>：{states}";
-        }));
-    }
-
-    private static string FormatPreconditionStates(
-        IReadOnlyList<TaskObjectRef> objectRefs,
-        Dictionary<string, BusinessObject> objectsById)
-    {
-        StringBuilder? sb = null;
-        foreach (var objRef in objectRefs)
-        {
-            foreach (var ps in objRef.PreconditionStates)
-            {
-                sb ??= new StringBuilder();
-                sb.Append(FormatStateChip(objRef.Object, ps.Axis, ps.State, objectsById));
-            }
-        }
-        return sb is null ? "" : sb.ToString();
-    }
-
-    private static string FormatStateChanges(
-        IReadOnlyList<StateChange> changes,
-        Dictionary<string, BusinessObject> objectsById)
-    {
-        if (changes.Count == 0) return "";
-        var sb = new StringBuilder();
-        foreach (var ch in changes)
-        {
-            sb.Append(FormatStateChip(ch.Object, ch.Axis, ch.State, objectsById));
-        }
-        return sb.ToString();
-    }
-
-    private static string FormatStateChip(
-        string objectId,
-        string axisId,
-        string stateId,
-        Dictionary<string, BusinessObject> objectsById)
-    {
-        var objName = objectId;
-        var axisName = axisId;
-        var stateName = stateId;
-        if (objectsById.TryGetValue(objectId, out var obj))
-        {
-            objName = obj.Name;
-            var axis = obj.StateAxes.FirstOrDefault(a => string.Equals(a.Id, axisId, StringComparison.Ordinal));
-            if (axis is not null)
-            {
-                axisName = axis.Name;
-                var state = axis.States.FirstOrDefault(s => string.Equals(s.Id, stateId, StringComparison.Ordinal));
-                if (state is not null)
-                {
-                    stateName = state.Name;
-                }
-            }
-        }
-        return $"<span class=\"state-chip\">{SvgHelper.Esc(objName)}（{SvgHelper.Esc(axisName)}：{SvgHelper.Esc(stateName)}）</span>";
     }
 }

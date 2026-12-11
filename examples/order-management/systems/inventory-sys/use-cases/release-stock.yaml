@@ -1,0 +1,34 @@
+id: release-stock
+kind: service
+refines: release-stock
+name: 在庫引当を解除する
+summary: 未出荷の受注に紐づく出荷指示を取り消し、引き当てていた数量を有効在庫へ戻す。
+trigger: 出荷前の受注取消を受けて在庫引当解除サービスが呼び出される。
+preconditions:
+  - 対象受注の在庫が引き当て済みで、まだ出荷されていない
+objects:
+  - object: order
+    usage: 取消対象の受注を特定する。
+  - object: order-item
+    usage: 戻す商品コードと数量を参照する。
+  - object: shipment
+    usage: 紐づく出荷指示を取り消す。
+
+nodes:
+  - { id: start, kind: start }
+  - { id: release-action, kind: action, name: 引当済み数量を有効在庫へ戻し出荷指示を取り消す, description: 対象受注に紐づく出荷指示を削除し、引き当てていた数量を有効在庫へ加算する。 }
+  - { id: end-released, kind: end, outcome: released }
+
+transitions:
+  - { id: t-start, from: start, to: release-action }
+  - { id: t-done, from: release-action, to: end-released }
+
+scenarios:
+  - id: release-happy
+    name: 引当済みの在庫を有効在庫へ戻す
+    purpose: 未出荷の受注について在庫引当を解除し、出荷指示を取り消せることを確かめる。
+    preconditions:
+      - 未出荷かつ在庫引当済みの受注がある
+    outcome: released
+    path: [t-start, t-done]
+    expected: 在庫が有効在庫へ戻り出荷指示が取り消され、作業結果「解除完了」で終わる。

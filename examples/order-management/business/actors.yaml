@@ -1,0 +1,16 @@
+actors:
+  - id: sales-rep
+    name: 営業担当
+    role: 顧客からの注文を受け付け、受注管理システムへ登録する。
+  - id: approver
+    name: 承認者
+    role: 高額または新規顧客の受注について与信可否を判断する。
+  - id: warehouse-staff
+    name: 倉庫担当
+    role: 引き当てた商品を梱包し、出荷指示に沿って発送する。
+  - id: order-system
+    name: 受注管理システム
+    role: 受注の受付と自動与信判定を担う。
+  - id: inventory-system
+    name: 在庫管理システム
+    role: 商品の在庫引当と引当解除を担う。

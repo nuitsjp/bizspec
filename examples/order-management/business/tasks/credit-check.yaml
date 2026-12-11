@@ -1,0 +1,49 @@
+id: credit-check
+name: 与信を自動審査する
+kind: service
+actor: order-system
+summary: 顧客区分と受注合計金額の組み合わせから、自動承認・上長承認要・却下を判定する。
+preconditions:
+  - 受注が登録されている
+objects:
+  - object: customer
+    access: [read]
+  - object: order
+    access: [read]
+decision_table:
+  conditions:
+    - 顧客区分
+    - 合計金額
+  rules:
+    - id: r1
+      when: [既存, 100万円未満]
+      outcome: approved
+    - id: r2
+      when: [既存, 100万円以上]
+      outcome: needs-approval
+    - id: r3
+      when: [新規, 10万円未満]
+      outcome: approved
+    - id: r4
+      when: [新規, 10万円以上100万円未満]
+      outcome: needs-approval
+    - id: r5
+      when: [新規, 100万円以上]
+      outcome: rejected
+    - id: r6
+      when: [既存（取引停止中）, 任意]
+      outcome: rejected
+      excluded: 取引停止中の顧客は受注登録画面で選択できないため、自動与信審査のシナリオでは確認対象外とする。
+outcomes:
+  - id: approved
+    name: 自動承認
+    postconditions:
+      - 受注の与信審査が承認済みになっている
+  - id: needs-approval
+    name: 上長承認要
+    postconditions:
+      - 承認者への審査依頼が作成されている
+  - id: rejected
+    name: 与信却下
+    postconditions:
+      - 受注が与信却下として記録されている

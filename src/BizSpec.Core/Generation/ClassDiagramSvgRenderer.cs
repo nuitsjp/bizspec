@@ -19,7 +19,6 @@ public sealed class ClassDiagramSvgRenderer
         public List<string> HeaderLines { get; init; } = [];
         public string? StereotypeText { get; init; }
         public List<string> AttrLines { get; init; } = [];
-        public List<string> StateLines { get; init; } = [];
         public int Rank { get; set; }
         public double X { get; set; }
         public double Y { get; set; }
@@ -948,7 +947,6 @@ public sealed class ClassDiagramSvgRenderer
 
         var headerLines = SvgHelper.WrapText(obj.Name, 14);
         var attrLines = new List<string>();
-        var stateLines = new List<string>();
 
         if (!isExternal)
         {
@@ -956,11 +954,6 @@ public sealed class ClassDiagramSvgRenderer
             {
                 var line = string.IsNullOrWhiteSpace(a.Type) ? $"・{a.Name}" : $"・{a.Name} : {a.Type}";
                 attrLines.AddRange(SvgHelper.WrapText(line, 26));
-            }
-            foreach (var ax in obj.StateAxes)
-            {
-                var st = string.Join(" / ", ax.States.Select(s => s.Name));
-                stateLines.AddRange(SvgHelper.WrapText($"[{ax.Name}] {st}", 26));
             }
         }
 
@@ -973,17 +966,12 @@ public sealed class ClassDiagramSvgRenderer
         {
             maxTextW = Math.Max(maxTextW, SvgHelper.EstimateTextWidth(l, 11));
         }
-        foreach (var l in stateLines)
-        {
-            maxTextW = Math.Max(maxTextW, SvgHelper.EstimateTextWidth(l, 10.5));
-        }
 
         var w = Math.Clamp(maxTextW + 24, isExternal ? 132 : 156, 340);
         var headerH = (stereo is not null ? 16 : 0) + headerLines.Count * 17 + 16;
         var attrH = attrLines.Count > 0 ? attrLines.Count * 16 + 12 : 0;
-        var stateH = stateLines.Count > 0 ? stateLines.Count * 15 + 12 : 0;
-        var h = headerH + attrH + stateH;
-        if (!isExternal && attrH == 0 && stateH == 0)
+        var h = headerH + attrH;
+        if (!isExternal && attrH == 0)
         {
             h = Math.Max(h, 44);
         }
@@ -997,7 +985,6 @@ public sealed class ClassDiagramSvgRenderer
             StereotypeText = stereo,
             HeaderLines = headerLines,
             AttrLines = attrLines,
-            StateLines = stateLines,
             W = w,
             H = h,
             HeaderH = headerH,
@@ -1363,17 +1350,6 @@ public sealed class ClassDiagramSvgRenderer
                 ay += 16;
             }
             sepY += node.AttrH;
-        }
-
-        if (node.StateLines.Count > 0)
-        {
-            sb.Append($"<line class=\"cd-sep\" x1=\"{SvgHelper.F(node.X)}\" y1=\"{SvgHelper.F(sepY)}\" x2=\"{SvgHelper.F(node.Right)}\" y2=\"{SvgHelper.F(sepY)}\"/>");
-            var sy = sepY + 14;
-            foreach (var st in node.StateLines)
-            {
-                sb.Append($"<text class=\"cd-state\" x=\"{SvgHelper.F(node.X + 10)}\" y=\"{SvgHelper.F(sy)}\">{SvgHelper.Esc(st)}</text>");
-                sy += 15;
-            }
         }
 
         sb.Append("</g>");

@@ -1,0 +1,19 @@
+id: release-stock
+name: 在庫引当を解除する
+kind: service
+actor: inventory-system
+summary: 出荷前の受注取消に伴い、引き当て済みの在庫を有効在庫へ戻し出荷指示を取り消す。
+preconditions:
+  - 対象受注の在庫が引き当て済みで、まだ出荷されていない
+objects:
+  - object: order
+    access: [read]
+  - object: order-item
+    access: [read]
+  - object: shipment
+    access: [update]
+outcomes:
+  - id: released
+    name: 解除完了
+    postconditions:
+      - 引き当てていた在庫が有効在庫へ戻り、出荷指示が取り消されている

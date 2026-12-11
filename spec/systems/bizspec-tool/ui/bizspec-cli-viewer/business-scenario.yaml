@@ -39,10 +39,9 @@ items:
   - id: steps
     name: 手順
     kind: display
-    control: 番号付きリスト
+    control: 表
     object: business-use-case-scenario
-    attribute: 手順
-    type: 文字列の一覧
+    description: シナリオが通る経路から作業名・担い手・作業結果（分岐条件）を順に導出して表示する。
   - id: expected
     name: 期待結果
     kind: display

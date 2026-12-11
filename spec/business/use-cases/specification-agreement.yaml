@@ -1,6 +1,6 @@
 id: specification-agreement
 name: 仕様の作成と合意
-summary: 開発者が図と網羅状況で確かめながら業務とシステムの仕様を書き、書き出した仕様書を関係者に読んでもらって、仕様の妥当性とテスト十分性に一体で合意する。
+summary: 開発者が図と網羅状況で確かめながら業務とシステムの仕様を書き、書き出した仕様書とテスト仕様を関係者に読んでもらって、仕様の妥当性とテスト十分性に一体で合意する。
 trigger: 対象システムの開発または仕様変更に伴い、業務とシステムの仕様およびテスト十分性を作成・確認する必要が生じた。
 preconditions:
   - 対象業務または対象システムについて、仕様化したい要件や変更点が把握されている
@@ -26,11 +26,7 @@ nodes:
     postconditions:
       - 仕様に構造エラーがなく、関係者が合意している
       - すべての経路がシナリオで確認されている
-      - 合意した仕様を載せた仕様書が関係者に渡っている
-    state_changes:
-      - object: logical-model
-        axis: agreement
-        state: agreed
+      - 合意した仕様とテスト仕様を載せた仕様書が関係者に渡っている
   - id: creation-cancelled
     kind: end
     name: 作成中止
@@ -67,12 +63,7 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, spec-agreed]
-    steps:
-      - 開発者が図と網羅状況で抜けがないことを確かめながら、業務の流れとシナリオを書く。
-      - 開発者が作業ごとにシステムの画面、ユースケース、シナリオを書き、図と網羅状況で確かめる。
-      - 開発者が仕様書を書き出し、関係者へ渡す。
-      - 関係者が仕様書の図と網羅状況を読んで確かめ、合意する。
-    expected: 関係者が仕様に合意し、その仕様を載せた仕様書が渡った状態で、「合意完了」で終わる。
+    expected: 関係者が仕様とテスト十分性に合意し、その仕様を載せた仕様書が渡った状態で、「合意完了」で終わる。
 
   - id: revisit-business-during-refinement
     name: 詳細化中のビジネス見直し
@@ -80,11 +71,6 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, revisit-business, business-completed, system-completed, docs-shared, spec-agreed]
-    steps:
-      - 開発者がビジネスレイヤーを設計する。
-      - 開発者がシステムレイヤーを詳細化する途中で業務フローの抜けに気づき、ビジネス見直しへ戻る。
-      - 開発者がビジネスレイヤーの業務の流れとシナリオを修正し、BPMN 図で確認する。
-      - 開発者が更新されたビジネスレイヤーに合わせてシステムレイヤーを詳細化し、共有・合意に至る。
     expected: 業務とシステムの仕様が食い違わない状態で関係者が合意し、「合意完了」で終わる。
 
   - id: revise-business-after-review
@@ -93,11 +79,6 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, revise-business, business-completed, system-completed, docs-shared, spec-agreed]
-    steps:
-      - 開発者がビジネス設計・システム詳細化を行い、仕様書と図を共有する。
-      - 関係者が業務フローの不足を指摘し、ビジネス修正を依頼する。
-      - 開発者がビジネスレイヤーと影響するシステムレイヤーを見直し、仕様書を書き出し直して渡す。
-      - 関係者が更新された仕様書と図を確認して合意する。
     expected: 指摘を反映した仕様書に関係者が合意し、「合意完了」で終わる。
 
   - id: revise-system-after-review
@@ -106,11 +87,6 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, revise-system, system-completed, docs-shared, spec-agreed]
-    steps:
-      - 開発者がビジネス設計・システム詳細化を行い、仕様書と図を共有する。
-      - 関係者がシステムレイヤーの振る舞いやシナリオ網羅状況の見直しを依頼する。
-      - 開発者がシステムレイヤーを修正して UML 図と網羅状況を確認し、仕様書を書き出し直して渡す。
-      - 関係者が更新された仕様書と図を確認して合意する。
     expected: 指摘を反映した仕様書に関係者が合意し、「合意完了」で終わる。
 
   - id: revise-system-to-revisit-business
@@ -119,12 +95,6 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, revise-system, revisit-business, business-completed, system-completed, docs-shared, spec-agreed]
-    steps:
-      - 開発者がビジネス設計・システム詳細化を行い、仕様書と図を共有する。
-      - 関係者がシステムレイヤーの振る舞いについて修正を依頼する。
-      - 開発者がシステムレイヤーを修正する途中で作業や分岐の不足に気づき、ビジネスレイヤーの設計へ戻る。
-      - 開発者がビジネスレイヤーとシステムレイヤーを順に直し、仕様書を書き出し直して渡す。
-      - 関係者が更新された仕様書と図を確認して合意する。
     expected: 業務とシステムの両方に修正を反映した仕様書に関係者が合意し、「合意完了」で終わる。
 
   - id: cancel-creation
@@ -133,8 +103,6 @@ scenarios:
     preconditions:
       - 対象業務の要件検討に着手している
     path: [start-design, business-cancelled]
-    steps:
-      - 開発者がビジネスレイヤーの設計に着手した後、作成を中止する。
     expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。
 
   - id: cancel-refinement
@@ -143,7 +111,4 @@ scenarios:
     preconditions:
       - 対象業務の要件が把握されている
     path: [start-design, business-completed, system-cancelled]
-    steps:
-      - 開発者がビジネスレイヤーを設計して完了する。
-      - 開発者がシステムレイヤーの詳細化に着手した後、作成を中止する。
     expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。

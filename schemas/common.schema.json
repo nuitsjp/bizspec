@@ -9,85 +9,6 @@
       "type": "string",
       "pattern": "\\S"
     },
-    "state": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/id"
-        },
-        "name": {
-          "$ref": "#/$defs/text"
-        }
-      },
-      "required": [
-        "id",
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "state-axis": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/id"
-        },
-        "name": {
-          "$ref": "#/$defs/text"
-        },
-        "initial_state": {
-          "$ref": "#/$defs/id"
-        },
-        "states": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/state"
-          },
-          "minItems": 1
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "states"
-      ],
-      "additionalProperties": false
-    },
-    "state-ref": {
-      "type": "object",
-      "properties": {
-        "axis": {
-          "$ref": "#/$defs/id"
-        },
-        "state": {
-          "$ref": "#/$defs/id"
-        }
-      },
-      "required": [
-        "axis",
-        "state"
-      ],
-      "additionalProperties": false
-    },
-    "state-change": {
-      "type": "object",
-      "properties": {
-        "object": {
-          "$ref": "#/$defs/id"
-        },
-        "axis": {
-          "$ref": "#/$defs/id"
-        },
-        "state": {
-          "$ref": "#/$defs/id"
-        }
-      },
-      "required": [
-        "object",
-        "axis",
-        "state"
-      ],
-      "additionalProperties": false
-    },
     "actor": {
       "type": "object",
       "properties": {
@@ -187,13 +108,6 @@
             "$ref": "#/$defs/relation"
           },
           "minItems": 0
-        },
-        "state_axes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/state-axis"
-          },
-          "minItems": 0
         }
       },
       "required": [
@@ -217,18 +131,65 @@
             "$ref": "#/$defs/text"
           },
           "minItems": 0
-        },
-        "state_changes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/state-change"
-          },
-          "minItems": 0
         }
       },
       "required": [
         "id",
         "name"
+      ],
+      "additionalProperties": false
+    },
+    "decision-rule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "when": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1
+        },
+        "outcome": {
+          "$ref": "#/$defs/id"
+        },
+        "excluded": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "id",
+        "when",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "decision-table": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/decision-rule"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "conditions",
+        "rules"
       ],
       "additionalProperties": false
     },
@@ -250,13 +211,6 @@
           },
           "minItems": 1,
           "uniqueItems": true
-        },
-        "precondition_states": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/state-ref"
-          },
-          "minItems": 0
         }
       },
       "required": [
@@ -308,6 +262,9 @@
             "$ref": "#/$defs/outcome"
           },
           "minItems": 1
+        },
+        "decision_table": {
+          "$ref": "#/$defs/decision-table"
         }
       },
       "required": [
@@ -368,12 +325,8 @@
           },
           "minItems": 0
         },
-        "state_changes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/state-change"
-          },
-          "minItems": 0
+        "terminate": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -458,7 +411,7 @@
             "properties": {
               "name": false,
               "postconditions": false,
-              "state_changes": false
+              "terminate": false
             }
           }
         }
@@ -484,6 +437,22 @@
         "id",
         "from",
         "to"
+      ],
+      "additionalProperties": false
+    },
+    "business-scenario-rule": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/id"
+        },
+        "rule": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "task",
+        "rule"
       ],
       "additionalProperties": false
     },
@@ -513,12 +482,12 @@
           },
           "minItems": 1
         },
-        "steps": {
+        "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/text"
+            "$ref": "#/$defs/business-scenario-rule"
           },
-          "minItems": 0
+          "minItems": 1
         },
         "expected": {
           "type": "string"
@@ -1098,41 +1067,6 @@
       ],
       "additionalProperties": false
     },
-    "scenario-step": {
-      "type": "object",
-      "properties": {
-        "actor": {
-          "$ref": "#/$defs/text"
-        },
-        "system": {
-          "$ref": "#/$defs/text"
-        }
-      },
-      "required": [],
-      "additionalProperties": false,
-      "anyOf": [
-        {
-          "required": [
-            "actor"
-          ],
-          "properties": {
-            "actor": {
-              "$ref": "#/$defs/text"
-            }
-          }
-        },
-        {
-          "required": [
-            "system"
-          ],
-          "properties": {
-            "system": {
-              "$ref": "#/$defs/text"
-            }
-          }
-        }
-      ]
-    },
     "scenario-input-value": {
       "type": "object",
       "properties": {
@@ -1209,12 +1143,13 @@
           },
           "minItems": 1
         },
-        "steps": {
+        "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/scenario-step"
+            "$ref": "#/$defs/id"
           },
-          "minItems": 0
+          "minItems": 1,
+          "uniqueItems": true
         },
         "inputs": {
           "type": "array",

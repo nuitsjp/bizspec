@@ -87,6 +87,10 @@ public sealed class GenerationTests : IDisposable
         }
         Assert.Contains("data-nav-route=\"/\" href=\"#/\">ビジネス</a>", html);
         Assert.Contains("data-nav-route=\"/systems\" href=\"#/systems\">システム</a>", html);
+        Assert.Contains("data-nav-route=\"/tests\" href=\"#/tests\">テスト</a>", html);
+        Assert.Contains("data-route=\"/tests\"", html);
+        Assert.Contains("data-route=\"/tests/business/specification-agreement\"", html);
+        Assert.Contains("data-route=\"/tests/systems/bizspec-tool/share-docs\"", html);
         Assert.Contains("<h1>bizspec ツール</h1>", html);
         Assert.DoesNotContain("1. ビジネス", html);
         Assert.DoesNotContain("2. システム", html);
@@ -109,10 +113,12 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("<a href=\"#/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\">", uiPage);
         var bizTop = PageHtml(html, "/");
         Assert.Contains("data-anchor=\"task-design-business-layer\"", bizTop);
-        Assert.Contains("<a href=\"#/business/objects/logical-model\">論理モデル</a>", bizTop);
-        Assert.Contains("<a href=\"#/business/use-cases/specification-agreement/scenarios/happy-path\">", bizTop);
+        var testsTop = PageHtml(html, "/tests");
+        Assert.Contains("対象外・省略理由の一覧", testsTop);
+        Assert.Contains("<a href=\"#/tests/business/specification-agreement\">仕様の作成と合意</a>", testsTop);
         var sucPage = PageHtml(html, "/systems/bizspec-tool/use-cases/design-business-layer");
         Assert.Contains("<a href=\"#/business/objects/logical-model\">論理モデル</a>", sucPage);
+        Assert.Contains("<dt>事後条件</dt>", sucPage);
         Assert.Contains("<span class=\"diagram-frame-tab-label\">class bizspec</span>", html);
         Assert.Contains("<span class=\"diagram-frame-tab-label\">bpmn 仕様の作成と合意</span>", html);
         Assert.Contains("<span class=\"diagram-frame-tab-label\">stm bizspec ライブUI</span>", html);
@@ -142,19 +148,19 @@ public sealed class GenerationTests : IDisposable
             var purposeIdx = viewHtml.IndexOf("<dt>目的</dt>", StringComparison.Ordinal);
             var precondIdx = viewHtml.IndexOf("<dt>事前条件</dt>", StringComparison.Ordinal);
             var diagramIdx = viewHtml.IndexOf("<div class=\"diagram-card\"", StringComparison.Ordinal);
-            var stepsIdx = viewHtml.IndexOf("<dt>手順</dt>", StringComparison.Ordinal);
+            var stepsIdx = viewHtml.IndexOf("<h2>手順", StringComparison.Ordinal);
             Assert.True(purposeIdx >= 0 && precondIdx > purposeIdx && diagramIdx > precondIdx && stepsIdx > diagramIdx,
                 $"Unexpected section order in {route}: purpose={purposeIdx}, precond={precondIdx}, diagram={diagramIdx}, steps={stepsIdx}");
         }
 
-        // システムシナリオの手順が # / アクター / システム の2列表形式で描画されること
+        // ユーザーシナリオの経路導出手順表に「システムの振る舞い」列が含まれること（ADR-62）
         var sysScMatch = System.Text.RegularExpressions.Regex.Match(
             html,
             "<article class=\"view\" data-route=\"/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\"[^>]*>.*?</article>",
             System.Text.RegularExpressions.RegexOptions.Singleline);
         Assert.True(sysScMatch.Success);
-        Assert.Contains("<table class=\"step-table\">", sysScMatch.Value);
-        Assert.Contains("<th class=\"step-num\">#</th><th class=\"step-col\">アクター</th><th class=\"step-col\">システム</th>", sysScMatch.Value);
+        Assert.Contains("<h2>手順（画面と操作）</h2>", sysScMatch.Value);
+        Assert.Contains("<th>システムの振る舞い</th>", sysScMatch.Value);
 
         // サイドメニューにビジネス・システムシナリオが含まれ、初期状態は2階層目まで展開（1階層目のみ is-open）であること
         Assert.Contains("class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"business\"", html);
@@ -198,7 +204,7 @@ public sealed class GenerationTests : IDisposable
             }
         }
         Assert.Contains("網羅状況の詳細", html);
-        Assert.Contains("ビジネスレイヤー横断の網羅状況", html);
+        Assert.Contains("対象外・省略理由の一覧", html);
         Assert.Contains("stm-comp", html);
         Assert.DoesNotContain(">ライブU<", html);
         Assert.DoesNotContain(">（ラ<", html);
@@ -262,7 +268,6 @@ public sealed class GenerationTests : IDisposable
                 name: 完了する
                 purpose: 確認
                 path: [t1, t2]
-                steps: ["確認する"]
                 expected: "完了"
             """);
 
@@ -320,86 +325,124 @@ public sealed class GenerationTests : IDisposable
     }
 
     [Fact]
-    public void Export_RendersPreconditionStatesAndStateChangesInDocument()
+    public void Export_RendersDecisionTableDerivedStepsPostconditionsAndTestsChapter()
     {
-        string BuildModelAndRender(string preState, string outcomeState, string endState)
-        {
-            var dir = CreateTempDir();
-            Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
-            Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+        var dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "business", "tasks"));
+        Directory.CreateDirectory(Path.Combine(dir, "business", "use-cases"));
+        Directory.CreateDirectory(Path.Combine(dir, "systems", "app", "use-cases"));
 
-            File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: state-doc\n");
-            File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: staff, name: 担当者, role: 審査 }\n");
-            File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
-                objects:
-                  - id: order
-                    name: 注文
-                    state_axes:
-                      - id: status
-                        name: 進行状態
-                        states:
-                          - { id: draft, name: 下書き }
-                          - { id: submitted, name: 申請済み }
-                          - { id: reviewed, name: 審査済み }
-                          - { id: confirmed, name: 確定済み }
-                """);
-            File.WriteAllText(Path.Combine(dir, "business", "tasks", "review.yaml"), $$"""
-                id: review
-                name: 注文審査
-                kind: manual
-                actor: staff
-                summary: 注文を審査する
-                objects:
-                  - object: order
-                    access: [read, update]
-                    precondition_states:
-                      - { axis: status, state: {{preState}} }
-                outcomes:
-                  - id: ok
-                    name: 審査通過
-                    state_changes:
-                      - { object: order, axis: status, state: {{outcomeState}} }
-                """);
-            File.WriteAllText(Path.Combine(dir, "business", "use-cases", "order-flow.yaml"), $$"""
-                id: order-flow
-                name: 受注フロー
-                summary: 注文を審査して確定する
-                trigger: 注文が届いた
-                nodes:
-                  - { id: start, kind: start }
-                  - { id: review, kind: task, task: review }
-                  - id: done
-                    kind: end
-                    name: 受注完了
-                    state_changes:
-                      - { object: order, axis: status, state: {{endState}} }
-                transitions:
-                  - { id: t1, from: start, to: review }
-                  - { id: t2, from: review, outcome: ok, to: done }
-                scenarios:
-                  - id: s1
-                    name: 正常
-                    purpose: 確認
-                    path: [t1, t2]
-                    steps: ["審査する"]
-                    expected: "完了"
-                """);
+        File.WriteAllText(Path.Combine(dir, "bizspec.yaml"), "schema_version: \"0.1\"\nname: decision-doc\n");
+        File.WriteAllText(Path.Combine(dir, "business", "actors.yaml"), "actors:\n  - { id: sys, name: 審査システム, role: 審査 }\n");
+        File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects:\n  - { id: order, name: 注文 }\n");
+        File.WriteAllText(Path.Combine(dir, "business", "tasks", "review.yaml"), """
+            id: review
+            name: 注文審査
+            kind: service
+            actor: sys
+            summary: 注文を審査する
+            objects:
+              - object: order
+                access: [read]
+            decision_table:
+              conditions: [区分, 金額]
+              rules:
+                - { id: r1, when: [既存, 100万円未満], outcome: ok }
+                - { id: r2, when: [新規, 100万円以上], outcome: ng, excluded: 画面入力で制限される }
+            outcomes:
+              - id: ok
+                name: 審査通過
+                postconditions:
+                  - 注文が審査通過になっている
+              - id: ng
+                name: 審査却下
+                postconditions:
+                  - 注文が却下されている
+            """);
+        File.WriteAllText(Path.Combine(dir, "business", "use-cases", "order-flow.yaml"), """
+            id: order-flow
+            name: 受注フロー
+            summary: 注文を審査する
+            trigger: 注文が届いた
+            nodes:
+              - { id: start, kind: start }
+              - { id: review, kind: task, task: review }
+              - { id: done, kind: end, name: 受注完了 }
+              - { id: stop, kind: end, name: 審査却下, terminate: true }
+            transitions:
+              - { id: t1, from: start, to: review }
+              - { id: t2, from: review, outcome: ok, to: done }
+              - { id: t3, from: review, outcome: ng, to: stop }
+            scenarios:
+              - id: s1
+                name: 正常
+                purpose: 確認
+                rules: [{ task: review, rule: r1 }]
+                path: [t1, t2]
+                expected: "完了"
+              - id: s2
+                name: 却下
+                purpose: 確認
+                path: [t1, t3]
+                expected: "却下"
+            """);
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "system.yaml"), "id: app\nname: 受注システム\n");
+        File.WriteAllText(Path.Combine(dir, "systems", "app", "use-cases", "review.yaml"), """
+            id: review
+            kind: service
+            refines: review
+            name: 注文審査サービス
+            nodes:
+              - { id: s, kind: start }
+              - { id: a, kind: action, name: 金額を判定する, description: 顧客区分と金額から判定する }
+              - { id: d, kind: decision, name: 審査可否 }
+              - { id: e1, kind: end, outcome: ok }
+              - { id: e2, kind: end, outcome: ng }
+            transitions:
+              - { id: st1, from: s, to: a }
+              - { id: st2, from: a, to: d }
+              - { id: st3, from: d, guard: 基準内, to: e1 }
+              - { id: st4, from: d, guard: 基準超過, to: e2 }
+            scenarios:
+              - id: sc1
+                name: 通過
+                rules: [r1]
+                outcome: ok
+                path: [st1, st2, st3]
+                expected: 通過する
+              - id: sc2
+                name: 却下
+                outcome: ng
+                path: [st1, st2, st4]
+                expected: 却下する
+            """);
 
-            var val = new ModelValidator().LoadAndValidate(dir);
-            Assert.True(val.IsValid, string.Join(Environment.NewLine, val.Errors));
-            return new SingleFileHtmlBuilder().BuildDocument(val.Model!, isDevMode: false);
-        }
+        var val = new ModelValidator().LoadAndValidate(dir);
+        Assert.True(val.IsValid, string.Join(Environment.NewLine, val.Errors));
+        var html = new SingleFileHtmlBuilder().BuildDocument(val.Model!, isDevMode: false);
 
-        var html1 = BuildModelAndRender("submitted", "reviewed", "confirmed");
-        var html2 = BuildModelAndRender("draft", "confirmed", "reviewed");
+        // システムUCに作業結果の事後条件と判断表が反映されること
+        var sucPage = PageHtml(html, "/systems/app/use-cases/review");
+        Assert.Contains("注文が審査通過になっている", sucPage);
+        Assert.Contains("判断規則", sucPage);
+        Assert.Contains("100万円未満", sucPage);
 
-        Assert.NotEqual(html1, html2);
-        Assert.Contains("前提状態", html1);
-        Assert.Contains("状態変更", html1);
-        Assert.Contains("注文（進行状態：申請済み）", html1);
-        Assert.Contains("注文（進行状態：審査済み）", html1);
-        Assert.Contains("注文（進行状態：確定済み）", html1);
-        Assert.Contains("注文（進行状態：下書き）", html2);
+        // テスト章と対象外理由一覧・ビジネス/システムテストページが描画されること
+        var testsPage = PageHtml(html, "/tests");
+        Assert.Contains("判断規則確認", testsPage);
+        Assert.Contains("画面入力で制限される", testsPage);
+        var bizTestPage = PageHtml(html, "/tests/business/order-flow");
+        Assert.Contains("business/order-flow/s1", bizTestPage);
+        Assert.Contains("全体終了", bizTestPage);
+        var sysTestPage = PageHtml(html, "/tests/systems/app/review");
+        Assert.Contains("app/review/sc1", sysTestPage);
+        Assert.Contains("金額を判定する", sysTestPage);
+
+        // CSV にビジネスとシステムの両方が出力されること
+        var csv = TestCaseCsvBuilder.Build(val.Model!);
+        Assert.Contains("business/order-flow/s1", csv);
+        Assert.Contains("app/review/sc1", csv);
+        Assert.Contains("注文が審査通過になっている", csv);
     }
 
     [Fact]
@@ -473,8 +516,6 @@ public sealed class GenerationTests : IDisposable
                 name: Retry validation
                 outcome: ok
                 path: [tr-start, tr-to-judge, tr-retry, tr-to-judge, tr-valid]
-                steps:
-                  - { system: Check and retry }
             """);
 
         var res = new ModelValidator().LoadAndValidate(dir);
@@ -539,11 +580,6 @@ public sealed class GenerationTests : IDisposable
                   - { name: 金額, type: 数値 }
                 relations:
                   - { to: item, kind: composition, label: 明細を持つ }
-                state_axes:
-                  - id: status
-                    name: 状態
-                    states:
-                      - { id: open, name: 受付中 }
               - id: item
                 name: 明細
             """);
@@ -599,13 +635,11 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("<h2>分岐条件</h2>", prodHtml);
         Assert.Contains("有効", prodHtml);
 
-        // 開発モードでは画面間遷移 event/effect、オブジェクト属性・関係ラベル・状態軸/状態名、サービス遷移 guard が編集可能
+        // 開発モードでは画面間遷移 event/effect、オブジェクト属性・関係ラベル、サービス遷移 guard が編集可能
         Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=tr-go&quot;,&quot;event&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=tr-go&quot;,&quot;effect&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;attributes&quot;,&quot;0&quot;,&quot;name&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;attributes&quot;,&quot;0&quot;,&quot;type&quot;]\"", devHtml);
-        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;state_axes&quot;,&quot;id=status&quot;,&quot;name&quot;]\"", devHtml);
-        Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=order&quot;,&quot;state_axes&quot;,&quot;id=status&quot;,&quot;states&quot;,&quot;id=open&quot;,&quot;name&quot;]\"", devHtml);
         Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=st2&quot;,&quot;guard&quot;]\"", devHtml);
 
         // 実際に YamlTextPatcher で全項目を書き戻せることを検証
@@ -622,7 +656,6 @@ public sealed class GenerationTests : IDisposable
         AssertEdit("systems/app/ui/ui1.yaml", ["transitions", "id=tr-go", "effect"], "入力を検証する");
         AssertEdit("business/objects.yaml", ["objects", "id=order", "attributes", "0", "name"], "合計金額");
         AssertEdit("business/objects.yaml", ["objects", "id=order", "relations", "0", "label"], "商品明細を持つ");
-        AssertEdit("business/objects.yaml", ["objects", "id=order", "state_axes", "id=status", "states", "id=open", "name"], "受付済み");
         AssertEdit("systems/app/use-cases/t-svc.yaml", ["transitions", "id=st2", "guard"], "検査合格");
 
         var after = new ModelValidator().LoadAndValidate(dir);
@@ -654,12 +687,6 @@ public sealed class GenerationTests : IDisposable
                   - name: 与信枠
                 relations:
                   - { to: order, kind: association, multiplicity: "0..*" }
-                state_axes:
-                  - id: status
-                    name: 取引状態
-                    states:
-                      - { id: active, name: 取引中 }
-                      - { id: stopped, name: 取引停止 }
               - id: order
                 name: 注文
                 group: 受注
@@ -697,7 +724,6 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-nav=\"#/business/objects/party\"", page);
         Assert.DoesNotContain("data-nav=\"#/business/objects/customer\"", page);
         Assert.Contains("data-nav=\"#/business/objects/customer\"", PageHtml(html, "/business/objects/order"));
-        Assert.Contains("<td class=\"col-name\">取引状態</td><td>取引中、取引停止</td>", page);
         Assert.Contains("<dt>ステレオタイプ</dt><dd>«abstract»</dd>", PageHtml(html, "/business/objects/party"));
         Assert.Contains("<p class=\"note\">属性はまだ定義されていません。</p>", PageHtml(html, "/business/objects/order"));
 

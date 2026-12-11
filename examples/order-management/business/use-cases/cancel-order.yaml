@@ -1,0 +1,28 @@
+id: cancel-order
+name: 出荷前の受注を取り消す
+summary: 出荷前の受注について顧客から取消依頼を受けたとき、引き当て済みの在庫を戻して出荷指示を取り消す。
+trigger: 顧客から出荷前の受注取消の連絡を受けた。
+preconditions:
+  - 対象受注の在庫引当が完了しており、まだ発送されていない
+
+nodes:
+  - { id: start, kind: start }
+  - { id: n-release, kind: task, task: release-stock }
+  - id: end-cancelled
+    kind: end
+    name: 受注取消完了
+    postconditions:
+      - 引き当てていた在庫が有効在庫へ戻り、出荷指示が取り消されている
+
+transitions:
+  - { id: t-start, from: start, to: n-release }
+  - { id: t-released, from: n-release, outcome: released, to: end-cancelled }
+
+scenarios:
+  - id: cancel-before-shipment
+    name: 出荷前に在庫引当を解除する
+    purpose: 出荷前の受注に対して在庫引当を解除し、受注取消完了になることを確かめる。
+    preconditions:
+      - 在庫引当済みの未出荷受注がある
+    path: [t-start, t-released]
+    expected: 在庫引当が解除され、出荷指示が取り消される。

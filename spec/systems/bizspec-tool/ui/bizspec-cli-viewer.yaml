@@ -12,13 +12,13 @@ screens:
     description: ビジネスオブジェクトの UML クラス図（全体・グループ別タブ、レイアウト編集機能付き）と、名前と説明だけのオブジェクト一覧を表示する画面。一覧から各ビジネスオブジェクトのページを開ける。
   - id: business-object
     name: 個別ビジネスオブジェクト
-    description: 選択したビジネスオブジェクトの説明・継承元・属性（型と説明）・関係のクラス図・状態軸と、そのビジネスオブジェクトを使う画面項目を表示する画面。
+    description: 選択したビジネスオブジェクトの説明・継承元・属性（型と説明）・関係のクラス図と、そのビジネスオブジェクトを使う画面項目を表示する画面。
   - id: business-uc
     name: ビジネスユースケース
     description: ビジネスユースケースの概要・前提・BPMN 図（シナリオで確かめた経路と作業の詳細へのリンク付き）・シナリオ一覧・作業一覧を表示する画面。
   - id: business-scenario
     name: ビジネスシナリオ
-    description: 選択したビジネスシナリオの目的・事前条件・シナリオがたどる経路を強調した BPMN 図・手順と期待結果を表示する画面。
+    description: 選択したビジネスシナリオの目的・事前条件・シナリオがたどる経路を強調した BPMN 図・経路から導出した手順と期待結果を表示する画面。
   - id: systems-top
     name: システム
     description: 対象システムの一覧（概要・担う作業・構成）を表示する画面。
@@ -33,10 +33,16 @@ screens:
     description: 選択した画面の画面イメージ・画面項目・操作・入ってくる画面遷移・メッセージ・その画面を使うユーザーユースケースを表示する画面。
   - id: system-uc
     name: システムユースケース
-    description: 詳細化元の作業情報・範囲付きステートマシン図（またはアクティビティ図）・シナリオ一覧を表示する画面。
+    description: 詳細化元の作業情報・判断規則・範囲付きステートマシン図（またはアクティビティ図）・シナリオ一覧を表示する画面。
   - id: system-scenario
     name: システムシナリオ
-    description: 選択したシステムシナリオの目的・事前条件・シナリオがたどる経路を強調した UML 図・2 列の手順（アクター・システム）と期待結果を表示する画面。
+    description: 選択したシステムシナリオの目的・事前条件・シナリオがたどる経路を強調した UML 図・経路から導出した手順表と期待結果を表示する画面。
+  - id: tests-top
+    name: テスト
+    description: ビジネスとシステムの網羅状況サマリー、対象外の理由一覧、およびユースケースごとの抽象テストケース一覧を表示する画面。
+  - id: tests-detail
+    name: ユースケーステスト
+    description: 選択したビジネスユースケースまたはシステムユースケースの抽象テストケース仕様（事前条件・確認対象・手順表・期待結果・事後条件）を表示する画面。
 
 transitions:
   # 複合状態の内部遷移（現在画面を維持）
@@ -46,19 +52,20 @@ transitions:
   - { id: tr-text-save,         from: "*",              event: 文言を直して保存,                   effect: 直した文言を保存して表示に反映,       to: "*" }
   - { id: tr-text-edit-off,     from: "*",              event: 文言編集モードをOFF,                effect: 読むだけの表示に戻す,                 to: "*" }
   - { id: tr-export-html,       from: "*",              event: 仕様書を書き出す,                   effect: 関係者向けの仕様書をダウンロード, to: "*" }
+  - { id: tr-export-tests,      from: "*",              event: テストCSVを書き出す,                effect: 抽象テストケースのCSVをダウンロード, to: "*" }
 
   # 画面ごとに書く仕様（その画面が表示する仕様を書いて保存すると、同じ画面で反映を確かめる）
   - { id: tr-edit-biz-top,      from: business-top,     event: アクター・作業・ビジネスUCを書いて保存, effect: ユースケース図と一覧に反映, to: business-top, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-objects,      from: business-objects, event: ビジネスオブジェクトを書いて保存,   effect: クラス図と一覧に反映,           to: business-objects, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-object,       from: business-object,  event: 属性の型や説明などを書いて保存,     effect: 表とクラス図に反映,           to: business-object, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-buc,          from: business-uc,      event: 業務の流れとシナリオを書いて保存,   effect: BPMN図と確かめた経路の数に反映,     to: business-uc, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
-  - { id: tr-edit-bsc,          from: business-scenario,event: シナリオの手順と期待結果を直して保存, effect: たどる経路と手順に反映,       to: business-scenario, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
+  - { id: tr-edit-bsc,          from: business-scenario,event: シナリオの経路と期待結果を直して保存, effect: たどる経路と手順表に反映,       to: business-scenario, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-systems,      from: systems-top,      event: システムを書いて保存,               effect: システムの一覧に反映,             to: systems-top, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-sys-detail,   from: system-detail,    event: システムUCとUIを書いて保存,         effect: ユースケース図と一覧に反映,     to: system-detail, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-ui,           from: ui-transitions,   event: 画面と画面遷移を書いて保存,         effect: 画面遷移図と画面の一覧に反映,     to: ui-transitions, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-screen-spec,  from: screen-spec,      event: 画面項目・メッセージ・画面イメージを書いて保存, effect: 画面仕様に反映, to: screen-spec, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
   - { id: tr-edit-suc,          from: system-uc,        event: 範囲・処理の流れとシナリオを書いて保存, effect: 図と確かめた経路の数に反映, to: system-uc, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
-  - { id: tr-edit-ssc,          from: system-scenario,  event: シナリオの手順と入力値を直して保存, effect: たどる経路と画面と操作の表に反映, to: system-scenario, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
+  - { id: tr-edit-ssc,          from: system-scenario,  event: シナリオの経路と入力値を直して保存, effect: たどる経路と画面と操作の表に反映, to: system-scenario, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
 
   # 複合状態の内壁からのローカル遷移（サイドメニューから任意画面へ直接遷移）
   - { id: tr-nav-biz-top,       from: "*",              event: メニュー「ビジネス」を選択,      effect: ビジネス画面を表示,             to: business-top }
@@ -72,6 +79,8 @@ transitions:
   - { id: tr-nav-screen-spec,   from: "*",              event: メニューの画面遷移の下から画面を選択, effect: 画面仕様を表示,               to: screen-spec }
   - { id: tr-nav-suc,           from: "*",              event: メニューからシステムUCを選択,       effect: システムUC画面を表示,           to: system-uc }
   - { id: tr-nav-ssc,           from: "*",              event: メニューからシステムシナリオを選択, effect: システムシナリオを表示,         to: system-scenario }
+  - { id: tr-nav-tests,         from: "*",              event: メニュー「テスト」を選択,        effect: テスト一覧を表示,               to: tests-top }
+  - { id: tr-nav-test-detail,   from: "*",              event: メニューの「テスト」の下からユースケースを選択, effect: ユースケーステストを表示, to: tests-detail }
 
   # 画面内コンテンツからの文脈遷移・画面固有操作
   - { id: tr-layout-edit,       from: business-objects, event: クラスを動かして配置を保存,         effect: 配置を保存して図に反映,   to: business-objects }
@@ -100,6 +109,8 @@ transitions:
   - { id: tr-open-ssc-from-spec, from: screen-spec,     event: 入力チェックの確認シナリオを選択,   effect: システムシナリオを表示,         to: system-scenario }
   - { id: tr-open-spec-from-ssc, from: system-scenario, event: 画面と操作の表から画面を選択,       effect: 画面仕様を表示,                 to: screen-spec }
   - { id: tr-open-ssc-from-ui,  from: ui-transitions,   event: 入力チェックの確認状況からシナリオを選択, effect: システムシナリオを表示,   to: system-scenario }
+  - { id: tr-open-test-detail,  from: tests-top,        event: 一覧からユースケースを選択,         effect: ユースケーステストを表示,       to: tests-detail }
+  - { id: tr-back-tests,        from: tests-detail,     event: パンくずからテストを選択,           effect: テスト一覧を表示,               to: tests-top }
 
 excluded_pairs:
   - first: tr-open-spec-from-object

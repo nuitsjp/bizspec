@@ -33,6 +33,7 @@ public sealed partial class SingleFileHtmlBuilder
         public required ModelAnalysisContext Analysis { get; init; }
         public required bool IsDevMode { get; init; }
         public required IReadOnlyList<SystemDefinition> OrderedSystems { get; init; }
+        public required Dictionary<string, SystemDefinition> SystemsById { get; init; }
         public required IReadOnlyList<BusinessUseCase> OrderedBucs { get; init; }
         public required IReadOnlyList<string> OrderedGroups { get; init; }
         public required Dictionary<string, List<BusinessObject>> ObjectsByGroup { get; init; }
@@ -40,6 +41,7 @@ public sealed partial class SingleFileHtmlBuilder
         public required Dictionary<string, List<(string? Attribute, string Html)>> ScreenItemRefs { get; init; }
         public required Dictionary<string, List<BusinessUseCase>> BucsByTaskId { get; init; }
         public InputValidationCoverageReport? InputCoverage { get; init; }
+        public required DecisionRuleCoverageReport DecisionRuleCoverage { get; init; }
         public Dictionary<UserInterface, UiPageIndex> UiIndices { get; } = new(ReferenceEqualityComparer.Instance);
     }
 
@@ -195,6 +197,28 @@ public sealed partial class SingleFileHtmlBuilder
             }
         }
 
+        // 3. Tests (overview + business use case tests + system use case tests) (ADR-63)
+        sb.Append("<article class=\"view\" data-route=\"/tests\">");
+        sb.Append(RenderTestsOverview(ctx));
+        sb.Append("</article>");
+        foreach (var buc in ctx.OrderedBucs)
+        {
+            var route = $"/tests/business/{buc.Id}";
+            sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(route)}\" data-parent-route=\"/tests\">");
+            sb.Append(RenderBusinessTestsPage(ctx, buc));
+            sb.Append("</article>");
+        }
+        foreach (var sys in ctx.OrderedSystems)
+        {
+            foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
+            {
+                var route = $"/tests/systems/{sys.Id}/{suc.Id}";
+                sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(route)}\" data-parent-route=\"/tests\">");
+                sb.Append(RenderSystemTestsPage(ctx, sys, suc));
+                sb.Append("</article>");
+            }
+        }
+
         sb.Append("</div>");
         return sb.ToString();
     }
@@ -259,6 +283,7 @@ public sealed partial class SingleFileHtmlBuilder
 
         var screenItemRefs = ScreenItemRefsByObject(orderedSystems, analysis.ObjectsById);
         var inputCoverage = orderedSystems.Count > 0 ? analysis.GetInputValidationCoverage() : null;
+        var decisionRuleCoverage = analysis.GetDecisionRuleCoverage();
 
         return new HtmlRenderContext
         {
@@ -266,6 +291,7 @@ public sealed partial class SingleFileHtmlBuilder
             Analysis = analysis,
             IsDevMode = isDevMode,
             OrderedSystems = orderedSystems,
+            SystemsById = orderedSystems.ToFirstById(s => s.Id),
             OrderedBucs = orderedBucs,
             OrderedGroups = orderedGroups,
             ObjectsByGroup = objectsByGroup,
@@ -273,6 +299,7 @@ public sealed partial class SingleFileHtmlBuilder
             ScreenItemRefs = screenItemRefs,
             BucsByTaskId = bucsByTaskId,
             InputCoverage = inputCoverage,
+            DecisionRuleCoverage = decisionRuleCoverage,
         };
     }
 
@@ -297,6 +324,7 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("<div class=\"dev-badge\" data-dev-status>● ライブ反映中</div>");
             sb.Append("<button type=\"button\" class=\"edit-toggle\" data-edit-toggle aria-pressed=\"false\">文言編集モード：OFF</button>");
             sb.Append("<a class=\"export-btn\" href=\"/api/export\" download>仕様書を書き出す</a>");
+            sb.Append("<a class=\"export-btn\" href=\"/api/export-tests\" download>テストCSVを書き出す</a>");
             sb.Append("</div>");
         }
 
@@ -429,6 +457,38 @@ public sealed partial class SingleFileHtmlBuilder
             }
             sb.Append("</div></div>");
         }
+
+        // 3. Tests (ADR-63)
+        sb.Append("<div class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"tests\">");
+        sb.Append("<div class=\"nav-row\">");
+        sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"true\" aria-label=\"テスト を開閉\">{toggleChevron}</button>");
+        sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/tests\" href=\"#/tests\">テスト</a>");
+        sb.Append("</div>");
+        sb.Append("<div class=\"nav-children nav-branch\">");
+        if (ctx.OrderedBucs.Count > 0)
+        {
+            sb.Append("<div class=\"nav-subheading\">ビジネスユースケーステスト</div>");
+            foreach (var buc in ctx.OrderedBucs)
+            {
+                var route = $"/tests/business/{buc.Id}";
+                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(route)}\" href=\"#{SvgHelper.Esc(route)}\">{SvgHelper.Esc(buc.Name)}</a></div>");
+            }
+        }
+        var hasSucTests = ctx.OrderedSystems.Any(s => s.SystemUseCases.Count > 0);
+        if (hasSucTests)
+        {
+            sb.Append("<div class=\"nav-subheading\">システムユースケーステスト</div>");
+            foreach (var sys in ctx.OrderedSystems)
+            {
+                foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
+                {
+                    var route = $"/tests/systems/{sys.Id}/{suc.Id}";
+                    var label = ctx.OrderedSystems.Count > 1 ? $"{sys.Name}：{suc.Name}" : suc.Name;
+                    sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(route)}\" href=\"#{SvgHelper.Esc(route)}\">{SvgHelper.Esc(label)}</a></div>");
+                }
+            }
+        }
+        sb.Append("</div></div>");
 
         sb.Append("</nav></aside>");
         return sb.ToString();

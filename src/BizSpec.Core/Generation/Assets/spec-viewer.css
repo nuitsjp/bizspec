@@ -204,7 +204,6 @@ details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:v
 .cd-box-ext .cd-name{fill:#475569;font-weight:600}
 .cd-sep{stroke:#cbd5e1;stroke-width:1}
 .cd-attr{font-size:11px;fill:#334155}
-.cd-state{font-size:10.5px;fill:#0f766e;font-weight:600}
 .cd-inh{fill:none;stroke:#334155;stroke-width:1.6}
 .cd-tri{fill:#fff;stroke:#334155;stroke-width:1.6}
 .cd-rel{fill:none;stroke:#1e293b;stroke-width:1.5}
@@ -214,6 +213,15 @@ details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:v
 .cd-mk-cross{fill:none;stroke:#64748b;stroke-width:1.6}
 .cd-dia-comp{fill:#1e293b;stroke:#1e293b;stroke-width:1.2}
 .cd-dia-agg{fill:#fff;stroke:#1e293b;stroke-width:1.4}
+/* Decision table & test specification views */
+th.dt-cond{background:#f0fdfa;color:#115e59}
+th.dt-out{background:#eff6ff;color:#1e40af}
+tr.is-uncovered td{background:var(--warn-soft)}
+.tc-card{border:1px solid var(--line);border-radius:8px;background:#fff;padding:16px 18px;margin:14px 0 18px}
+.tc-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0}
+.tc-title{margin:0;font-size:15.5px;color:var(--ink)}
+.tc-id{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:var(--muted);background:#f1f5f9;border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+.term-badge{display:inline-block;background:var(--warn-soft);color:var(--warn);border:1px solid #fcd34d;border-radius:4px;padding:0 5px;font-size:11px;font-weight:700;margin-left:4px}
 /* Tabs & object list helpers */
 .tab-bar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 .tab-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer}

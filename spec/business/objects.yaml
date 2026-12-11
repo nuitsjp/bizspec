@@ -29,15 +29,6 @@ objects:
         kind: composition
         label: 持つ
         multiplicity: "0..*"
-    state_axes:
-      - id: agreement
-        name: 合意状態
-        initial_state: unagreed
-        states:
-          - id: unagreed
-            name: 未合意
-          - id: agreed
-            name: 合意済み
 
   - id: diagram-layout
     name: レイアウト定義
@@ -70,7 +61,7 @@ objects:
   - id: coverage-report
     name: 網羅状況
     group: モデル全体・成果物
-    description: シナリオで確かめた遷移・連続する2遷移・横断指標の数と、まだ確かめていない項目の一覧。論理モデルから毎回同じ結果を求める。
+    description: シナリオで確かめた遷移・連続する2遷移・入力チェック・判断規則の数と、まだ確かめていない項目の一覧。論理モデルから毎回同じ結果を求める。
     relations:
       - to: logical-model
         kind: dependency
@@ -80,7 +71,7 @@ objects:
   - id: test-cases
     name: 抽象テストケース（CSV）
     group: モデル全体・成果物
-    description: システムシナリオの手順・入力値・期待する応答を書き出した CSV ファイル。テスト管理ツールや実テストからモデルの ID で参照できる。
+    description: ビジネスシナリオとシステムシナリオの手順・入力値・期待する応答・事後条件を書き出した CSV ファイル。テスト管理ツールや実テストからモデルの ID で参照できる。
     relations:
       - to: logical-model
         kind: dependency
@@ -120,13 +111,16 @@ objects:
       - name: 名前
       - name: 目的
       - name: 事前条件
-      - name: 手順
       - name: 期待結果
     relations:
       - to: task-transition
         kind: association
         label: 選んで並べる
         multiplicity: "1..*"
+      - to: decision-rule
+        kind: association
+        label: 確かめる
+        multiplicity: "0..*"
 
   - id: task-transition
     name: 作業遷移
@@ -161,16 +155,12 @@ objects:
   - id: end-node
     name: 終点
     group: ビジネスレイヤー
-    description: ビジネスユースケースの終わりを表す節点。名前・事後条件・変える状態を持つ。
+    description: ビジネスユースケースの終わりを表す節点。名前・事後条件・全体終了の区分を持つ。
     attributes:
       - name: 名前
       - name: 事後条件
+      - name: 全体終了
     extends: node
-    relations:
-      - to: object-state
-        kind: association
-        label: 状態を変える
-        multiplicity: "0..*"
 
   - id: fork-node
     name: 並行分岐
@@ -198,13 +188,13 @@ objects:
         kind: composition
         label: 持つ
         multiplicity: "1..*"
+      - to: decision-table
+        kind: composition
+        label: 持つ
+        multiplicity: "0..1"
       - to: business-object
         kind: association
         label: 生成・参照・変更
-        multiplicity: "0..*"
-      - to: object-state
-        kind: association
-        label: 状態を前提とする
         multiplicity: "0..*"
 
   - id: user-task
@@ -228,15 +218,36 @@ objects:
   - id: task-outcome
     name: 作業結果
     group: ビジネスレイヤー
-    description: 作業の名前付きの終わり方（承認、差戻しなど）。事後条件と変える状態を持つ。
+    description: 作業の名前付きの終わり方（承認、差戻しなど）。事後条件を持つ。
     attributes:
       - name: 名前
       - name: 事後条件
+
+  - id: decision-table
+    name: 判断規則
+    group: ビジネスレイヤー
+    description: 複数の条件の組み合わせから作業結果を決める決定表。必要な作業に任意で持たせる。
+    attributes:
+      - name: 表題
+      - name: 条件列
     relations:
-      - to: object-state
+      - to: decision-rule
+        kind: composition
+        label: 持つ
+        multiplicity: "1..*"
+
+  - id: decision-rule
+    name: 判断ルール
+    group: ビジネスレイヤー
+    description: 判断規則の1行。条件値の組と導かれる作業結果、およびシナリオで確かめない場合の除外理由を持つ。
+    attributes:
+      - name: 条件値
+      - name: 対象外理由
+    relations:
+      - to: task-outcome
         kind: association
-        label: 状態を変える
-        multiplicity: "0..*"
+        label: 導く
+        multiplicity: "1"
 
   - id: actor
     name: アクター
@@ -254,39 +265,16 @@ objects:
   - id: business-object
     name: ビジネスオブジェクト
     group: ビジネスレイヤー
-    description: 業務が扱う対象。グループ・ステレオタイプ・主要属性・継承・関係・状態軸を持ち、システムレイヤーからも参照する。
+    description: 業務が扱う対象。グループ・ステレオタイプ・主要属性・継承・関係を持ち、システムレイヤーからも参照する。
     attributes:
       - name: 名前・説明
       - name: グループ・ステレオタイプ
       - name: 主要属性
     relations:
-      - to: state-axis
-        kind: composition
-        label: 持つ
-        multiplicity: "0..*"
       - to: business-object
         kind: association
         label: 継承・関係
         multiplicity: "0..*"
-
-  - id: state-axis
-    name: 状態軸
-    group: ビジネスレイヤー
-    description: ビジネスオブジェクトが持つ独立した状態の観点（例：合意状態）。
-    attributes:
-      - name: 名前
-    relations:
-      - to: object-state
-        kind: composition
-        label: 持つ
-        multiplicity: "1..*"
-
-  - id: object-state
-    name: 状態
-    group: ビジネスレイヤー
-    description: 状態軸に属する有限で数え上げられる状態値。
-    attributes:
-      - name: 名前
 
   # ===== システムレイヤー =====
   - id: system
@@ -377,13 +365,16 @@ objects:
       - name: 名前
       - name: 目的
       - name: 事前条件
-      - name: 手順
       - name: 期待結果
     relations:
       - to: task-outcome
         kind: association
         label: 終わり方
         multiplicity: "1"
+      - to: decision-rule
+        kind: association
+        label: 確かめる
+        multiplicity: "0..*"
       - to: screen-transition
         kind: association
         label: 選ぶ（UI）

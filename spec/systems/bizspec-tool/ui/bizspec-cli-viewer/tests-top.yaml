@@ -1,0 +1,54 @@
+id: tests-top
+image: tests-top.png
+items:
+  - id: page-title
+    name: 見出し
+    kind: display
+    control: 見出し
+    type: 文字列
+    initial: テスト
+  - id: coverage-summary
+    name: 全体の網羅状況
+    kind: display
+    control: 表
+    object: coverage-report
+    description: ビジネスとシステムの遷移・連続2遷移・入力チェック確認・判断規則確認の件数と割合を表示する。
+  - id: exclusions-table
+    name: 対象外の理由一覧
+    kind: display
+    control: 表
+    description: モデル全体に書かれた対象外（連続2遷移の対象外、判断規則の対象外、操作項目なし、画面遷移なし）を種別と理由ごとにまとめて表示する。
+  - id: business-tests-list
+    name: ビジネスユースケーステスト一覧
+    kind: display
+    control: 表
+    items:
+      - id: business-test-name
+        name: ビジネスユースケース
+        kind: action
+        control: リンク
+        object: business-use-case
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-test-detail]
+      - id: business-test-count
+        name: テストケース数
+        kind: display
+        type: 整数
+  - id: system-tests-list
+    name: システムユースケーステスト一覧
+    kind: display
+    control: 表
+    items:
+      - id: system-test-name
+        name: システムユースケース
+        kind: action
+        control: リンク
+        object: system-use-case
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-test-detail]
+      - id: system-test-count
+        name: テストケース数
+        kind: display
+        type: 整数

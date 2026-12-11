@@ -33,42 +33,16 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-edit-biz-top, tr-open-buc, tr-edit-buc, tr-open-bsc, tr-back-buc]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と、ビジネスユースケース・アクター・作業の一覧を表示する。
-      - actor: 業務の担い手（アクター）、作業、ビジネスユースケースを書いて保存する。
-        system: 書いた内容をユースケース図と一覧に反映する。
-      - actor: ユースケース図か一覧から、ビジネスユースケースを開く。
-        system: 概要、前提、業務の流れを表す BPMN 図、シナリオ一覧を表示する。
-      - actor: 作業のつながりと作業結果ごとの行き先、その流れをたどるシナリオを書いて保存する。
-        system: 書いた内容を BPMN 図とシナリオ一覧に反映し、シナリオで確かめた経路の数を更新する。
-      - actor: シナリオ一覧からシナリオを開く。
-        system: シナリオがたどる経路を BPMN 図で強調し、手順と期待結果を表示する。
-      - actor: 流れとシナリオに抜けがないことを確かめ、ビジネスユースケースの画面へ戻って設計を終える。
-        system: ビジネスユースケースの画面を表示する。
     expected: 業務の流れとシナリオを書き終え、図で確かめた状態で、作業結果「設計完了」で終わる。
 
   - id: design-business-read-scenarios
     name: シナリオを読み比べて直す
-    purpose: 同じビジネスユースケースのシナリオを順に読み比べ、気づいた手順の誤りをその場で直せることを確かめる。
+    purpose: 同じビジネスユースケースのシナリオを順に読み比べ、気づいた経路や目的の誤りをその場で直せることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-open-buc, tr-open-bsc, tr-sibling-bsc, tr-edit-bsc, tr-back-buc]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: ビジネスユースケースを開く。
-        system: ビジネスユースケースの仕様と BPMN 図、シナリオ一覧を表示する。
-      - actor: シナリオ一覧から最初のシナリオを開く。
-        system: シナリオがたどる経路を BPMN 図で強調し、手順と期待結果を表示する。
-      - actor: 「次のシナリオ」を押す。
-        system: 同じビジネスユースケースの次のシナリオを表示する。
-      - actor: 読み比べて気づいた手順や期待結果の誤りを直して保存する。
-        system: 直した手順と期待結果、たどる経路を表示に反映する。
-      - actor: ビジネスユースケースの画面へ戻る。
-        system: ビジネスユースケースの画面を表示する。
     expected: シナリオの誤りを直し終え、作業結果「設計完了」で終わる。
 
   - id: design-business-object-screens
@@ -79,15 +53,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-nav-objects, tr-open-object, tr-open-spec-from-object]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: サイドメニューから「ビジネスオブジェクト」を開く。
-        system: クラス図とビジネスオブジェクトの一覧を表示する。
-      - actor: 一覧から、変えたい属性を持つビジネスオブジェクトを選ぶ。
-        system: そのビジネスオブジェクトの属性と、属性ごとにそれを使う画面項目を表示する。
-      - actor: 変えたい属性を使う画面項目から、画面を選ぶ。
-        system: その画面の画面仕様を表示する。
     expected: 属性を変えたときに影響する画面が分かり、作業結果「設計完了」で終わる。
 
   - id: design-business-attribute-notes
@@ -98,15 +63,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-nav-object, tr-edit-object, tr-open-related-object]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: サイドメニューの「ビジネスオブジェクト」の開閉ボタンで下の階層を開き、説明を書き足すビジネスオブジェクトを選ぶ。
-        system: そのビジネスオブジェクトの説明、属性、関係、状態軸を表示する。
-      - actor: 属性の型や説明を書き足して保存する。
-        system: 書き足した型と説明を属性の表に反映する。
-      - actor: 関係のクラス図から関係先を選び、書き足した説明と食い違いがないことを確かめる。
-        system: 関係先のビジネスオブジェクトのページを表示する。
     expected: 属性の型と説明がビジネスオブジェクトのページに表示され、作業結果「設計完了」で終わる。
 
   - id: design-business-object-pages
@@ -117,17 +73,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-nav-objects, tr-open-object, tr-back-objects, tr-open-object]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: サイドメニューから「ビジネスオブジェクト」を開く。
-        system: クラス図とビジネスオブジェクトの一覧を表示する。
-      - actor: 一覧からビジネスオブジェクトを選ぶ。
-        system: そのビジネスオブジェクトの説明、属性、関係、状態軸と、それを使う画面項目を表示する。
-      - actor: 属性を確かめ、パンくずから「ビジネスオブジェクト」を選ぶ。
-        system: クラス図とビジネスオブジェクトの一覧を表示する。
-      - actor: 一覧から、読み比べたい別のビジネスオブジェクトを選ぶ。
-        system: そのビジネスオブジェクトの説明、属性、関係、状態軸と、それを使う画面項目を表示する。
     expected: 読み比べた属性の違いが分かり、作業結果「設計完了」で終わる。
 
   - id: design-business-layout-edit
@@ -143,21 +88,6 @@ scenarios:
         values:
           - item: class-box-position
             value: "x: 430, y: 100"
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: サイドメニューから「ビジネスオブジェクト」を開く。
-        system: クラス図とビジネスオブジェクトの一覧を表示する。
-      - actor: ビジネスオブジェクトの属性、関係、状態を書き足して保存する。
-        system: 書いた内容をクラス図と一覧に反映する。
-      - actor: 配置を整えたいグループのタブを選ぶ。
-        system: そのグループのクラス図を表示する。
-      - actor: 「レイアウト編集：OFF」を押して ON にする。
-        system: クラスをドラッグで動かせる状態にする。
-      - actor: クラスを読みやすい位置へドラッグし、「配置を保存」を押す。
-        system: 動かした配置を保存してクラス図に反映する。
-      - actor: 「レイアウト編集：ON」を押して OFF に戻す。
-        system: クラスを動かせない通常の閲覧状態に戻す。
     expected: 書き足したビジネスオブジェクトと整えたクラス図の配置が保存され、作業結果「設計完了」で終わる。
 
   - id: design-business-inline-edit
@@ -168,17 +98,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-nav-buc, tr-text-edit-on, tr-text-save, tr-text-edit-off]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: サイドメニューからビジネスユースケースを開く。
-        system: ビジネスユースケースの仕様と BPMN 図を表示する。
-      - actor: サイドバーの「文言編集モード：OFF」を押して ON にする。
-        system: 直せる文言に点線の下線を引く。
-      - actor: 誤りのある概要や手順の文言を選んで直し、「保存」を押す。
-        system: 直した文言だけを保存し、表示に反映する。
-      - actor: 直った文言を確かめ、「文言編集モード：ON」を押して OFF に戻す。
-        system: 編集欄を閉じ、読むだけの表示に戻す。
     expected: 直した文言が保存され、作業結果「設計完了」で終わる。
 
   - id: design-business-fix-error
@@ -189,15 +108,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-open-buc, tr-spec-error, tr-spec-fix]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: 一覧からビジネスユースケースを開く。
-        system: ビジネスユースケースの仕様と BPMN 図を表示する。
-      - actor: 業務の流れを書き換え、存在しない作業へつながる流れを含めたまま保存する。
-        system: 直前の図を残したまま、画面の上部に構造エラーの一覧（場所と理由）を表示する。
-      - actor: 一覧で誤りの場所と理由を確かめ、流れを直して保存する。
-        system: 構造エラーの一覧を閉じ、直した内容を仕様と BPMN 図に反映する。
     expected: 直した業務の流れが図に反映され、作業結果「設計完了」で終わる。
 
   - id: design-business-iterate
@@ -208,30 +118,16 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-nav-buc, tr-edit-buc]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: サイドメニューからビジネスユースケースを開く。
-        system: まだシナリオで確かめていない流れを BPMN 図で色分けし、確かめた経路の数を表示する。
-      - actor: 色分けされた流れをたどるシナリオを書き足して保存する。
-        system: 書き足したシナリオに合わせて、色分けと確かめた経路の数を更新する。
     expected: まだ確かめていなかった流れをシナリオで確かめ、作業結果「設計完了」で終わる。
 
   - id: design-business-direct-scenario
     name: シナリオを直接開いて直す
-    purpose: サイドメニューから目的のビジネスシナリオを直接開き、手順と期待結果を直して保存できることを確かめる。
+    purpose: サイドメニューから目的のビジネスシナリオを直接開き、目的と期待結果を直して保存できることを確かめる。
     preconditions:
       - 対象業務の要件が把握されている
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-biz-top, tr-nav-bsc, tr-edit-bsc]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: サイドメニューでビジネスユースケースの下を開き、直したいビジネスシナリオを選ぶ。
-        system: 選んだビジネスシナリオの経路を BPMN 図で強調し、手順と期待結果を表示する。
-      - actor: 手順と期待結果を直して保存する。
-        system: 直した内容を手順と期待結果に反映する。
     expected: 直したビジネスシナリオが表示に反映され、作業結果「設計完了」で終わる。
 
   - id: design-business-cancel
@@ -242,10 +138,4 @@ scenarios:
       - ライブ UI が起動している
     outcome: cancelled
     path: [tr-nav-biz-top, tr-edit-biz-top]
-    steps:
-      - actor: サイドメニューから「ビジネス」を開く。
-        system: ビジネスユースケース図と一覧を表示する。
-      - actor: アクターや作業を途中まで書いて保存する。
-        system: 書いた内容をユースケース図と一覧に反映する。
-      - actor: 設計を取りやめ、書きかけの内容を捨てる。
     expected: 作業結果「中止」で終わる。

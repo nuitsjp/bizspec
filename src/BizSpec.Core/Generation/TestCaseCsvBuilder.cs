@@ -6,15 +6,15 @@ using BizSpec.Core.Validation;
 namespace BizSpec.Core.Generation;
 
 /// <summary>
-/// システムシナリオを抽象テストケースとして CSV に書き出す（ADR-48）。
-/// 1行が1手順で、手順はシナリオの path の遷移1件に当たる。テストケースの列は各行に繰り返す。
+/// ビジネスシナリオとシステムシナリオを抽象テストケースとして CSV に書き出す（ADR-48、ADR-62、ADR-63）。
+/// 1行が1手順で、テストケースの列は各行に繰り返す。
 /// </summary>
 public static class TestCaseCsvBuilder
 {
     public static readonly string[] Headers =
     [
-        "テストケースID", "システム", "システムユースケース", "シナリオ", "目的", "事前条件",
-        "手順", "画面", "入力値", "操作の画面項目", "アクターの操作・イベント", "期待する応答",
+        "テストケースID", "種別", "対象", "ユースケース", "シナリオ", "目的", "事前条件", "確認する判断規則",
+        "手順", "画面・担い手", "入力値", "操作の画面項目・作業", "操作・イベント", "期待する応答・事後条件",
         "期待結果", "終わり方",
     ];
 
@@ -36,38 +36,192 @@ public static class TestCaseCsvBuilder
         var sb = new StringBuilder();
         AppendFields(sb, Headers);
 
+        var systemsById = model.Systems.ToFirstById(s => s.Id);
+
+        // 1. ビジネスユースケーステスト
+        foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
+        {
+            var graph = context.GetBusinessGraph(buc);
+            foreach (var sc in buc.Scenarios)
+            {
+                var analysis = context.AnalyzeBusinessScenario(buc, sc);
+                if (analysis.Errors.Count > 0) continue;
+
+                var caseId = $"business/{buc.Id}/{sc.Id}";
+                var preconditions = string.Join("\n", sc.Preconditions);
+                var rulesText = FormatBusinessRules(sc, context);
+                var ending = FormatBusinessEnding(analysis.EndNodes, graph.Nodes);
+
+                WriteBusinessSteps(
+                    sb, context, graph, systemsById, analysis,
+                    caseId, buc.Name, sc.Name, sc.Purpose, preconditions, rulesText, sc.Expected, ending);
+            }
+        }
+
+        // 2. システムユースケーステスト
         foreach (var sys in model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal))
         {
             foreach (var suc in sys.SystemUseCases.OrderBy(u => u.Id, StringComparer.Ordinal))
             {
-                var outcomeNames = new Dictionary<string, string>(StringComparer.Ordinal);
-                if (context.TasksById.TryGetValue(suc.Refines, out var task))
-                {
-                    foreach (var oc in task.Outcomes) outcomeNames.TryAdd(oc.Id, oc.Name);
-                }
+                context.TasksById.TryGetValue(suc.Refines, out var task);
+                var outcomesById = task is not null
+                    ? task.Outcomes.ToFirstById(o => o.Id)
+                    : new Dictionary<string, TaskOutcome>(StringComparer.Ordinal);
                 var ui = context.ResolveUi(sys, suc);
                 var uiGraph = ui is not null ? context.GetUiGraph(ui) : null;
                 var serviceGraph = ui is null ? context.GetServiceGraph(suc) : null;
 
                 foreach (var sc in suc.Scenarios)
                 {
-                    var outcomeName = outcomeNames.GetValueOrDefault(sc.Outcome, sc.Outcome);
+                    outcomesById.TryGetValue(sc.Outcome, out var outcome);
                     var caseId = $"{sys.Id}/{suc.Id}/{sc.Id}";
                     var preconditions = string.Join("\n", sc.Preconditions);
-                    var ending = $"作業結果「{outcomeName}」";
+                    var rulesText = FormatSystemRules(sc, task);
+                    var ending = FormatSystemEnding(outcome, sc.Outcome);
 
                     if (uiGraph is not null)
                     {
-                        WriteUserSteps(sb, context, uiGraph, sc, caseId, sys.Name, suc.Name, sc.Name, sc.Purpose, preconditions, sc.Expected, ending);
+                        WriteUserSteps(
+                            sb, context, uiGraph, sc,
+                            caseId, sys.Name, suc.Name, sc.Name, sc.Purpose, preconditions, rulesText, sc.Expected, ending);
                     }
                     else
                     {
-                        WriteServiceSteps(sb, serviceGraph!, sc, caseId, sys.Name, suc.Name, sc.Name, sc.Purpose, preconditions, sc.Expected, ending);
+                        WriteServiceSteps(
+                            sb, serviceGraph!, outcomesById, sc,
+                            caseId, sys.Name, suc.Name, sc.Name, sc.Purpose, preconditions, rulesText, sc.Expected, ending);
                     }
                 }
             }
         }
         return sb.ToString();
+    }
+
+    private static void WriteBusinessSteps(
+        StringBuilder sb,
+        ModelAnalysisContext context,
+        BusinessFlowGraph graph,
+        Dictionary<string, SystemDefinition> systemsById,
+        ScenarioFlowAnalysis analysis,
+        string caseId,
+        string bucName,
+        string scName,
+        string purpose,
+        string preconditions,
+        string rulesText,
+        string expected,
+        string ending)
+    {
+        var steps = DeriveBusinessSteps(context, graph, systemsById, analysis);
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var step = steps[i];
+            AppendRow(
+                sb,
+                caseId, "ビジネス", "ビジネス", bucName, scName, purpose, preconditions, rulesText,
+                (i + 1).ToString(CultureInfo.InvariantCulture),
+                step.ActorName,
+                "",
+                step.WorkLabel,
+                step.OutcomeLabel,
+                step.ResponseAndPostconditions,
+                expected,
+                ending);
+        }
+    }
+
+    internal sealed record DerivedBusinessStep(
+        string ActorName,
+        string TaskId,
+        string TaskName,
+        string TaskKindLabel,
+        string? SystemName,
+        SystemUseCase? RefinedSuc,
+        string WorkLabel,
+        string OutcomeLabel,
+        IReadOnlyList<string> Postconditions,
+        string NextNodeLabel,
+        string ResponseAndPostconditions);
+
+    internal static List<DerivedBusinessStep> DeriveBusinessSteps(
+        ModelAnalysisContext context,
+        BusinessFlowGraph graph,
+        Dictionary<string, SystemDefinition> systemsById,
+        ScenarioFlowAnalysis analysis)
+    {
+        string FormatNode(string nodeId)
+        {
+            if (!graph.Nodes.TryGetValue(nodeId, out var n)) return nodeId;
+            if (n.Kind == "task" && n.Task is not null && context.TasksById.TryGetValue(n.Task, out var t)) return t.Name;
+            return n.Kind switch
+            {
+                "start" => "開始",
+                "end" => (string.IsNullOrWhiteSpace(n.Name) ? "終了" : n.Name!) + (n.Terminate ? "（全体終了）" : ""),
+                "fork" => "並行分岐",
+                "join" => "並行合流",
+                _ => n.Name ?? n.Id,
+            };
+        }
+
+        var steps = new List<DerivedBusinessStep>();
+        foreach (var tid in analysis.ExecutedTransitions)
+        {
+            if (!graph.Transitions.TryGetValue(tid, out var tr)) continue;
+            if (!graph.Nodes.TryGetValue(tr.From, out var fromNode)) continue;
+            if (fromNode.Kind != "task" || fromNode.Task is null || !context.TasksById.TryGetValue(fromNode.Task, out var task)) continue;
+
+            var actorName = context.ActorsById.TryGetValue(task.Actor, out var actor) ? actor.Name : task.Actor;
+            var kindLabel = task.Kind switch
+            {
+                "user" => "ユーザー作業",
+                "service" => "サービス作業",
+                "manual" => "マニュアル作業",
+                _ => task.Kind,
+            };
+            context.SystemUseCaseByTaskId.TryGetValue(task.Id, out var suc);
+            string? sysName = suc is not null && systemsById.TryGetValue(suc.SystemId, out var sys) ? sys.Name : null;
+            var workLabel = suc is not null
+                ? $"{task.Name}（{kindLabel}／{(sysName is not null ? sysName + "：" : "")}{suc.Name}）"
+                : $"{task.Name}（{kindLabel}）";
+
+            var outcome = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, tr.Outcome, StringComparison.Ordinal));
+            var outcomeLabel = outcome is not null ? outcome.Name : tr.Outcome ?? "—";
+            var postconditions = outcome?.Postconditions ?? [];
+
+            var responses = new List<string>();
+            responses.AddRange(postconditions);
+            var nextLabel = FormatNode(tr.To);
+            if (graph.Nodes.TryGetValue(tr.To, out var toNode) && toNode.Kind == "end")
+            {
+                responses.Add($"終了：{nextLabel}");
+                responses.AddRange(toNode.Postconditions);
+            }
+            else
+            {
+                responses.Add($"次：{nextLabel}");
+            }
+
+            steps.Add(new DerivedBusinessStep(
+                actorName,
+                task.Id,
+                task.Name,
+                kindLabel,
+                sysName,
+                suc,
+                workLabel,
+                outcomeLabel,
+                postconditions,
+                nextLabel,
+                string.Join("\n", responses)));
+        }
+
+        if (steps.Count == 0 && analysis.ExecutedTransitions.Count > 0)
+        {
+            var lastTr = graph.Transitions[analysis.ExecutedTransitions[^1]];
+            var endLabel = FormatNode(lastTr.To);
+            steps.Add(new DerivedBusinessStep("", "", "", "", null, null, "—", "—", [], endLabel, $"終了：{endLabel}"));
+        }
+        return steps;
     }
 
     private static void WriteUserSteps(
@@ -81,6 +235,7 @@ public static class TestCaseCsvBuilder
         string scName,
         string purpose,
         string preconditions,
+        string rulesText,
         string expected,
         string ending)
     {
@@ -115,7 +270,7 @@ public static class TestCaseCsvBuilder
 
             AppendRow(
                 sb,
-                caseId, sysName, sucName, scName, purpose, preconditions,
+                caseId, "システム", sysName, sucName, scName, purpose, preconditions, rulesText,
                 (step.Step + 1).ToString(CultureInfo.InvariantCulture),
                 ScreenName(step.ScreenId),
                 string.Join("\n", inputLines),
@@ -130,6 +285,7 @@ public static class TestCaseCsvBuilder
     private static void WriteServiceSteps(
         StringBuilder sb,
         ServiceFlowGraph graph,
+        Dictionary<string, TaskOutcome> outcomesById,
         SystemScenario sc,
         string caseId,
         string sysName,
@@ -137,28 +293,103 @@ public static class TestCaseCsvBuilder
         string scName,
         string purpose,
         string preconditions,
+        string rulesText,
         string expected,
         string ending)
     {
+        var outcomeNames = outcomesById.ToDictionary(kv => kv.Key, kv => kv.Value.Name, StringComparer.Ordinal);
         string NodeName(string id) =>
             graph.Nodes.TryGetValue(id, out var n)
-                ? n.FormatDisplayName()
+                ? n.FormatDisplayName(outcomeNames, includeEndOutcome: true)
                 : id;
 
         for (var i = 0; i < sc.Path.Count; i++)
         {
             if (!graph.Transitions.TryGetValue(sc.Path[i], out var t)) continue;
-            var trigger = string.IsNullOrWhiteSpace(t.Guard) ? NodeName(t.From) : $"{NodeName(t.From)} [{t.Guard}]";
+            var fromName = NodeName(t.From);
+            var toName = NodeName(t.To);
+            var trigger = string.IsNullOrWhiteSpace(t.Guard) ? fromName : $"{fromName} [{t.Guard}]";
+            var response = toName;
+            if (graph.Nodes.TryGetValue(t.To, out var toNode) && toNode.Kind == "action" && !string.IsNullOrWhiteSpace(toNode.Description))
+            {
+                response = $"{toName}：{toNode.Description}";
+            }
             AppendRow(
                 sb,
-                caseId, sysName, sucName, scName, purpose, preconditions,
+                caseId, "システム", sysName, sucName, scName, purpose, preconditions, rulesText,
                 (i + 1).ToString(CultureInfo.InvariantCulture),
-                "", "", "",
+                "",
+                "",
+                fromName,
                 trigger,
-                NodeName(t.To),
+                response,
                 expected,
                 ending);
         }
+    }
+
+    internal static string FormatRuleSummary(DecisionTable table, DecisionRule rule, string outcomeName)
+    {
+        var parts = new List<string>(table.Conditions.Count);
+        for (var i = 0; i < table.Conditions.Count && i < rule.When.Count; i++)
+        {
+            parts.Add($"{table.Conditions[i]}={rule.When[i]}");
+        }
+        return $"{string.Join("、", parts)} → {outcomeName}";
+    }
+
+    private static string FormatSystemRules(SystemScenario sc, BusinessTask? task)
+    {
+        if (sc.Rules.Count == 0 || task?.DecisionTable is not { } table) return "";
+        var outcomeNames = task.Outcomes.ToFirstById(o => o.Id);
+        var rulesById = table.Rules.ToFirstById(r => r.Id);
+        var lines = new List<string>(sc.Rules.Count);
+        foreach (var rid in sc.Rules)
+        {
+            if (!rulesById.TryGetValue(rid, out var rule)) continue;
+            var ocName = outcomeNames.TryGetValue(rule.Outcome, out var oc) ? oc.Name : rule.Outcome;
+            lines.Add(FormatRuleSummary(table, rule, ocName));
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static string FormatBusinessRules(BusinessScenario sc, ModelAnalysisContext context)
+    {
+        if (sc.Rules.Count == 0) return "";
+        var lines = new List<string>(sc.Rules.Count);
+        foreach (var rref in sc.Rules)
+        {
+            if (!context.TasksById.TryGetValue(rref.Task, out var task) || task.DecisionTable is not { } table) continue;
+            var rule = table.Rules.FirstOrDefault(r => string.Equals(r.Id, rref.Rule, StringComparison.Ordinal));
+            if (rule is null) continue;
+            var ocName = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, rule.Outcome, StringComparison.Ordinal))?.Name ?? rule.Outcome;
+            lines.Add($"{task.Name}：{FormatRuleSummary(table, rule, ocName)}");
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static string FormatSystemEnding(TaskOutcome? outcome, string fallbackOutcomeId)
+    {
+        var name = outcome?.Name ?? fallbackOutcomeId;
+        var head = $"作業結果「{name}」";
+        if (outcome is null || outcome.Postconditions.Count == 0) return head;
+        return $"{head}\n事後条件：{string.Join("／", outcome.Postconditions)}";
+    }
+
+    private static string FormatBusinessEnding(IReadOnlyList<string> endIds, Dictionary<string, BusinessNode> nodes)
+    {
+        var lines = new List<string>();
+        foreach (var id in endIds.Distinct(StringComparer.Ordinal))
+        {
+            if (!nodes.TryGetValue(id, out var end)) continue;
+            var name = (string.IsNullOrWhiteSpace(end.Name) ? id : end.Name!) + (end.Terminate ? "（全体終了）" : "");
+            lines.Add(name);
+            if (end.Postconditions.Count > 0)
+            {
+                lines.Add($"事後条件：{string.Join("／", end.Postconditions)}");
+            }
+        }
+        return string.Join("\n", lines);
     }
 
     private static void AppendFields(StringBuilder sb, IReadOnlyList<string> fields)
@@ -173,9 +404,8 @@ public static class TestCaseCsvBuilder
 
     private static void AppendRow(
         StringBuilder sb,
-        string c0, string c1, string c2, string c3, string c4, string c5,
-        string c6, string c7, string c8, string c9, string c10, string c11,
-        string c12, string c13)
+        string c0, string c1, string c2, string c3, string c4, string c5, string c6, string c7,
+        string c8, string c9, string c10, string c11, string c12, string c13, string c14, string c15)
     {
         AppendEscaped(sb, c0); sb.Append(',');
         AppendEscaped(sb, c1); sb.Append(',');
@@ -190,7 +420,9 @@ public static class TestCaseCsvBuilder
         AppendEscaped(sb, c10); sb.Append(',');
         AppendEscaped(sb, c11); sb.Append(',');
         AppendEscaped(sb, c12); sb.Append(',');
-        AppendEscaped(sb, c13);
+        AppendEscaped(sb, c13); sb.Append(',');
+        AppendEscaped(sb, c14); sb.Append(',');
+        AppendEscaped(sb, c15);
         sb.Append("\r\n");
     }
 

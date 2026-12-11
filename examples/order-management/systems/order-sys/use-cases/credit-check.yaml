@@ -1,0 +1,85 @@
+id: credit-check
+kind: service
+refines: credit-check
+name: 与信を自動審査する
+summary: 顧客マスタと受注合計金額を参照し、与信審査の判断規則に従って自動承認・上長承認要・与信却下のいずれかを返す。
+trigger: 受注の登録完了を受けて与信審査サービスが呼び出される。
+preconditions:
+  - 対象受注と顧客が保存されている
+objects:
+  - object: customer
+    usage: 顧客区分を参照する。
+  - object: order
+    usage: 合計金額を参照する。
+
+nodes:
+  - { id: start, kind: start }
+  - { id: load-info, kind: action, name: 顧客区分と受注合計金額を取得する, description: 顧客マスタと受注から判定に必要な顧客区分と合計金額を読み取る。 }
+  - { id: check-customer, kind: decision, name: 顧客区分は既存か }
+  - { id: check-existing-amount, kind: decision, name: 既存顧客の合計金額は100万円未満か }
+  - { id: check-new-amount, kind: decision, name: 新規顧客の合計金額の区分は }
+  - { id: end-approved, kind: end, outcome: approved }
+  - { id: end-needs-approval, kind: end, outcome: needs-approval }
+  - { id: end-rejected, kind: end, outcome: rejected }
+
+transitions:
+  - { id: t-start, from: start, to: load-info }
+  - { id: t-to-customer, from: load-info, to: check-customer }
+  - { id: t-existing, from: check-customer, to: check-existing-amount, guard: 顧客区分が既存 }
+  - { id: t-new, from: check-customer, to: check-new-amount, guard: 顧客区分が新規 }
+  - { id: t-existing-approved, from: check-existing-amount, to: end-approved, guard: 100万円未満 }
+  - { id: t-existing-approval, from: check-existing-amount, to: end-needs-approval, guard: 100万円以上 }
+  - { id: t-new-approved, from: check-new-amount, to: end-approved, guard: 10万円未満 }
+  - { id: t-new-approval, from: check-new-amount, to: end-needs-approval, guard: 10万円以上100万円未満 }
+  - { id: t-new-rejected, from: check-new-amount, to: end-rejected, guard: 100万円以上 }
+
+scenarios:
+  - id: existing-under-1m
+    name: 既存顧客・100万円未満は自動承認する
+    purpose: 判断規則 r1 に従い、既存顧客の100万円未満の受注が自動承認になることを確かめる。
+    preconditions:
+      - 既存顧客かつ合計金額が50万円の受注がある
+    rules: [r1]
+    outcome: approved
+    path: [t-start, t-to-customer, t-existing, t-existing-approved]
+    expected: 自動承認と判定され、作業結果「自動承認」で終わる。
+
+  - id: existing-over-1m
+    name: 既存顧客・100万円以上は上長承認要にする
+    purpose: 判断規則 r2 に従い、既存顧客の100万円以上の受注が上長承認要になることを確かめる。
+    preconditions:
+      - 既存顧客かつ合計金額が150万円の受注がある
+    rules: [r2]
+    outcome: needs-approval
+    path: [t-start, t-to-customer, t-existing, t-existing-approval]
+    expected: 上長承認要と判定され、作業結果「上長承認要」で終わる。
+
+  - id: new-under-100k
+    name: 新規顧客・10万円未満は自動承認する
+    purpose: 判断規則 r3 に従い、新規顧客の10万円未満の受注が自動承認になることを確かめる。
+    preconditions:
+      - 新規顧客かつ合計金額が5万円の受注がある
+    rules: [r3]
+    outcome: approved
+    path: [t-start, t-to-customer, t-new, t-new-approved]
+    expected: 自動承認と判定され、作業結果「自動承認」で終わる。
+
+  - id: new-middle
+    name: 新規顧客・10万円以上100万円未満は上長承認要にする
+    purpose: 判断規則 r4 に従い、新規顧客の中額受注が上長承認要になることを確かめる。
+    preconditions:
+      - 新規顧客かつ合計金額が30万円の受注がある
+    rules: [r4]
+    outcome: needs-approval
+    path: [t-start, t-to-customer, t-new, t-new-approval]
+    expected: 上長承認要と判定され、作業結果「上長承認要」で終わる。
+
+  - id: new-over-1m
+    name: 新規顧客・100万円以上は与信却下にする
+    purpose: 判断規則 r5 に従い、新規顧客の100万円以上の受注が与信却下になることを確かめる。
+    preconditions:
+      - 新規顧客かつ合計金額が120万円の受注がある
+    rules: [r5]
+    outcome: rejected
+    path: [t-start, t-to-customer, t-new, t-new-rejected]
+    expected: 与信却下と判定され、作業結果「与信却下」で終わる。

@@ -46,56 +46,16 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-edit-systems, tr-open-sys-detail, tr-edit-sys-detail, tr-open-ui, tr-edit-ui, tr-back-sys-detail, tr-open-suc, tr-edit-suc, tr-open-ssc, tr-edit-ssc, tr-back-suc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: 業務の作業を支えるシステムを書いて保存する。
-        system: 書いた内容をシステムの一覧に反映する。
-      - actor: 一覧からシステムを開く。
-        system: システムユースケース図と、システムユースケースとユーザーインターフェースの一覧を表示する。
-      - actor: まだ詳細にしていない作業ごとに、システムユースケースとユーザーインターフェースを書き足して保存する。
-        system: 書いた内容をユースケース図と一覧に反映する。
-      - actor: 一覧からユーザーインターフェースを開く。
-        system: 画面遷移図と画面の一覧を表示する。
-      - actor: 画面と画面遷移を書き足して保存する。
-        system: 書いた内容を画面遷移図と画面の一覧に反映する。
-      - actor: パンくずからシステムの画面へ戻る。
-        system: システムの画面を表示する。
-      - actor: ユースケース図か一覧からシステムユースケースを開く。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
-      - actor: ユースケースが使う画面遷移の範囲と始まり（サービスユースケースでは処理の流れ）、それをたどるシナリオを書き足して保存する。
-        system: 書いた内容を図とシナリオ一覧に反映し、シナリオで確かめた経路の数を更新する。
-      - actor: シナリオ一覧からシナリオを開く。
-        system: シナリオがたどる経路を図で強調し、画面と操作の表、アクターとシステムの手順を表示する。
-      - actor: 手順と画面へ入れる値を書き足して保存する。
-        system: 書いた内容を手順と画面と操作の表に反映する。
-      - actor: システムユースケースの画面へ戻る。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
     expected: システムの振る舞いを書き終え、図で確かめた状態で、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-read-scenarios
     name: シナリオを読み比べて直す
-    purpose: 同じシステムユースケースのシナリオを順に読み比べ、気づいた手順や入力値の誤りをその場で直せることを確かめる。
+    purpose: 同じシステムユースケースのシナリオを順に読み比べ、気づいた入力値や期待結果の誤りをその場で直せることを確かめる。
     preconditions:
       - 業務の仕様に構造エラーがない
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-open-sys-detail, tr-open-suc, tr-open-ssc, tr-sibling-ssc, tr-edit-ssc, tr-back-suc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: 一覧からシステムを開く。
-        system: システムユースケース図と一覧を表示する。
-      - actor: システムユースケースを開く。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
-      - actor: シナリオ一覧から最初のシナリオを開く。
-        system: シナリオがたどる経路を図で強調し、画面と操作の表、手順と期待結果を表示する。
-      - actor: 「次のシナリオ」を押す。
-        system: 同じシステムユースケースの次のシナリオを表示する。
-      - actor: 読み比べて気づいた手順や入力値の誤りを直して保存する。
-        system: 直した手順と入力値、たどる経路を表示に反映する。
-      - actor: システムユースケースの画面へ戻る。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
     expected: シナリオの誤りを直し終え、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-inline-edit
@@ -106,17 +66,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-suc, tr-text-edit-on, tr-text-save, tr-text-edit-off]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューからシステムユースケースを開く。
-        system: システムユースケースの仕様と図を表示する。
-      - actor: サイドバーの「文言編集モード：OFF」を押して ON にする。
-        system: 直せる文言に点線の下線を引く。
-      - actor: 誤りのある概要やシナリオの手順の文言を選んで直し、「保存」を押す。
-        system: 直した文言だけを保存し、表示に反映する。
-      - actor: 直った文言を確かめ、「文言編集モード：ON」を押して OFF に戻す。
-        system: 編集欄を閉じ、読むだけの表示に戻す。
     expected: 直した文言が保存され、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-fix-error
@@ -127,15 +76,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-ui, tr-spec-error, tr-spec-fix]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューから「画面遷移」を開く。
-        system: 画面遷移図を表示する。
-      - actor: 画面遷移を書き換え、ユースケースの範囲にない画面遷移をシナリオに含めたまま保存する。
-        system: 直前の図を残したまま、画面の上部に構造エラーの一覧（場所と理由）を表示する。
-      - actor: 一覧で誤りの場所と理由を確かめ、範囲かシナリオを直して保存する。
-        system: 構造エラーの一覧を閉じ、直した内容を画面遷移図に反映する。
     expected: 直した画面遷移とシナリオが図に反映され、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-iterate
@@ -146,13 +86,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-suc, tr-edit-suc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューからシステムユースケースを開く。
-        system: まだシナリオで確かめていない遷移を図で色分けし、確かめた経路の数を表示する。
-      - actor: 色分けされた遷移をたどるシナリオを書き足して保存する。
-        system: 書き足したシナリオに合わせて、色分けと確かめた経路の数を更新する。
     expected: まだ確かめていなかった遷移をシナリオで確かめ、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-screen-spec
@@ -163,25 +96,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-sys-detail, tr-open-ui, tr-open-screen-spec, tr-open-other-screen, tr-back-ui-from-spec, tr-back-sys-detail, tr-nav-screen-spec, tr-edit-screen-spec]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューからシステムを開く。
-        system: システムユースケース図と一覧、ユーザーインターフェースの一覧を表示する。
-      - actor: 一覧からユーザーインターフェースを開く。
-        system: 画面遷移図と画面の一覧を表示する。
-      - actor: 画面の一覧から画面を選ぶ。
-        system: 画面イメージ、画面項目、操作、メッセージを表示する。
-      - actor: 操作の表から遷移先の画面を選ぶ。
-        system: 遷移先の画面の画面仕様を表示する。
-      - actor: パンくずから画面遷移へ戻る。
-        system: 画面遷移図と画面の一覧を表示する。
-      - actor: パンくずからシステムの画面へ戻る。
-        system: システムの画面を表示する。
-      - actor: サイドメニューで画面遷移の下に並ぶ画面から、書き足したい画面を選ぶ。
-        system: その画面の画面仕様を表示する。
-      - actor: 画面項目、入力チェック、メッセージを書き足し、画面イメージを差し替えて保存する。
-        system: 書いた内容と新しい画面イメージを画面仕様に反映する。
     expected: 画面仕様を書き足し、表示で確かめた状態で、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-check-confirm
@@ -192,19 +106,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-ui, tr-open-screen-spec, tr-open-ssc-from-spec, tr-open-spec-from-ssc, tr-back-ui-from-spec]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューから「画面遷移」を開く。
-        system: 画面遷移図と画面の一覧を表示する。
-      - actor: 画面の一覧から画面を選ぶ。
-        system: 画面項目の表に、入力チェックごとにそれを確かめるシナリオを表示する。
-      - actor: 入力チェックを確かめるシナリオを選ぶ。
-        system: シナリオの画面と操作の表に、違反する入力値と、そのとき出るメッセージを表示する。
-      - actor: 画面と操作の表から画面を選ぶ。
-        system: 選んだ画面の画面仕様を表示する。
-      - actor: パンくずから画面遷移へ戻る。
-        system: 画面遷移図を表示する。
     expected: どの入力チェックをどのシナリオで確かめるかが分かり、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-input-values
@@ -215,21 +116,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-suc, tr-open-ssc, tr-open-spec-from-ssc, tr-open-other-screen, tr-open-ssc-from-spec, tr-back-suc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューからシステムユースケースを開く。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
-      - actor: 一覧からシナリオを開く。
-        system: 図の下に、画面ごとの入力値と操作を並べた画面と操作の表を表示する。
-      - actor: 画面と操作の表から、値を入れる画面を選ぶ。
-        system: その画面の画面仕様を表示する。
-      - actor: 操作の表から遷移先の画面を選ぶ。
-        system: 遷移先の画面仕様を表示する。
-      - actor: その画面の入力チェックを確かめるシナリオを選ぶ。
-        system: 選んだシナリオを表示する。
-      - actor: システムユースケースの画面へ戻る。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
     expected: シナリオの入力値と画面項目の対応が分かり、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-check-coverage
@@ -240,23 +126,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-open-sys-detail, tr-open-ui, tr-open-ssc-from-ui, tr-open-spec-from-ssc, tr-back-ui-from-spec, tr-open-ssc-from-ui, tr-back-suc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: 一覧からシステムを開く。
-        system: ユーザーインターフェースの一覧を表示する。
-      - actor: 一覧からユーザーインターフェースを開く。
-        system: 画面の一覧の下に、入力チェックの確認状況を確かめた数とともに表示する。
-      - actor: 入力チェックの確認状況を開き、確かめているシナリオを選ぶ。
-        system: まだ確かめていない入力チェックを先頭に並べ、選んだシナリオを表示する。
-      - actor: 画面と操作の表から画面を選ぶ。
-        system: 画面仕様を表示する。
-      - actor: パンくずから画面遷移へ戻る。
-        system: 画面遷移図を表示する。
-      - actor: もう一度シナリオを選ぶ。
-        system: 選んだシナリオを表示する。
-      - actor: システムユースケースの画面へ戻る。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
     expected: まだ確かめていない入力チェックが分かり、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-screen-to-suc
@@ -267,19 +136,6 @@ scenarios:
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-ui, tr-open-screen-spec, tr-open-suc-from-spec, tr-open-ssc, tr-back-suc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューから「画面遷移」を開く。
-        system: 画面遷移図と画面の一覧を表示する。
-      - actor: 画面の一覧から変えたい画面を選ぶ。
-        system: その画面の画面仕様を表示する。
-      - actor: 「この画面を使うユーザーユースケース」の表からユースケースを選ぶ。
-        system: ユースケースが使う範囲を示した図とシナリオ一覧を表示する。
-      - actor: シナリオ一覧からシナリオを開く。
-        system: シナリオがたどる経路を図で強調し、手順を表示する。
-      - actor: たどる経路と手順を確かめ、システムユースケースの画面へ戻る。
-        system: システムユースケースの画面を表示する。
     expected: 画面を変えたときに影響するユースケースとシナリオが分かり、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-revisit-business
@@ -290,37 +146,16 @@ scenarios:
       - ライブ UI が起動している
     outcome: revisit-business
     path: [tr-nav-systems, tr-nav-sys-detail, tr-open-ui, tr-back-sys-detail, tr-open-suc, tr-back-buc-from-suc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューからシステムを開く。
-        system: ユーザーインターフェースの一覧を表示する。
-      - actor: 一覧からユーザーインターフェースを開く。
-        system: 画面遷移図と画面の一覧を表示する。
-      - actor: 業務の流れにない操作が要ると気づき、パンくずからシステムの画面へ戻る。
-        system: システムの画面を表示する。
-      - actor: その操作を使うシステムユースケースを開く。
-        system: システムユースケースの仕様と図、元になった作業を表示する。
-      - actor: 「使用元」のリンクから、元になったビジネスユースケースを開く。
-        system: ビジネスユースケースの仕様と BPMN 図を表示する。
-      - actor: 業務の流れや作業結果の不足を確かめ、業務の見直しへ戻ると判断する。
     expected: 作業結果「ビジネス見直し」で終わり、業務の設計へ戻る。
 
   - id: refine-system-direct-scenario
     name: シナリオを直接開いて直す
-    purpose: サイドメニューから目的のシステムシナリオを直接開き、手順と入力値を直して保存できることを確かめる。
+    purpose: サイドメニューから目的のシステムシナリオを直接開き、入力値と期待結果を直して保存できることを確かめる。
     preconditions:
       - 業務の仕様に構造エラーがない
       - ライブ UI が起動している
     outcome: completed
     path: [tr-nav-systems, tr-nav-ssc, tr-edit-ssc]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: サイドメニューでシステムユースケースの下を開き、直したいシステムシナリオを選ぶ。
-        system: 選んだシステムシナリオの経路を図で強調し、画面と操作の表、手順を表示する。
-      - actor: 手順と入力値を直して保存する。
-        system: 直した内容を手順と画面と操作の表に反映する。
     expected: 直したシステムシナリオが表示に反映され、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-cancel
@@ -331,10 +166,4 @@ scenarios:
       - ライブ UI が起動している
     outcome: cancelled
     path: [tr-nav-systems, tr-edit-systems]
-    steps:
-      - actor: サイドメニューから「システム」を開く。
-        system: システムの一覧を表示する。
-      - actor: システムを途中まで書いて保存する。
-        system: 書いた内容をシステムの一覧に反映する。
-      - actor: 詳細化を取りやめ、書きかけの内容を捨てる。
     expected: 作業結果「中止」で終わる。

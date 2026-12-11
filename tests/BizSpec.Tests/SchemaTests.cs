@@ -131,6 +131,8 @@ public sealed class SchemaTests
             "id: main\nname: Main\ninitial_screen: form\nscreens: [{id: form, name: Form}]\ntransitions: [{id: bad, from: form, to: '*', event: Close}]"));
         Assert.NotEmpty(YamlSchemaValidator.Validate("systems/orders/use-cases/process.yaml",
             "id: process\nname: Process\nkind: service\nrefines: process\nnodes: []\ntransitions: []\nscenarios: [{id: sc, name: S, outcome: ok, path: [go], steps: [{actor: ''}]}]"));
+        Assert.NotEmpty(YamlSchemaValidator.Validate("business/use-cases/order.yaml",
+            "id: order\nname: Order\nnodes: [{id: s, kind: start, terminate: true}, {id: e, kind: end, name: Done}]\ntransitions: [{id: go, from: s, to: e}]"));
         Assert.NotEmpty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
             "views: { other: { nodes: { a: { x: 0, y: 0 } } } }"));
         Assert.Empty(YamlSchemaValidator.Validate("layouts/class-diagram.yaml",
@@ -174,12 +176,12 @@ public sealed class SchemaTests
     }
 
     [Fact]
-    public void AnyOfFailureStillReportsSiblingUnknownPropertyErrors()
+    public void ConditionalBranchFailureStillReportsSiblingUnknownPropertyErrors()
     {
-        var yaml = "id: proc\nname: Proc\nkind: service\nrefines: proc\nnodes: []\ntransitions: []\nscenarios: [{id: sc, name: S, outcome: ok, path: [t1], steps: [{actor: '', extra: x}]}]\n";
-        var result = YamlSchemaValidator.Validate("systems/orders/use-cases/proc.yaml", yaml);
-        Assert.Contains(result, d => d.Element == "/scenarios/0/steps/0" && d.Message.Contains("anyOf"));
-        Assert.Contains(result, d => d.Element == "/scenarios/0/steps/0/extra" && d.Message.Contains("additionalProperties"));
+        var yaml = "id: order\nname: Order\nnodes: [{id: s, kind: start, terminate: true, extra: x}]\ntransitions: []\n";
+        var result = YamlSchemaValidator.Validate("business/use-cases/order.yaml", yaml);
+        Assert.Contains(result, d => d.Element == "/nodes/0/terminate");
+        Assert.Contains(result, d => d.Element == "/nodes/0/extra" && d.Message.Contains("additionalProperties"));
     }
 
     [Theory]
@@ -271,14 +273,22 @@ public sealed class SchemaTests
         Assert.Contains(svcRes, d => d.Element == "/nodes/1/description");
         Assert.Contains(svcRes, d => d.Element == "/nodes/2/name");
 
-        // scenario-step: 片方が有効でももう片方が空白のみは拒否
+        // 削除された steps / state_axes は未知キーとして拒否されること
         var stepRes = YamlSchemaValidator.Validate("systems/oms/use-cases/proc.yaml",
-            "id: proc\nname: Proc\nkind: service\nrefines: t1\nnodes: []\ntransitions: []\nscenarios: [{id: sc, name: S, outcome: ok, path: [t1], steps: [{actor: 操作する, system: '   '}]}]\n");
-        Assert.Contains(stepRes, d => d.Element == "/scenarios/0/steps/0/system");
+            "id: proc\nname: Proc\nkind: service\nrefines: t1\nnodes: []\ntransitions: []\nscenarios: [{id: sc, name: S, outcome: ok, path: [t1], steps: [{actor: 操作する}]}]\n");
+        Assert.Contains(stepRes, d => d.Element == "/scenarios/0/steps" && d.Message.Contains("additionalProperties"));
 
-        // state-axis: initial_state が任意項目として受理されること
-        var objRes = YamlSchemaValidator.Validate("business/objects.yaml",
-            "objects: [{id: req, name: 申請, state_axes: [{id: st, name: 状態, initial_state: draft, states: [{id: draft, name: 下書き}]}]}]\n");
-        Assert.Empty(objRes);
+        var stateRes = YamlSchemaValidator.Validate("business/objects.yaml",
+            "objects: [{id: req, name: 申請, state_axes: [{id: st, name: 状態, states: [{id: draft, name: 下書き}]}]}]\n");
+        Assert.Contains(stateRes, d => d.Element == "/objects/0/state_axes" && d.Message.Contains("additionalProperties"));
+
+        // decision_table と terminate: true がスキーマで受理されること
+        var dtRes = YamlSchemaValidator.Validate("business/tasks/credit.yaml",
+            "id: credit\nname: 与信\nkind: service\nactor: sys\ndecision_table: {conditions: [顧客区分], rules: [{id: r1, when: [既存], outcome: ok, excluded: 対象外理由}]}\noutcomes: [{id: ok, name: OK}]\n");
+        Assert.Empty(dtRes);
+
+        var termRes = YamlSchemaValidator.Validate("business/use-cases/flow.yaml",
+            "id: flow\nname: Flow\nnodes: [{id: s, kind: start}, {id: e, kind: end, name: 強制終了, terminate: true}]\ntransitions: [{id: go, from: s, to: e}]\n");
+        Assert.Empty(termRes);
     }
 }

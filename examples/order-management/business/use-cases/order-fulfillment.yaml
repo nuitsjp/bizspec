@@ -1,0 +1,114 @@
+id: order-fulfillment
+name: 受注から出荷まで
+summary: 営業担当が受注を登録して与信審査を通過したあと、在庫引当と帳票準備を並行して進め、両方揃った受注を出荷する。在庫不足になった場合は受注処理を全体終了する。
+trigger: 顧客から法人注文の依頼が届いた。
+preconditions:
+  - 顧客マスタと商品在庫が登録されている
+
+nodes:
+  - { id: start, kind: start }
+  - { id: n-register, kind: task, task: register-order }
+  - { id: n-credit, kind: task, task: credit-check }
+  - { id: n-approval, kind: task, task: manual-approval }
+  - { id: fork-prepare, kind: fork }
+  - { id: n-allocate, kind: task, task: allocate-stock }
+  - { id: n-invoice, kind: task, task: prepare-invoice }
+  - { id: join-ready, kind: join }
+  - { id: n-ship, kind: task, task: ship-order }
+  - id: end-shipped
+    kind: end
+    name: 出荷完了
+    postconditions:
+      - 商品が顧客へ発送され、出荷指示に出荷日が記録されている
+  - id: end-cancelled
+    kind: end
+    name: 登録中止
+    postconditions:
+      - 受注は登録されず処理が終わっている
+  - id: end-rejected
+    kind: end
+    name: 与信却下
+    postconditions:
+      - 与信却下により受注処理が終了している
+  - id: end-shortage
+    kind: end
+    name: 在庫不足
+    terminate: true
+    postconditions:
+      - 在庫不足により受注処理が全体終了している
+
+transitions:
+  - { id: t-start, from: start, to: n-register }
+  - { id: t-registered, from: n-register, outcome: registered, to: n-credit }
+  - { id: t-cancelled, from: n-register, outcome: cancelled, to: end-cancelled }
+  - { id: t-credit-approved, from: n-credit, outcome: approved, to: fork-prepare }
+  - { id: t-credit-approval, from: n-credit, outcome: needs-approval, to: n-approval }
+  - { id: t-credit-rejected, from: n-credit, outcome: rejected, to: end-rejected }
+  - { id: t-approval-approved, from: n-approval, outcome: approved, to: fork-prepare }
+  - { id: t-approval-rejected, from: n-approval, outcome: rejected, to: end-rejected }
+  - { id: t-fork-allocate, from: fork-prepare, to: n-allocate }
+  - { id: t-fork-invoice, from: fork-prepare, to: n-invoice }
+  - { id: t-stock-allocated, from: n-allocate, outcome: allocated, to: join-ready }
+  - { id: t-stock-shortage, from: n-allocate, outcome: shortage, to: end-shortage }
+  - { id: t-invoice-prepared, from: n-invoice, outcome: prepared, to: join-ready }
+  - { id: t-join-ship, from: join-ready, to: n-ship }
+  - { id: t-shipped, from: n-ship, outcome: shipped, to: end-shipped }
+
+scenarios:
+  - id: happy-auto-approved
+    name: 既存顧客の通常受注を出荷する
+    purpose: 既存顧客の100万円未満の受注が自動承認され、在庫引当と帳票準備の両方が完了して出荷完了になることを確かめる。
+    preconditions:
+      - 既存顧客の取引先と十分な有効在庫がある
+    rules:
+      - { task: credit-check, rule: r1 }
+    path: [t-start, t-registered, t-credit-approved, t-fork-allocate, t-fork-invoice, t-stock-allocated, t-invoice-prepared, t-join-ship, t-shipped]
+    expected: 自動承認のあと在庫引当と帳票準備が合流し、出荷が完了する。
+
+  - id: happy-manual-approved
+    name: 高額受注を上長承認のうえ出荷する
+    purpose: 既存顧客の100万円以上の受注が上長承認を通過し、在庫引当と帳票準備が合流して出荷完了になることを確かめる。
+    preconditions:
+      - 既存顧客の取引先と十分な有効在庫があり、承認者が承認判断する
+    rules:
+      - { task: credit-check, rule: r2 }
+    path: [t-start, t-registered, t-credit-approval, t-approval-approved, t-fork-allocate, t-fork-invoice, t-stock-allocated, t-invoice-prepared, t-join-ship, t-shipped]
+    expected: 上長承認のあと在庫引当と帳票準備が合流し、出荷が完了する。
+
+  - id: manual-approval-rejected
+    name: 上長審査で却下される
+    purpose: 新規顧客の中額受注が上長審査で却下されたとき、出荷準備に進まず与信却下で終了することを確かめる。
+    preconditions:
+      - 新規顧客から10万円以上100万円未満の注文が届き、承認者が却下判断する
+    rules:
+      - { task: credit-check, rule: r4 }
+    path: [t-start, t-registered, t-credit-approval, t-approval-rejected]
+    expected: 上長審査の却下により与信却下で終了する。
+
+  - id: auto-credit-rejected
+    name: 新規顧客の高額受注が自動却下される
+    purpose: 新規顧客の100万円以上の受注が自動与信審査で却下されたとき、与信却下で終了することを確かめる。
+    preconditions:
+      - 新規顧客から100万円以上の注文が届いている
+    rules:
+      - { task: credit-check, rule: r5 }
+    path: [t-start, t-registered, t-credit-rejected]
+    expected: 自動与信審査の却下により与信却下で終了する。
+
+  - id: stock-shortage-terminate
+    name: 在庫不足により全体終了する
+    purpose: 並行処理の在庫引当が在庫不足になったとき、帳票準備の完了を待たずに在庫不足で全体終了することを確かめる。
+    preconditions:
+      - 既存顧客の100万円未満の注文で、対象商品の有効在庫が注文数量を下回っている
+    rules:
+      - { task: credit-check, rule: r1 }
+    path: [t-start, t-registered, t-credit-approved, t-fork-allocate, t-fork-invoice, t-stock-shortage]
+    expected: 在庫不足により並行処理を含めて受注処理が全体終了する。
+
+  - id: register-cancelled
+    name: 受注登録を途中で中止する
+    purpose: 営業担当が受注登録を取りやめたとき、与信審査に進まず登録中止で終わることを確かめる。
+    preconditions:
+      - 受注登録画面を開いている
+    path: [t-start, t-cancelled]
+    expected: 受注は保存されず登録中止で終了する。

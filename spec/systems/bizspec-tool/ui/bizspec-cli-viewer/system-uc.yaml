@@ -58,6 +58,18 @@ items:
         object: system-use-case
         attribute: 事前条件
         type: 文字列の一覧
+      - id: postconditions
+        name: 事後条件（作業結果ごと）
+        kind: display
+        object: task-outcome
+        attribute: 事後条件
+        description: 詳細化する作業の各作業結果と事後条件を表示する。
+  - id: decision-table
+    name: 判断規則
+    kind: display
+    control: 表
+    object: decision-table
+    description: 詳細化する作業に判断表が書かれているとき、条件と結果、確認シナリオを表示する。
   - id: diagram
     name: 範囲付きステートマシン図またはアクティビティ図
     kind: display

@@ -141,7 +141,6 @@ public sealed class BusinessObject
     public List<ObjectAttribute> Attributes { get; set; } = [];
     public string? Extends { get; set; }
     public List<ObjectRelation> Relations { get; set; } = [];
-    public List<StateAxis> StateAxes { get; set; } = [];
     [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
@@ -160,20 +159,6 @@ public sealed class ObjectRelation
     public string? Multiplicity { get; set; }
 }
 
-public sealed class StateAxis
-{
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string? InitialState { get; set; }
-    public List<ObjectState> States { get; set; } = [];
-}
-
-public sealed class ObjectState
-{
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
-}
-
 public sealed class BusinessTask
 {
     public string Id { get; set; } = "";
@@ -184,6 +169,7 @@ public sealed class BusinessTask
     public List<string> Preconditions { get; set; } = [];
     public List<TaskObjectRef> Objects { get; set; } = [];
     public List<TaskOutcome> Outcomes { get; set; } = [];
+    public DecisionTable? DecisionTable { get; set; }
     [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
@@ -191,13 +177,6 @@ public sealed class TaskObjectRef
 {
     public string Object { get; set; } = "";
     public List<string> Access { get; set; } = [];
-    public List<StateRef> PreconditionStates { get; set; } = [];
-}
-
-public sealed class StateRef
-{
-    public string Axis { get; set; } = "";
-    public string State { get; set; } = "";
 }
 
 public sealed class TaskOutcome
@@ -205,14 +184,23 @@ public sealed class TaskOutcome
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public List<string> Postconditions { get; set; } = [];
-    public List<StateChange> StateChanges { get; set; } = [];
 }
 
-public sealed class StateChange
+/// <summary>作業の分岐根拠を表す判断規則（決定表）（ADR-64）。</summary>
+public sealed class DecisionTable
 {
-    public string Object { get; set; } = "";
-    public string Axis { get; set; } = "";
-    public string State { get; set; } = "";
+    public string? Name { get; set; }
+    public List<string> Conditions { get; set; } = [];
+    public List<DecisionRule> Rules { get; set; } = [];
+}
+
+public sealed class DecisionRule
+{
+    public string Id { get; set; } = "";
+    public List<string> When { get; set; } = [];
+    public string Outcome { get; set; } = "";
+    /// <summary>シナリオで確かめない理由（ADR-64）。指定すると判断規則確認の対象外として数える。</summary>
+    public string? Excluded { get; set; }
 }
 
 public sealed class ExcludedTransitionPair
@@ -243,7 +231,8 @@ public sealed class BusinessNode
     public string? Task { get; set; }
     public string? Name { get; set; }
     public List<string> Postconditions { get; set; } = [];
-    public List<StateChange> StateChanges { get; set; } = [];
+    /// <summary>並行分岐の他枝も含めて業務全体を終了する停止終点（BPMN停止終了イベント）（ADR-65）。</summary>
+    public bool Terminate { get; set; }
 }
 
 public sealed class BusinessTransition
@@ -254,6 +243,12 @@ public sealed class BusinessTransition
     public string To { get; set; } = "";
 }
 
+public sealed class BusinessScenarioRuleRef
+{
+    public string Task { get; set; } = "";
+    public string Rule { get; set; } = "";
+}
+
 public sealed class BusinessScenario
 {
     public string Id { get; set; } = "";
@@ -261,7 +256,7 @@ public sealed class BusinessScenario
     public string Purpose { get; set; } = "";
     public List<string> Preconditions { get; set; } = [];
     public List<string> Path { get; set; } = [];
-    public List<string> Steps { get; set; } = [];
+    public List<BusinessScenarioRuleRef> Rules { get; set; } = [];
     public string Expected { get; set; } = "";
 }
 
@@ -434,7 +429,7 @@ public sealed class SystemScenario
     public List<string> Preconditions { get; set; } = [];
     public string Outcome { get; set; } = "";
     public List<string> Path { get; set; } = [];
-    public List<SystemScenarioStep> Steps { get; set; } = [];
+    public List<string> Rules { get; set; } = [];
     public List<ScenarioInput> Inputs { get; set; } = [];
     public string Expected { get; set; } = "";
 }
@@ -452,10 +447,4 @@ public sealed class ScenarioInputValue
     public string Item { get; set; } = "";
     public string Value { get; set; } = "";
     public string? Violates { get; set; }
-}
-
-public sealed class SystemScenarioStep
-{
-    public string? Actor { get; set; }
-    public string? System { get; set; }
 }

@@ -1,0 +1,30 @@
+id: order-list
+items:
+  - id: new-order-button
+    name: 新規受注
+    kind: action
+    control: ボタン
+    transitions: [tr-open-form]
+  - id: order-table
+    name: 受注一覧表
+    kind: display
+    control: 表
+    items:
+      - id: col-order-no
+        name: 受注番号
+        kind: display
+        object: order
+        attribute: 受注番号
+        type: 文字列
+      - id: col-customer
+        name: 顧客コード
+        kind: display
+        object: customer
+        attribute: 顧客コード
+        type: 文字列
+      - id: col-amount
+        name: 合計金額
+        kind: display
+        object: order
+        attribute: 合計金額
+        type: 金額

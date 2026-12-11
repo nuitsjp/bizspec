@@ -48,7 +48,6 @@ public sealed class ConformanceTests
                         name: Normal
                         outcome: done
                         path: [complete]
-                        steps: [{ system: Complete processing }]
                     """);
             }
             var result = new ModelValidator().LoadAndValidate(root);
@@ -228,13 +227,6 @@ public sealed class ConformanceTests
                 objects:
                   - id: expense-request
                     name: 経費申請
-                    state_axes:
-                      - id: status
-                        name: 審査状態
-                        states:
-                          - { id: submitted, name: 申請済 }
-                          - { id: returned, name: 差戻し }
-                          - { id: approved, name: 承認済 }
                 """);
             Write("business/tasks/submit-expense.yaml", """
                 id: submit-expense
@@ -247,8 +239,8 @@ public sealed class ConformanceTests
                 outcomes:
                   - id: submitted
                     name: 提出完了
-                    state_changes:
-                      - { object: expense-request, axis: status, state: submitted }
+                    postconditions:
+                      - 経費申請が提出済みになっている
                 """);
             Write("business/tasks/review-expense.yaml", """
                 id: review-expense
@@ -258,17 +250,15 @@ public sealed class ConformanceTests
                 objects:
                   - object: expense-request
                     access: [read, update]
-                    precondition_states:
-                      - { axis: status, state: submitted }
                 outcomes:
                   - id: approved
                     name: 承認
-                    state_changes:
-                      - { object: expense-request, axis: status, state: approved }
+                    postconditions:
+                      - 経費申請が承認済みになっている
                   - id: returned
                     name: 差戻し
-                    state_changes:
-                      - { object: expense-request, axis: status, state: returned }
+                    postconditions:
+                      - 経費申請が申請者へ差し戻されている
                 """);
             Write("business/use-cases/approve-expense.yaml", """
                 id: approve-expense
@@ -303,9 +293,9 @@ public sealed class ConformanceTests
             Assert.Equal(0, coverage.UncoveredPairs);
 
             var html = new SingleFileHtmlBuilder().BuildDocument(model, isDevMode: false);
-            Assert.Contains("経費申請（審査状態：申請済）", html);
-            Assert.Contains("経費申請（審査状態：差戻し）", html);
-            Assert.Contains("経費申請（審査状態：承認済）", html);
+            Assert.Contains("経費申請が提出済みになっている", html);
+            Assert.Contains("経費申請が申請者へ差し戻されている", html);
+            Assert.Contains("経費申請が承認済みになっている", html);
             Assert.Contains("申請者", html);
             Assert.Contains("承認者", html);
         }
@@ -402,7 +392,6 @@ public sealed class ConformanceTests
                     name: 在庫を引当てる
                     outcome: ok
                     path: [open-detail, refresh, reserve]
-                    steps: [{ actor: 一覧から開いて引当てる }]
                 """);
             Write("systems/oms/use-cases/confirm-order.yaml", """
                 id: confirm-order
@@ -417,7 +406,6 @@ public sealed class ConformanceTests
                     name: 受注を確定する
                     outcome: ok
                     path: [open-detail, confirm]
-                    steps: [{ actor: 一覧から開いて確定する }]
                 """);
             Write("systems/oms/use-cases/check-credit.yaml", """
                 id: check-credit
@@ -439,7 +427,6 @@ public sealed class ConformanceTests
                     name: 再試行後に承認
                     outcome: ok
                     path: [t1, t2, retry, t2, pass]
-                    steps: [{ system: 一時障害後に再試行して承認する }]
                 """);
 
             var result = new ModelValidator().LoadAndValidate(root);
@@ -572,108 +559,54 @@ public sealed class ConformanceTests
     }
 
     [Fact]
-    public void InitialStateAndPreconditionState_CountTowardStateReachability()
+    public void OrderManagementExampleModel_ValidatesCleanlyWithFullCoverageAndExports()
     {
-        var model = new BizSpecModel
+        var cur = new DirectoryInfo(AppContext.BaseDirectory);
+        string? exampleDir = null;
+        while (cur is not null)
         {
-            Manifest = new() { SchemaVersion = "0.1", Name = "StateReach" },
-            Actors = [new() { Id = "staff", Name = "担当者" }],
-            Objects =
-            [
-                new()
-                {
-                    Id = "req",
-                    Name = "申請",
-                    StateAxes =
-                    [
-                        new()
-                        {
-                            Id = "status",
-                            Name = "状態",
-                            InitialState = "draft",
-                            States =
-                            [
-                                new() { Id = "draft", Name = "下書き" },
-                                new() { Id = "submitted", Name = "申請済み" },
-                                new() { Id = "approved", Name = "承認済み" },
-                            ],
-                        },
-                    ],
-                },
-            ],
-            Tasks =
-            [
-                new()
-                {
-                    Id = "submit",
-                    Name = "申請する",
-                    Kind = "manual",
-                    Actor = "staff",
-                    Objects = [new() { Object = "req", Access = ["create", "update"] }],
-                    Outcomes =
-                    [
-                        new()
-                        {
-                            Id = "ok",
-                            Name = "申請完了",
-                            StateChanges = [new() { Object = "req", Axis = "status", State = "submitted" }],
-                        },
-                    ],
-                },
-                new()
-                {
-                    Id = "approve",
-                    Name = "承認する",
-                    Kind = "manual",
-                    Actor = "staff",
-                    Objects =
-                    [
-                        new()
-                        {
-                            Object = "req",
-                            Access = ["read", "update"],
-                            PreconditionStates = [new() { Axis = "status", State = "submitted" }],
-                        },
-                    ],
-                    Outcomes =
-                    [
-                        new()
-                        {
-                            Id = "ok",
-                            Name = "承認",
-                            StateChanges = [new() { Object = "req", Axis = "status", State = "approved" }],
-                        },
-                    ],
-                },
-            ],
-            BusinessUseCases =
-            [
-                new()
-                {
-                    Id = "flow",
-                    Name = "申請承認",
-                    Nodes =
-                    [
-                        new() { Id = "s", Kind = "start" },
-                        new() { Id = "t1", Kind = "task", Task = "submit" },
-                        new() { Id = "t2", Kind = "task", Task = "approve" },
-                        new() { Id = "e", Kind = "end", Name = "完了" },
-                    ],
-                    Transitions =
-                    [
-                        new() { Id = "tr1", From = "s", To = "t1" },
-                        new() { Id = "tr2", From = "t1", To = "t2", Outcome = "ok" },
-                        new() { Id = "tr3", From = "t2", To = "e", Outcome = "ok" },
-                    ],
-                    Scenarios = [new() { Id = "sc1", Name = "正常", Path = ["tr1", "tr2", "tr3"] }],
-                },
-            ],
-            Systems = [],
-        };
+            var candidate = Path.Combine(cur.FullName, "examples", "order-management");
+            if (File.Exists(Path.Combine(candidate, "bizspec.yaml")))
+            {
+                exampleDir = candidate;
+                break;
+            }
+            cur = cur.Parent;
+        }
+        Assert.NotNull(exampleDir);
 
-        var cross = CoverageEvaluator.EvaluateBusinessCrossCoverage(model);
-        Assert.Equal(3, cross.TotalStates);
-        Assert.Equal(3, cross.CoveredStates);
-        Assert.Contains(cross.ObjectStates, s => s.StateName == "下書き" && s.IsInitial && s.Covered);
+        var res = new ModelValidator().LoadAndValidate(exampleDir!);
+        Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
+        Assert.Empty(res.Warnings);
+        Assert.Empty(res.Infos);
+
+        var model = res.Model!;
+        var product = CoverageEvaluator.EvaluateProductCoverage(model);
+        Assert.Equal(product.TotalTransitions, product.CoveredTransitions);
+        Assert.Equal(product.EffectiveTotalPairs, product.CoveredPairs);
+
+        var inputCov = CoverageEvaluator.EvaluateInputValidationCoverage(model);
+        Assert.Equal(3, inputCov.Covered);
+        Assert.Equal(3, inputCov.EffectiveTotal);
+
+        var ruleCov = CoverageEvaluator.EvaluateDecisionRuleCoverage(model);
+        Assert.Equal(6, ruleCov.Entries.Count);
+        Assert.Equal(5, ruleCov.Covered);
+        Assert.Equal(1, ruleCov.Excluded);
+        Assert.Equal(0, ruleCov.Uncovered);
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(model, isDevMode: false);
+        Assert.Contains("data-route=\"/tests\"", html);
+        Assert.Contains("data-route=\"/tests/business/order-fulfillment\"", html);
+        Assert.Contains("data-route=\"/tests/systems/order-sys/credit-check\"", html);
+        Assert.Contains("class=\"fk\"", html); // BPMN Terminate End Event inner filled circle
+        Assert.Contains("判断規則", html);
+        Assert.Contains("対象外・省略理由の一覧", html);
+
+        var csv = TestCaseCsvBuilder.Build(model);
+        Assert.Contains("business/order-fulfillment/happy-auto-approved", csv);
+        Assert.Contains("business/order-fulfillment/stock-shortage-terminate", csv);
+        Assert.Contains("order-sys/register-order/register-validation-recovery", csv);
+        Assert.Contains("order-sys/credit-check/new-over-1m", csv);
     }
 }

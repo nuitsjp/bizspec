@@ -663,9 +663,31 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<dt>概要</dt><dd>{Editable(suc.Summary, suc.SourceFile, ["summary"], isDevMode)}</dd>");
         sb.Append($"<dt>きっかけ</dt><dd>{Editable(suc.Trigger, suc.SourceFile, ["trigger"], isDevMode)}</dd>");
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(suc.Preconditions, suc.SourceFile, ["preconditions"], isDevMode)}</dd>");
+        // 詳細化元作業の作業結果ごとの事後条件を引き継いで表示する（ADR-62）
+        sb.Append("<dt>事後条件</dt><dd><ul class=\"post-groups\">");
+        foreach (var oc in task.Outcomes)
+        {
+            sb.Append($"<li><b>{Editable(oc.Name, task.SourceFile, ["outcomes", $"id={oc.Id}", "name"], isDevMode)}</b>");
+            if (oc.Postconditions.Count == 1)
+            {
+                sb.Append($"：{Editable(oc.Postconditions[0], task.SourceFile, ["outcomes", $"id={oc.Id}", "postconditions", "0"], isDevMode)}");
+            }
+            else if (oc.Postconditions.Count > 1)
+            {
+                sb.Append("<ul class=\"post-sub\">");
+                for (var i = 0; i < oc.Postconditions.Count; i++)
+                {
+                    sb.Append($"<li>{Editable(oc.Postconditions[i], task.SourceFile, ["outcomes", $"id={oc.Id}", "postconditions", i.ToString()], isDevMode)}</li>");
+                }
+                sb.Append("</ul>");
+            }
+            sb.Append("</li>");
+        }
+        sb.Append("</ul></dd>");
         sb.Append("</dl>");
 
-        var statusBar = RenderCoverageBadges(coverage);
+        var taskRuleCov = task.DecisionTable is not null ? ctx.DecisionRuleCoverage.ForTask(task.Id) : null;
+        var statusBar = RenderCoverageBadges(coverage, taskRuleCov);
 
         if (suc.Kind == "service" && preparedActivity is not null)
         {
@@ -683,6 +705,11 @@ public sealed partial class SingleFileHtmlBuilder
                     useSharedMarkers: true,
                     screenRoutePrefix: $"#/systems/{sys.Id}/ui/{targetUi.Id}/screens/"),
                 statusBar));
+        }
+
+        if (task.DecisionTable is not null && taskRuleCov is not null)
+        {
+            sb.Append(RenderDecisionTableSection(task, taskRuleCov, isDevMode));
         }
 
         // Clean scenario index table -> navigates to dedicated scenario page
@@ -777,7 +804,8 @@ public sealed partial class SingleFileHtmlBuilder
         var sc = suc.Scenarios[index];
         var isDevMode = ctx.IsDevMode;
         var task = ctx.Analysis.TasksById[suc.Refines];
-        var ocName = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, sc.Outcome, StringComparison.Ordinal))?.Name ?? sc.Outcome;
+        var outcomeObj = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, sc.Outcome, StringComparison.Ordinal));
+        var ocName = outcomeObj?.Name ?? sc.Outcome;
 
         var baseHref = $"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}";
         var parentHref = baseHref;
@@ -824,41 +852,49 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("<dl class=\"facts\">");
         sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, suc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
         sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, suc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
+        if (sc.Rules.Count > 0 && task.DecisionTable is not null)
+        {
+            sb.Append($"<dt>確認する判断規則</dt><dd>{RenderSystemScenarioRuleSummary(task, sc)}</dd>");
+        }
+        sb.Append($"<dt>テスト仕様</dt><dd><a href=\"#/tests/systems/{SvgHelper.Esc(sys.Id)}/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}のシステムユースケーステストを開く →</a></dd>");
         sb.Append("</dl>");
 
         sb.Append(RenderDiagramCard(sysFrameTitle, diagramSvg, ""));
 
         if (suc.Kind == "user" && targetUi is not null)
         {
-            sb.Append(RenderScenarioScreenSteps(ctx, sys, targetUi, sc, suc.SourceFile));
+            sb.Append("<h2>手順（画面と操作）</h2>");
+            sb.Append(RenderScenarioScreenStepsTable(ctx, sys, targetUi, sc, suc.SourceFile, isDevMode));
+        }
+        else if (suc.Kind == "service")
+        {
+            sb.Append("<h2>手順（処理の流れ）</h2>");
+            sb.Append(RenderServiceScenarioStepsTable(ctx, suc, task, sc));
         }
 
-        sb.Append("<h2>手順と期待結果</h2>");
+        sb.Append("<h2>期待結果と終わり方</h2>");
         sb.Append("<dl class=\"facts\">");
-        sb.Append("<dt>手順</dt><dd>");
-        sb.Append(RenderSystemScenarioStepsTable(sc, suc.SourceFile, isDevMode));
-        sb.Append("</dd>");
         sb.Append($"<dt>期待結果</dt><dd>{Editable(sc.Expected, suc.SourceFile, ["scenarios", $"id={sc.Id}", "expected"], isDevMode)}</dd>");
-        sb.Append($"<dt>終わり方</dt><dd>作業結果「{SvgHelper.Esc(ocName)}」</dd>");
+        sb.Append($"<dt>終わり方</dt><dd>{RenderSystemEndingWithPostconditions(outcomeObj, ocName)}</dd>");
         sb.Append("</dl>");
         sb.Append("</section>");
         return sb.ToString();
     }
 
-    // シナリオが通る画面遷移ごとに、その時点の画面・入力値・操作の画面項目・遷移先を並べる（ADR-45）
-    private static string RenderScenarioScreenSteps(
+    // シナリオが通る画面遷移ごとに、画面・入力値・操作項目・イベント・システムの振る舞い・遷移先を並べる（ADR-46、ADR-62）
+    private static string RenderScenarioScreenStepsTable(
         HtmlRenderContext ctx,
         SystemDefinition sys,
         UserInterface ui,
         SystemScenario sc,
-        string sourceFile)
+        string sourceFile,
+        bool isDevMode)
     {
         var uiGraph = ctx.Analysis.GetUiGraph(ui);
         var inputAnalysis = ctx.Analysis.AnalyzeScenarioInputs(sc, ui);
         var steps = ScenarioInputAnalyzer.ScreenSteps(sc, uiGraph, inputAnalysis);
         if (steps is null) return "";
         var screensById = uiGraph.ScreensById;
-        var isDevMode = ctx.IsDevMode;
 
         string ScreenCell(string? id) =>
             id is null ? "任意の画面" : screensById.TryGetValue(id, out var screen) ? ScreenLink(sys, ui, screen) : SvgHelper.Esc(id);
@@ -886,6 +922,23 @@ public sealed partial class SingleFileHtmlBuilder
             return cellSb.ToString();
         }
 
+        string BehaviorCell(ScenarioScreenStep step)
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(step.Transition.Effect))
+            {
+                parts.Add(SvgHelper.Esc(step.Transition.Effect!));
+            }
+            foreach (var x in step.Inputs)
+            {
+                if (x.ViolatedMessage is { } m)
+                {
+                    parts.Add($"メッセージ「{SvgHelper.Esc(m.Text)}」を表示する");
+                }
+            }
+            return parts.Count == 0 ? "—" : string.Join("<br>", parts);
+        }
+
         var rows = steps.Select(step => new[]
         {
             $"<span class=\"nowrap\">{step.Step + 1}</span>",
@@ -893,33 +946,66 @@ public sealed partial class SingleFileHtmlBuilder
             InputCell(step),
             step.OperationItems.Count == 0 ? "—" : SvgHelper.Esc(string.Join("、", step.OperationItems.Select(i => i.Name))),
             SvgHelper.Esc(step.Transition.Event),
+            BehaviorCell(step),
             step.StaysOnScreen ? "現在画面を維持" : ScreenCell(step.Transition.To),
         });
-        var sb = new StringBuilder();
-        sb.Append("<h2>画面と操作</h2>");
-        sb.Append(RenderTable(["#", "画面", "入力値", "操作の画面項目", "アクターの操作・イベント", "遷移先"], rows));
-        return sb.ToString();
+        return RenderTable(["#", "画面", "入力値", "操作の画面項目", "アクターの操作・イベント", "システムの振る舞い", "遷移先"], rows);
     }
 
-    private static string RenderSystemScenarioStepsTable(SystemScenario sc, string sourceFile, bool isDevMode)
+    private static string RenderServiceScenarioStepsTable(
+        HtmlRenderContext ctx,
+        SystemUseCase suc,
+        BusinessTask task,
+        SystemScenario sc)
     {
-        if (sc.Steps.Count == 0) return "—";
-        var sb = new StringBuilder();
-        sb.Append("<div class=\"tbl\"><table class=\"step-table\"><thead><tr>");
-        sb.Append("<th class=\"step-num\">#</th><th class=\"step-col\">アクター</th><th class=\"step-col\">システム</th>");
-        sb.Append("</tr></thead><tbody>");
-        for (var i = 0; i < sc.Steps.Count; i++)
+        var graph = ctx.Analysis.GetServiceGraph(suc);
+        var outcomeNames = task.Outcomes.ToDictionary(o => o.Id, o => o.Name, StringComparer.Ordinal);
+        string NodeName(string id) =>
+            graph.Nodes.TryGetValue(id, out var n)
+                ? n.FormatDisplayName(outcomeNames, includeEndOutcome: true)
+                : id;
+
+        var rows = new List<string[]>(sc.Path.Count);
+        for (var i = 0; i < sc.Path.Count; i++)
         {
-            var step = sc.Steps[i];
-            var actorHtml = string.IsNullOrWhiteSpace(step.Actor) && !isDevMode
-                ? "<span class=\"step-empty\">—</span>"
-                : Editable(step.Actor ?? "", sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "actor"], isDevMode);
-            var systemHtml = string.IsNullOrWhiteSpace(step.System) && !isDevMode
-                ? "<span class=\"step-empty\">—</span>"
-                : Editable(step.System ?? "", sourceFile, ["scenarios", $"id={sc.Id}", "steps", i.ToString(), "system"], isDevMode);
-            sb.Append($"<tr><td class=\"step-num\">{i + 1}</td><td>{actorHtml}</td><td>{systemHtml}</td></tr>");
+            if (!graph.Transitions.TryGetValue(sc.Path[i], out var tr)) continue;
+            var fromName = NodeName(tr.From);
+            var guardText = string.IsNullOrWhiteSpace(tr.Guard) ? "—" : SvgHelper.Esc(tr.Guard!);
+            var toName = NodeName(tr.To);
+            var detail = SvgHelper.Esc(toName);
+            if (graph.Nodes.TryGetValue(tr.To, out var toNode) && toNode.Kind == "action" && !string.IsNullOrWhiteSpace(toNode.Description))
+            {
+                detail = $"<b>{SvgHelper.Esc(toName)}</b><br><span class=\"note-inline\">{SvgHelper.Esc(toNode.Description!)}</span>";
+            }
+            rows.Add([$"<span class=\"nowrap\">{i + 1}</span>", SvgHelper.Esc(fromName), guardText, detail]);
         }
-        sb.Append("</tbody></table></div>");
-        return sb.ToString();
+        return RenderTable(["#", "処理・分岐", "条件", "次の処理・内容"], rows);
+    }
+
+    private static string RenderSystemScenarioRuleSummary(BusinessTask task, SystemScenario sc)
+    {
+        if (task.DecisionTable is not { } table) return "—";
+        var outcomeNames = task.Outcomes.ToFirstById(o => o.Id);
+        var rulesById = table.Rules.ToFirstById(r => r.Id);
+        var items = new List<string>(sc.Rules.Count);
+        foreach (var rid in sc.Rules)
+        {
+            if (!rulesById.TryGetValue(rid, out var rule)) continue;
+            var ocName = outcomeNames.TryGetValue(rule.Outcome, out var oc) ? oc.Name : rule.Outcome;
+            items.Add($"<li>{SvgHelper.Esc(TestCaseCsvBuilder.FormatRuleSummary(table, rule, ocName))}</li>");
+        }
+        return items.Count == 0 ? "—" : $"<ul class=\"plain\">{string.Concat(items)}</ul>";
+    }
+
+    private static string RenderSystemEndingWithPostconditions(TaskOutcome? outcome, string ocName)
+    {
+        var head = $"作業結果「<b>{SvgHelper.Esc(ocName)}</b>」";
+        if (outcome is null || outcome.Postconditions.Count == 0) return head;
+        if (outcome.Postconditions.Count == 1)
+        {
+            return $"{head}<br><span class=\"note-inline\">事後条件：{SvgHelper.Esc(outcome.Postconditions[0])}</span>";
+        }
+        var items = string.Concat(outcome.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p)}</li>"));
+        return $"{head}<div class=\"note-inline\">事後条件：</div><ul class=\"post-sub\">{items}</ul>";
     }
 }

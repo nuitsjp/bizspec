@@ -1,0 +1,55 @@
+id: order-form
+items:
+  - id: customer-code
+    name: 顧客コード
+    kind: input
+    control: テキスト入力
+    object: customer
+    attribute: 顧客コード
+    type: 文字列
+    validations:
+      - id: customer-code-required
+        rule: 必須入力
+        message: err-customer-required
+  - id: total-amount
+    name: 合計金額
+    kind: input
+    control: 数値入力
+    object: order
+    attribute: 合計金額
+    type: 金額
+    validations:
+      - id: total-amount-positive
+        rule: 1円以上であること
+        message: err-amount-positive
+  - id: shipping-address
+    name: 配送先住所
+    kind: input
+    control: テキスト入力
+    object: order
+    attribute: 配送先住所
+    type: 文字列
+    validations:
+      - id: shipping-address-required
+        rule: 必須入力
+        message: err-address-required
+  - id: submit-button
+    name: 登録
+    kind: action
+    control: ボタン
+    transitions: [tr-submit-ok, tr-submit-err]
+  - id: cancel-button
+    name: 中止
+    kind: action
+    control: ボタン
+    transitions: [tr-cancel-form]
+messages:
+  - id: err-customer-required
+    text: 顧客コードを入力してください。
+    condition: 顧客コードが未入力のまま登録を押したとき
+  - id: err-amount-positive
+    text: 合計金額は1円以上で入力してください。
+    condition: 合計金額が0円以下のまま登録を押したとき
+  - id: err-address-required
+    text: 配送先住所を入力してください。
+    condition: 配送先住所が未入力のまま登録を押したとき

@@ -2,8 +2,8 @@
 
 業務をモデルとして記述し、「このシステムで業務が回ることを、どこまで確かめれば十分と言えるか」を決定論的に測るためのツールセットです。
 
-> 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力）
-> C#（.NET 10+）による CLI（`validate` / `serve` / `export` / `export-tests`）を実装し、`spec/` に置いた bizspec 自身の論理モデル（SSOT）に対して動作を確認しています。
+> 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力・抽象テストケース書き出し）
+> C#（.NET 10+）による CLI（`validate` / `serve` / `export` / `export-tests`）を実装し、`spec/` の自己記述モデルおよび `examples/order-management/` の実業務参考モデルに対して動作を確認しています。
 
 ## 使い方
 
@@ -22,8 +22,11 @@ mise run spec:serve
 # 配布用・単一自己完結HTMLの書き出し（1ファイルで共有可能）
 mise run spec:export
 
-# システムシナリオを抽象テストケースの CSV（out/test-cases.csv）に書き出す
+# ビジネスとシステムのシナリオを抽象テストケースの CSV（out/test-cases.csv）に書き出す
 mise run spec:tests
+
+# 実業務の参考モデル（examples/order-management）をライブ開発モードで起動する
+mise run example:serve
 
 # 自己モデルの画面イメージをライブ UI から撮り直す（package.json で固定した playwright-cli を導入して使う）
 mise run spec:screens
@@ -63,5 +66,6 @@ mise run ci
 | [モデルの記述・検証・保存](docs/model-validation.md) | JSON Schemaの適用、エディター補完、経路解釈、保存時の検証と競合検出 |
 | [レビューチェックリスト](docs/review-checklist.md) | 仕様書・モデル・図の点検項目 |
 | [bizspec自身の論理モデル](spec/bizspec.yaml) | bizspecの記述形式で作成したbizspec自身のSSOT（概念の定義・クラス図・仕様書記述例） |
+| [法人受注・出荷管理の参考モデル](examples/order-management/bizspec.yaml) | 決定表・並列処理の全体終了・画面入力チェック・複数システムを含む実業務の参考モデル |
 
 文書の中で、決定していない事項には【提案】【未決】と書いています。表記のないものは決定済みです。

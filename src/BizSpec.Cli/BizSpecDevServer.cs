@@ -176,6 +176,21 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             return Results.File(bytes, "text/html; charset=utf-8", $"{safeName}-spec.html");
         });
 
+        app.MapGet("/api/export-tests", () =>
+        {
+            var (result, lastValid, lastValidAnalysis, _) = GetState();
+            var target = result.IsValid ? result.Model : lastValid;
+            var analysis = result.IsValid ? result.Analysis : lastValidAnalysis;
+            if (target is null)
+            {
+                return Results.Problem("有効な論理モデルがないためテストケース CSV を書き出せません。", statusCode: 400);
+            }
+            var csv = TestCaseCsvBuilder.Build(target, analysis);
+            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetBytes(csv);
+            var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
+            return Results.File(bytes, "text/csv; charset=utf-8", $"{safeName}-test-cases.csv");
+        });
+
         app.MapPost("/api/edit", async (HttpContext ctx) =>
         {
             var (req, parseError) = await TryReadJsonBodyAsync<YamlEditRequest>(ctx);

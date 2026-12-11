@@ -1,0 +1,17 @@
+id: prepare-invoice
+name: 納品書と請求書を準備する
+kind: manual
+actor: sales-rep
+summary: 出荷に同梱する納品書と顧客宛ての請求書を作成する。
+preconditions:
+  - 受注の与信が承認されている
+objects:
+  - object: customer
+    access: [read]
+  - object: order
+    access: [read]
+outcomes:
+  - id: prepared
+    name: 準備完了
+    postconditions:
+      - 納品書と請求書が準備されている

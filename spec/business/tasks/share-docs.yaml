@@ -2,7 +2,7 @@ id: share-docs
 name: 仕様書と図の共有
 kind: user
 actor: developer
-summary: 関係者がブラウザーだけで読める仕様書（図と網羅状況を含む）を書き出す。表示を確かめてから関係者へ渡し、レビューを依頼する。
+summary: 関係者がブラウザーだけで読める仕様書（図・テスト仕様・網羅状況を含む）と抽象テストケースの CSV を書き出す。表示を確かめてから関係者へ渡し、レビューを依頼する。
 preconditions:
   - 仕様に構造エラーがなく、網羅状況を確かめ終えている
 objects:
@@ -14,9 +14,11 @@ objects:
     access: [read]
   - object: spec-docs
     access: [create, update]
+  - object: test-cases
+    access: [create, update]
 outcomes:
   - id: shared
     name: 共有済み
     postconditions:
-      - 最新の仕様を載せた仕様書が書き出されている
+      - 最新の仕様とテスト仕様を載せた仕様書および抽象テストケースが書き出されている
       - 関係者が仕様書を読める状態になっている

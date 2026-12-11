@@ -79,60 +79,47 @@ public sealed record UseCaseCoverageReport
     }
 }
 
-public sealed record ObjectDefUseEntry(
-    string ObjectId,
-    string ObjectName,
-    string WriterTaskId,
-    string WriterTaskName,
-    string ReaderTaskId,
-    string ReaderTaskName,
-    string BusinessUseCaseName,
-    bool Covered,
-    IReadOnlyList<string> CoveredByScenarios,
-    IReadOnlyList<CoverageLinkRef>? BusinessUseCaseLinks = null,
-    IReadOnlyList<CoverageLinkRef>? CoveredByLinks = null);
-
-public sealed record ObjectStateReachEntry(
-    string ObjectName,
-    string AxisName,
-    string StateName,
-    bool Covered,
-    IReadOnlyList<string> CoveredByScenarios,
-    bool IsInitial = false,
-    string? ObjectId = null,
-    IReadOnlyList<CoverageLinkRef>? CoveredByLinks = null);
-
-public sealed record BusinessCrossCoverageReport
+/// <summary>
+/// 作業の判断規則（決定表）のルール1件と、それを確かめるシナリオ（ADR-64）。
+/// 確認シナリオがあれば確認済み、なくて理由付きで対象外にしていれば対象外、どちらでもなければ未確認とする。
+/// </summary>
+public sealed record DecisionRuleEntry(
+    BusinessTask Task,
+    DecisionTable Table,
+    DecisionRule Rule,
+    int RuleIndex,
+    string OutcomeName,
+    IReadOnlyList<CoverageLinkRef> ConfirmedBy)
 {
-    public IReadOnlyList<ObjectDefUseEntry> DefUsePairs { get; }
-    public IReadOnlyList<ObjectStateReachEntry> ObjectStates { get; }
+    public PairCoverageStatus Status =>
+        ConfirmedBy.Count > 0 ? PairCoverageStatus.Covered
+        : !string.IsNullOrWhiteSpace(Rule.Excluded) ? PairCoverageStatus.Excluded
+        : PairCoverageStatus.Uncovered;
+}
 
-    public int CoveredDefUse { get; }
-    public int TotalDefUse => DefUsePairs.Count;
-    public int CoveredStates { get; }
-    public int TotalStates => ObjectStates.Count;
+public sealed record DecisionRuleCoverageReport
+{
+    public IReadOnlyList<DecisionRuleEntry> Entries { get; }
+    public int Covered { get; }
+    public int Excluded { get; }
+    public int Uncovered => EffectiveTotal - Covered;
+    public int EffectiveTotal => Entries.Count - Excluded;
 
-    public BusinessCrossCoverageReport(
-        IReadOnlyList<ObjectDefUseEntry> DefUsePairs,
-        IReadOnlyList<ObjectStateReachEntry> ObjectStates)
+    public DecisionRuleCoverageReport(IReadOnlyList<DecisionRuleEntry> Entries)
     {
-        this.DefUsePairs = DefUsePairs;
-        this.ObjectStates = ObjectStates;
-
-        var covDefUse = 0;
-        foreach (var p in DefUsePairs)
+        this.Entries = Entries;
+        int cov = 0, ex = 0;
+        foreach (var e in Entries)
         {
-            if (p.Covered) covDefUse++;
+            if (e.Status == PairCoverageStatus.Covered) cov++;
+            else if (e.Status == PairCoverageStatus.Excluded) ex++;
         }
-        CoveredDefUse = covDefUse;
-
-        var covStates = 0;
-        foreach (var s in ObjectStates)
-        {
-            if (s.Covered) covStates++;
-        }
-        CoveredStates = covStates;
+        Covered = cov;
+        Excluded = ex;
     }
+
+    public DecisionRuleCoverageReport ForTask(string taskId) =>
+        new(Entries.Where(e => string.Equals(e.Task.Id, taskId, StringComparison.Ordinal)).ToList());
 }
 
 /// <summary>
@@ -413,278 +400,102 @@ public static class CoverageEvaluator
         }
     }
 
-    public static BusinessCrossCoverageReport EvaluateBusinessCrossCoverage(BizSpecModel model) =>
-        EvaluateBusinessCrossCoverage(new ModelAnalysisContext(model));
+    /// <summary>
+    /// 作業の判断規則（決定表）のルール行ごとに、確認シナリオ（システムシナリオ・ビジネスシナリオ）を集計する（ADR-64）。
+    /// </summary>
+    public static DecisionRuleCoverageReport EvaluateDecisionRuleCoverage(BizSpecModel model) =>
+        EvaluateDecisionRuleCoverage(new ModelAnalysisContext(model));
 
-    internal static BusinessCrossCoverageReport EvaluateBusinessCrossCoverage(ModelAnalysisContext context)
+    internal static DecisionRuleCoverageReport EvaluateDecisionRuleCoverage(ModelAnalysisContext context)
     {
         var model = context.Model;
-        var tasksById = context.TasksById;
-        var objectsById = context.ObjectsById;
-        var orderedBucs = model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal).ToList();
+        var confirmedByRule = new Dictionary<(string TaskId, string RuleId), UniqueScenarioList>();
 
-        var bucAnalyses = new List<(
-            BusinessUseCase Buc,
-            BusinessFlowGraph Graph,
-            HashSet<string> TaskIds,
-            List<(BusinessScenario Scenario, ScenarioFlowAnalysis Analysis)> Scenarios)>(orderedBucs.Count);
+        void Record(string taskId, string ruleId, string key, string name, string route)
+        {
+            var mapKey = (taskId, ruleId);
+            if (!confirmedByRule.TryGetValue(mapKey, out var bucket))
+            {
+                bucket = new UniqueScenarioList();
+                confirmedByRule[mapKey] = bucket;
+            }
+            bucket.Add(key, name, route);
+        }
 
-        var bucsByTaskId = new Dictionary<string, List<BusinessUseCase>>(StringComparer.Ordinal);
-        var scenarioNameBucs = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        // システムシナリオによる確認
+        foreach (var sys in model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal))
+        {
+            foreach (var suc in sys.SystemUseCases.OrderBy(u => u.Id, StringComparer.Ordinal))
+            {
+                if (!context.TasksById.TryGetValue(suc.Refines, out var task) || task.DecisionTable is null) continue;
+                var rulesById = task.DecisionTable.Rules.ToFirstById(r => r.Id);
+                var targetUi = context.ResolveUi(sys, suc);
+                var scopeSet = targetUi is not null ? suc.Scope.ToHashSet(StringComparer.Ordinal) : null;
+                foreach (var sc in suc.Scenarios)
+                {
+                    if (sc.Rules.Count == 0) continue;
+                    var analysis = context.AnalyzeSystemScenario(sys, suc, sc, targetUi, scopeSet);
+                    if (analysis.Errors.Count > 0) continue;
+                    var scRoute = $"/systems/{sys.Id}/use-cases/{suc.Id}/scenarios/{sc.Id}";
+                    foreach (var ruleId in sc.Rules)
+                    {
+                        if (!rulesById.TryGetValue(ruleId, out var rule)) continue;
+                        if (!string.Equals(rule.Outcome, sc.Outcome, StringComparison.Ordinal)) continue;
+                        Record(task.Id, ruleId, $"sys:{sys.Id}/{suc.Id}/{sc.Id}", sc.Name, scRoute);
+                    }
+                }
+            }
+        }
 
-        foreach (var buc in orderedBucs)
+        // ビジネスシナリオによる確認
+        foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
         {
             var graph = context.GetBusinessGraph(buc);
-            var taskIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var n in buc.Nodes)
-            {
-                if (n.Kind == "task" && !string.IsNullOrEmpty(n.Task) && taskIds.Add(n.Task))
-                {
-                    if (!bucsByTaskId.TryGetValue(n.Task, out var blist))
-                    {
-                        blist = [];
-                        bucsByTaskId[n.Task] = blist;
-                    }
-                    blist.Add(buc);
-                }
-            }
-            var scenarioAnalyses = new List<(BusinessScenario Scenario, ScenarioFlowAnalysis Analysis)>(buc.Scenarios.Count);
             foreach (var sc in buc.Scenarios)
             {
-                scenarioAnalyses.Add((sc, context.AnalyzeBusinessScenario(buc, sc, computeCausalTaskPairs: true)));
-                if (!scenarioNameBucs.TryGetValue(sc.Name, out var bucSet))
-                {
-                    bucSet = new HashSet<string>(StringComparer.Ordinal);
-                    scenarioNameBucs[sc.Name] = bucSet;
-                }
-                bucSet.Add(buc.Id);
-            }
-            bucAnalyses.Add((buc, graph, taskIds, scenarioAnalyses));
-        }
-
-        string FormatScenarioLabel(BusinessUseCase buc, BusinessScenario sc) =>
-            scenarioNameBucs.TryGetValue(sc.Name, out var set) && set.Count > 1
-                ? $"{buc.Name}: {sc.Name}"
-                : sc.Name;
-
-        // Task outcome lookup for state reachability
-        var outcomeLookup = new Dictionary<(string TaskId, string OutcomeId), TaskOutcome>();
-        foreach (var task in model.Tasks)
-        {
-            foreach (var oc in task.Outcomes)
-            {
-                outcomeLookup.TryAdd((task.Id, oc.Id), oc);
-            }
-        }
-
-        // Single pass over all valid business scenarios for both Def-Use and state reachability
-        var coveredByTaskPair = new Dictionary<(string Writer, string Reader), (List<BusinessUseCase> Bucs, HashSet<string> BucIds, UniqueTupleScenarioList Scenarios)>();
-        var reachedMap = new Dictionary<(string Obj, string Axis, string State), UniqueTupleScenarioList>();
-
-        void RecordState(string obj, string axis, string state, (string BucId, string ScenarioId) key, string label, string route)
-        {
-            var mapKey = (obj, axis, state);
-            if (!reachedMap.TryGetValue(mapKey, out var bucket))
-            {
-                bucket = new UniqueTupleScenarioList();
-                reachedMap[mapKey] = bucket;
-            }
-            bucket.Add(key, label, route);
-        }
-
-        foreach (var entry in bucAnalyses)
-        {
-            foreach (var (sc, analysis) in entry.Scenarios)
-            {
+                if (sc.Rules.Count == 0) continue;
+                var analysis = context.AnalyzeBusinessScenario(buc, sc);
                 if (analysis.Errors.Count > 0) continue;
-                var scKey = (entry.Buc.Id, sc.Id);
-                var scLabel = FormatScenarioLabel(entry.Buc, sc);
-                var scRoute = $"/business/use-cases/{entry.Buc.Id}/scenarios/{sc.Id}";
-
-                if (analysis.CausalTaskPairs is not null)
-                {
-                    foreach (var pair in analysis.CausalTaskPairs)
-                    {
-                        if (!coveredByTaskPair.TryGetValue(pair, out var bucket))
-                        {
-                            bucket = ([], new HashSet<string>(StringComparer.Ordinal), new UniqueTupleScenarioList());
-                            coveredByTaskPair[pair] = bucket;
-                        }
-                        if (bucket.BucIds.Add(entry.Buc.Id)) bucket.Bucs.Add(entry.Buc);
-                        bucket.Scenarios.Add(scKey, scLabel, scRoute);
-                    }
-                }
-
+                var executedOutcomes = new HashSet<(string TaskId, string OutcomeId)>();
                 foreach (var tid in analysis.ExecutedTransitions)
                 {
-                    if (!entry.Graph.Transitions.TryGetValue(tid, out var tr)) continue;
-                    if (entry.Graph.Nodes.TryGetValue(tr.From, out var fn)
-                        && fn.Kind == "task"
-                        && fn.Task is not null)
+                    if (!graph.Transitions.TryGetValue(tid, out var tr)) continue;
+                    if (!string.IsNullOrEmpty(tr.Outcome)
+                        && graph.Nodes.TryGetValue(tr.From, out var fromNode)
+                        && fromNode.Kind == "task"
+                        && !string.IsNullOrEmpty(fromNode.Task))
                     {
-                        if (tasksById.TryGetValue(fn.Task, out var task))
-                        {
-                            foreach (var objRef in task.Objects)
-                            {
-                                foreach (var ps in objRef.PreconditionStates)
-                                {
-                                    RecordState(objRef.Object, ps.Axis, ps.State, scKey, scLabel, scRoute);
-                                }
-                                if (objectsById.TryGetValue(objRef.Object, out var refObj))
-                                {
-                                    foreach (var axis in refObj.StateAxes)
-                                    {
-                                        if (!string.IsNullOrEmpty(axis.InitialState))
-                                        {
-                                            RecordState(refObj.Id, axis.Id, axis.InitialState, scKey, scLabel, scRoute);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (!string.IsNullOrWhiteSpace(tr.Outcome)
-                            && outcomeLookup.TryGetValue((fn.Task, tr.Outcome), out var oc))
-                        {
-                            foreach (var ch in oc.StateChanges)
-                            {
-                                RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel, scRoute);
-                            }
-                        }
+                        executedOutcomes.Add((fromNode.Task, tr.Outcome));
                     }
-                    if (entry.Graph.Nodes.TryGetValue(tr.To, out var tn) && tn.Kind == "end")
-                    {
-                        foreach (var ch in tn.StateChanges)
-                        {
-                            RecordState(ch.Object, ch.Axis, ch.State, scKey, scLabel, scRoute);
-                        }
-                    }
+                }
+                var scRoute = $"/business/use-cases/{buc.Id}/scenarios/{sc.Id}";
+                foreach (var ruleRef in sc.Rules)
+                {
+                    if (!context.TasksById.TryGetValue(ruleRef.Task, out var task) || task.DecisionTable is null) continue;
+                    var rule = task.DecisionTable.Rules.FirstOrDefault(r => string.Equals(r.Id, ruleRef.Rule, StringComparison.Ordinal));
+                    if (rule is null) continue;
+                    if (!executedOutcomes.Contains((task.Id, rule.Outcome))) continue;
+                    Record(task.Id, rule.Id, $"biz:{buc.Id}/{sc.Id}", sc.Name, scRoute);
                 }
             }
         }
 
-        var writersByObject = new Dictionary<string, (List<BusinessTask> List, HashSet<string> Ids)>(StringComparer.Ordinal);
-        var readersByObject = new Dictionary<string, (List<BusinessTask> List, HashSet<string> Ids)>(StringComparer.Ordinal);
+        var entries = new List<DecisionRuleEntry>();
         foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
         {
-            foreach (var objRef in task.Objects)
+            if (task.DecisionTable is null) continue;
+            var outcomeNames = task.Outcomes.ToFirstById(o => o.Id);
+            for (var i = 0; i < task.DecisionTable.Rules.Count; i++)
             {
-                var isWrite = objRef.Access.Contains("create", StringComparer.Ordinal)
-                    || objRef.Access.Contains("update", StringComparer.Ordinal);
-                var isRead = objRef.Access.Contains("read", StringComparer.Ordinal);
-                if (isWrite)
-                {
-                    if (!writersByObject.TryGetValue(objRef.Object, out var bucket))
-                    {
-                        bucket = ([], new HashSet<string>(StringComparer.Ordinal));
-                        writersByObject[objRef.Object] = bucket;
-                    }
-                    if (bucket.Ids.Add(task.Id)) bucket.List.Add(task);
-                }
-                if (isRead)
-                {
-                    if (!readersByObject.TryGetValue(objRef.Object, out var bucket))
-                    {
-                        bucket = ([], new HashSet<string>(StringComparer.Ordinal));
-                        readersByObject[objRef.Object] = bucket;
-                    }
-                    if (bucket.Ids.Add(task.Id)) bucket.List.Add(task);
-                }
+                var rule = task.DecisionTable.Rules[i];
+                var ocName = outcomeNames.TryGetValue(rule.Outcome, out var oc) ? oc.Name : rule.Outcome;
+                IReadOnlyList<CoverageLinkRef> links = confirmedByRule.TryGetValue((task.Id, rule.Id), out var bucket)
+                    ? bucket.Links
+                    : [];
+                entries.Add(new DecisionRuleEntry(task, task.DecisionTable, rule, i, ocName, links));
             }
         }
-
-        var defUseEntries = new List<ObjectDefUseEntry>();
-        var seenObjects = new HashSet<string>(StringComparer.Ordinal);
-        var objectOrder = new List<string>(model.Objects.Count + writersByObject.Count);
-        foreach (var o in model.Objects)
-        {
-            if (seenObjects.Add(o.Id)) objectOrder.Add(o.Id);
-        }
-        foreach (var k in writersByObject.Keys)
-        {
-            if (seenObjects.Add(k)) objectOrder.Add(k);
-        }
-
-        foreach (var objId in objectOrder)
-        {
-            if (!writersByObject.TryGetValue(objId, out var writers) || !readersByObject.TryGetValue(objId, out var readers))
-                continue;
-            var objName = objectsById.TryGetValue(objId, out var bo) ? bo.Name : objId;
-            foreach (var wTask in writers.List)
-            {
-                foreach (var rTask in readers.List)
-                {
-                    if (string.Equals(wTask.Id, rTask.Id, StringComparison.Ordinal)) continue;
-                    var taskPair = (wTask.Id, rTask.Id);
-                    if (coveredByTaskPair.TryGetValue(taskPair, out var hit))
-                    {
-                        var bucName = string.Join("、", hit.Bucs.Select(b => b.Name));
-                        var bucLinks = hit.Bucs.Select(b => new CoverageLinkRef(b.Name, $"/business/use-cases/{b.Id}")).ToList();
-                        defUseEntries.Add(new ObjectDefUseEntry(
-                            objId, objName,
-                            wTask.Id, wTask.Name,
-                            rTask.Id, rTask.Name,
-                            bucName,
-                            true,
-                            hit.Scenarios.Names,
-                            bucLinks,
-                            hit.Scenarios.Links));
-                    }
-                    else
-                    {
-                        var sharedBucs = new List<BusinessUseCase>();
-                        if (bucsByTaskId.TryGetValue(wTask.Id, out var wBucs)
-                            && bucsByTaskId.TryGetValue(rTask.Id, out var rBucs))
-                        {
-                            var rSet = new HashSet<BusinessUseCase>(rBucs, ReferenceEqualityComparer.Instance);
-                            foreach (var b in wBucs)
-                            {
-                                if (rSet.Contains(b)) sharedBucs.Add(b);
-                            }
-                        }
-                        var bucName = sharedBucs.Count > 0
-                            ? string.Join("、", sharedBucs.Select(b => b.Name))
-                            : "（BUC未統合）";
-                        var bucLinks = sharedBucs.Select(b => new CoverageLinkRef(b.Name, $"/business/use-cases/{b.Id}")).ToList();
-                        defUseEntries.Add(new ObjectDefUseEntry(
-                            objId, objName,
-                            wTask.Id, wTask.Name,
-                            rTask.Id, rTask.Name,
-                            bucName,
-                            false,
-                            [],
-                            bucLinks,
-                            []));
-                    }
-                }
-            }
-        }
-
-        var stateEntries = new List<ObjectStateReachEntry>();
-        foreach (var obj in model.Objects)
-        {
-            foreach (var axis in obj.StateAxes)
-            {
-                foreach (var st in axis.States)
-                {
-                    var key = (obj.Id, axis.Id, st.Id);
-                    IReadOnlyList<string> coveredBy = reachedMap.TryGetValue(key, out var bucket)
-                        ? bucket.Names
-                        : [];
-                    IReadOnlyList<CoverageLinkRef> coveredLinks = bucket is not null ? bucket.Links : [];
-                    stateEntries.Add(new ObjectStateReachEntry(
-                        obj.Name,
-                        axis.Name,
-                        st.Name,
-                        coveredBy.Count > 0,
-                        coveredBy,
-                        IsInitial: string.Equals(axis.InitialState, st.Id, StringComparison.Ordinal),
-                        ObjectId: obj.Id,
-                        CoveredByLinks: coveredLinks));
-                }
-            }
-        }
-
-        return new BusinessCrossCoverageReport(defUseEntries, stateEntries);
+        return new DecisionRuleCoverageReport(entries);
     }
 
     /// <summary>
@@ -1079,22 +890,6 @@ public static class CoverageEvaluator
         public void Add(string id, string name, string route)
         {
             if (_ids.Add(id))
-            {
-                Names.Add(name);
-                Links.Add(new CoverageLinkRef(name, route));
-            }
-        }
-    }
-
-    private sealed class UniqueTupleScenarioList
-    {
-        private readonly HashSet<(string, string)> _keys = [];
-        public List<string> Names { get; } = [];
-        public List<CoverageLinkRef> Links { get; } = [];
-
-        public void Add((string, string) key, string name, string route)
-        {
-            if (_keys.Add(key))
             {
                 Names.Add(name);
                 Links.Add(new CoverageLinkRef(name, route));

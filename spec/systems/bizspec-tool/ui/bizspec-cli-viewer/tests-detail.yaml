@@ -1,0 +1,25 @@
+id: tests-detail
+image: tests-detail.png
+items:
+  - id: breadcrumb
+    name: パンくず
+    kind: display
+    control: リンク列
+    initial: テスト
+    items:
+      - id: breadcrumb-tests
+        name: テストへのリンク
+        kind: action
+        control: リンク
+        transitions: [tr-back-tests]
+  - id: page-title
+    name: ユースケース名
+    kind: display
+    control: 見出し
+    type: 文字列
+  - id: test-case-cards
+    name: 抽象テストケース一覧
+    kind: display
+    control: カード一覧
+    object: test-cases
+    description: シナリオごとにテストケース ID、目的、事前条件、確認する判断規則、経路から導出した手順表、期待結果、事後条件を並べる。

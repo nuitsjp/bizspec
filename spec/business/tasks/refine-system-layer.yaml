@@ -19,10 +19,6 @@ outcomes:
     name: ビジネス見直し
     postconditions:
       - システム詳細化の過程で見つかった業務フローや作業定義の不備が把握され、ビジネスレイヤーの見直しへ戻る
-    state_changes:
-      - object: logical-model
-        axis: agreement
-        state: unagreed
   - id: cancelled
     name: 中止
     postconditions:

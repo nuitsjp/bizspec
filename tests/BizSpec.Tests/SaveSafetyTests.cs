@@ -506,6 +506,20 @@ public sealed class SaveSafetyTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "systems", "app", "use-cases"));
 
         File.WriteAllText(Path.Combine(_root, "business", "actors.yaml"), "actors: [{ id: u, name: 担当者 }]\n");
+        var objPath = Path.Combine(_root, "business", "objects.yaml");
+        File.WriteAllText(objPath, """
+            objects:
+              - id: target
+                name: 参照先
+              - id: o1
+                name: オブジェクト1
+                relations:
+                  - &rel1 { to: target, kind: association, label: 初期ラベル }
+              - id: o2
+                name: オブジェクト2
+                relations:
+                  - *rel1
+            """);
         File.WriteAllText(Path.Combine(_root, "business", "tasks", "run.yaml"), """
             id: run
             name: 実行
@@ -531,7 +545,6 @@ public sealed class SaveSafetyTests : IDisposable
                 name: 正常
                 preconditions: *shared_pre
                 path: [tr1, tr2]
-                steps: ["実行する"]
             """);
         File.WriteAllText(Path.Combine(_root, "systems", "app", "system.yaml"), "id: app\nname: App\n");
         var sucPath = Path.Combine(_root, "systems", "app", "use-cases", "run.yaml");
@@ -552,13 +565,11 @@ public sealed class SaveSafetyTests : IDisposable
                 name: 正常
                 outcome: ok
                 path: [t1, t2]
-                steps:
-                  - &step1 { system: 初期応答 }
-                  - *step1
             """);
 
         var validator = new ModelValidator();
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        var before = validator.LoadAndValidate(_root);
+        Assert.True(before.IsValid, string.Join(Environment.NewLine, before.Errors));
         var patcher = new YamlTextPatcher();
 
         // シーケンスエイリアス (*shared_pre) 経由の編集で、元の preconditions が変わらないこと
@@ -569,18 +580,18 @@ public sealed class SaveSafetyTests : IDisposable
             FileRevision.Read(bucPath)));
         Assert.True(resSeq.Success, resSeq.ErrorMessage);
 
-        // マッピングエイリアス (*step1) 経由の既存キー編集＋省略キー新規挿入で、1番目が変わらないこと
+        // マッピングエイリアス (*rel1) 経由の既存キー編集＋省略キー新規挿入で、参照元が変わらないこと
         var resMapEdit = patcher.ApplyEdit(_root, new YamlEditRequest(
-            "systems/app/use-cases/run.yaml",
-            ["scenarios", "id=sc1", "steps", "1", "system"],
-            "2番目の応答",
-            FileRevision.Read(sucPath)));
+            "business/objects.yaml",
+            ["objects", "id=o2", "relations", "0", "label"],
+            "2番目のラベル",
+            FileRevision.Read(objPath)));
         Assert.True(resMapEdit.Success, resMapEdit.ErrorMessage);
 
         var resMapInsert = patcher.ApplyEdit(_root, new YamlEditRequest(
-            "systems/app/use-cases/run.yaml",
-            ["scenarios", "id=sc1", "steps", "1", "actor"],
-            "2番目の操作",
+            "business/objects.yaml",
+            ["objects", "id=o2", "relations", "0", "multiplicity"],
+            "1",
             resMapEdit.NewVersion));
         Assert.True(resMapInsert.Success, resMapInsert.ErrorMessage);
 
@@ -589,11 +600,12 @@ public sealed class SaveSafetyTests : IDisposable
         var buc = Assert.Single(after.Model!.BusinessUseCases);
         Assert.Equal("共通前提1", buc.Preconditions[0]);
         Assert.Equal("シナリオ固有前提", buc.Scenarios[0].Preconditions[0]);
-        var suc = Assert.Single(after.Model.SystemUseCases);
-        Assert.Equal("初期応答", suc.Scenarios[0].Steps[0].System);
-        Assert.Null(suc.Scenarios[0].Steps[0].Actor);
-        Assert.Equal("2番目の応答", suc.Scenarios[0].Steps[1].System);
-        Assert.Equal("2番目の操作", suc.Scenarios[0].Steps[1].Actor);
+        var o1 = after.Model.Objects.Single(o => o.Id == "o1");
+        var o2 = after.Model.Objects.Single(o => o.Id == "o2");
+        Assert.Equal("初期ラベル", o1.Relations[0].Label);
+        Assert.Null(o1.Relations[0].Multiplicity);
+        Assert.Equal("2番目のラベル", o2.Relations[0].Label);
+        Assert.Equal("1", o2.Relations[0].Multiplicity);
     }
 
     [Fact]

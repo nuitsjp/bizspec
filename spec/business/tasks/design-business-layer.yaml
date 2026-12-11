@@ -18,10 +18,6 @@ outcomes:
     postconditions:
       - 業務の仕様に構造エラーがない
       - 業務の流れのすべての経路をシナリオで確かめ、図での確認を終えている
-    state_changes:
-      - object: logical-model
-        axis: agreement
-        state: unagreed
   - id: cancelled
     name: 中止
     postconditions:

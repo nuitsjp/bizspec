@@ -50,11 +50,11 @@ public static class CliApp
         var analysis = result.Analysis ?? new ModelAnalysisContext(m);
         stdout.WriteLine($"構造検証合格: {m.Manifest.Name} (actors={m.Actors.Count}, objects={m.Objects.Count}, tasks={m.Tasks.Count}, bucs={m.BusinessUseCases.Count}, systems={m.Systems.Count}, uis={m.UserInterfaces.Count}, sucs={m.SystemUseCases.Count})");
         var productCov = analysis.GetProductCoverage();
-        var cross = analysis.GetBusinessCrossCoverage();
         var inputCov = analysis.GetInputValidationCoverage();
+        var ruleCov = analysis.GetDecisionRuleCoverage();
         var bizCov = productCov.BusinessLayer;
         var sysCov = productCov.SystemLayer;
-        stdout.WriteLine($"網羅状況: 遷移={productCov.CoveredTransitions}/{productCov.TotalTransitions}, 連続2遷移={productCov.CoveredPairs}/{productCov.EffectiveTotalPairs} (対象外={productCov.ExcludedPairs}), オブジェクト変更→参照={cross.CoveredDefUse}/{cross.TotalDefUse}, 状態到達={cross.CoveredStates}/{cross.TotalStates}, 入力チェック確認={inputCov.Covered}/{inputCov.EffectiveTotal} (対象外={inputCov.Excluded})");
+        stdout.WriteLine($"網羅状況: 遷移={productCov.CoveredTransitions}/{productCov.TotalTransitions}, 連続2遷移={productCov.CoveredPairs}/{productCov.EffectiveTotalPairs} (対象外={productCov.ExcludedPairs}), 入力チェック確認={inputCov.Covered}/{inputCov.EffectiveTotal} (対象外={inputCov.Excluded}), 判断規則確認={ruleCov.Covered}/{ruleCov.EffectiveTotal} (対象外={ruleCov.Excluded})");
         stdout.WriteLine($"  内訳: ビジネス(遷移={bizCov.CoveredTransitions}/{bizCov.TotalTransitions}, 連続2遷移={bizCov.CoveredPairs}/{bizCov.EffectiveTotalPairs}, 対象外={bizCov.ExcludedPairs}) / システム(遷移={sysCov.CoveredTransitions}/{sysCov.TotalTransitions}, 連続2遷移={sysCov.CoveredPairs}/{sysCov.EffectiveTotalPairs}, 対象外={sysCov.ExcludedPairs})");
         return 0;
     }
@@ -73,7 +73,7 @@ public static class CliApp
         RunExportCore(
             args, stdout, stderr,
             usage: "使い方: bizspec export-tests <model-dir> [-o <output-file.csv>]",
-            description: "論理モデルを検証し、システムシナリオを手順ごとの抽象テストケースとして CSV に書き出します（既定: out/test-cases.csv）。",
+            description: "論理モデルを検証し、ビジネスシナリオとシステムシナリオを手順ごとの抽象テストケースとして CSV に書き出します（既定: out/test-cases.csv）。",
             defaultOutput: Path.Combine("out", "test-cases.csv"),
             what: "テストケース",
             loadImages: false,
@@ -323,6 +323,6 @@ public static class CliApp
         writer.WriteLine("  bizspec validate <model-dir>                          論理モデルの構文と構造規則を検証する");
         writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open]    ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
         writer.WriteLine("  bizspec export <model-dir> [-o <file.html>]           配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
-        writer.WriteLine("  bizspec export-tests <model-dir> [-o <file.csv>]      システムシナリオを抽象テストケースの CSV に書き出す（既定: out/test-cases.csv）");
+        writer.WriteLine("  bizspec export-tests <model-dir> [-o <file.csv>]      ビジネス・システムシナリオを抽象テストケースの CSV に書き出す（既定: out/test-cases.csv）");
     }
 }

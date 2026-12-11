@@ -1,0 +1,21 @@
+id: manual-approval
+name: 上長が与信を審査する
+kind: manual
+actor: approver
+summary: 自動承認の対象外となった受注について、取引履歴と回収見込みを確認して可否を決める。
+preconditions:
+  - 自動与信審査で上長承認要と判定されている
+objects:
+  - object: customer
+    access: [read]
+  - object: order
+    access: [read]
+outcomes:
+  - id: approved
+    name: 承認
+    postconditions:
+      - 承認者の判断で与信が承認されている
+  - id: rejected
+    name: 却下
+    postconditions:
+      - 承認者の判断で受注が却下されている

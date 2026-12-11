@@ -10,6 +10,8 @@ objects:
     access: [read]
   - object: coverage-report
     access: [read]
+  - object: test-cases
+    access: [read]
 outcomes:
   - id: agreed
     name: 合意

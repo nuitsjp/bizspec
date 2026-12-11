@@ -105,20 +105,3 @@ items:
     object: coverage-report
     initial: 閉じた状態
     description: ビジネスとシステムを統合した全体の網羅状況と、ビジネス・システムそれぞれの内訳を表示する。
-  - id: cross-coverage
-    name: ビジネスレイヤー横断の網羅状況
-    kind: display
-    control: 折りたたみ
-    object: coverage-report
-    initial: 閉じた状態
-    items:
-      - id: change-reference-pairs
-        name: ビジネスオブジェクトの変更 → 参照ペア
-        kind: display
-        control: 表
-        description: オブジェクト、変更作業と参照作業、ビジネスユースケース、状態、確認シナリオを表示する。
-      - id: state-reach
-        name: ビジネスオブジェクトの状態到達
-        kind: display
-        control: 表
-        description: オブジェクト、状態軸、状態、到達の有無、確認シナリオを表示する。

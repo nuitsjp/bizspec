@@ -1,0 +1,72 @@
+id: register-order
+kind: user
+refines: register-order
+ui: order-portal
+name: 受注を登録する
+summary: 受注一覧から新規受注画面を開き、顧客コード・合計金額・配送先住所を入力して受注を登録する。
+trigger: 営業担当が顧客からの注文内容を受注ポータルへ入力し始める。
+preconditions:
+  - 営業担当が受注ポータルにログインしている
+objects:
+  - object: customer
+    usage: 入力された顧客コードから取引先を特定する。
+  - object: order
+    usage: 合計金額と配送先住所を含む受注を保存する。
+  - object: order-item
+    usage: 注文明細を受注に紐づけて保存する。
+
+scope: [tr-open-form, tr-submit-ok, tr-submit-err, tr-cancel-form]
+entry: tr-open-form
+
+excluded_pairs:
+  - first: tr-submit-ok
+    second: tr-open-form
+    reason: 登録完了後に続けて2件目の受注登録画面を開く操作は1件目の開始と同じため個別シナリオ化しない。
+  - first: tr-cancel-form
+    second: tr-open-form
+    reason: 中止して一覧へ戻ったあとに再度登録画面を開く操作は初回の開始と同じため個別シナリオ化しない。
+
+scenarios:
+  - id: register-happy
+    name: 正常に受注を登録する
+    purpose: 必須項目と1円以上の合計金額を入力して受注を保存し、受注一覧へ戻れることを確かめる。
+    preconditions:
+      - 受注一覧画面を開いている
+    outcome: registered
+    path: [tr-open-form, tr-submit-ok]
+    inputs:
+      - transition: tr-submit-ok
+        values:
+          - { item: customer-code, value: "C-1001" }
+          - { item: total-amount, value: 500000 }
+          - { item: shipping-address, value: "東京都千代田区丸の内1-1-1" }
+    expected: 受注が保存され、受注一覧画面へ戻って作業結果「登録完了」で終わる。
+
+  - id: register-cancel
+    name: 受注登録を中止する
+    purpose: 入力途中で中止を押したとき、受注を保存せずに受注一覧へ戻れることを確かめる。
+    preconditions:
+      - 受注一覧画面を開いている
+    outcome: cancelled
+    path: [tr-open-form, tr-cancel-form]
+    expected: 入力内容は破棄されて受注一覧画面へ戻り、作業結果「登録中止」で終わる。
+
+  - id: register-validation-recovery
+    name: 入力不備を直して受注を登録する
+    purpose: 顧客コード未入力・合計金額0円・配送先未入力の各入力チェックが働き、正しい値へ直して登録完了できることを確かめる。
+    preconditions:
+      - 受注一覧画面を開いている
+    outcome: registered
+    path: [tr-open-form, tr-submit-err, tr-submit-ok]
+    inputs:
+      - transition: tr-submit-err
+        values:
+          - { item: customer-code, value: "", violates: customer-code-required }
+          - { item: total-amount, value: 0, violates: total-amount-positive }
+          - { item: shipping-address, value: "", violates: shipping-address-required }
+      - transition: tr-submit-ok
+        values:
+          - { item: customer-code, value: "C-1002" }
+          - { item: total-amount, value: 120000 }
+          - { item: shipping-address, value: "大阪府大阪市北区梅田1-1-1" }
+    expected: 1回目は各入力チェックのエラーメッセージが表示され、値を直した2回目で受注が保存されて作業結果「登録完了」で終わる。

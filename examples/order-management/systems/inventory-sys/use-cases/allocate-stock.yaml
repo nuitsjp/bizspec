@@ -1,0 +1,51 @@
+id: allocate-stock
+kind: service
+refines: allocate-stock
+name: 在庫を引き当てる
+summary: 受注明細の商品数量に対して倉庫の有効在庫を確認し、足りれば引当と出荷指示を作成し、足りなければ在庫不足を返す。
+trigger: 受注の登録完了を受けて在庫引当サービスが呼び出される。
+preconditions:
+  - 対象受注と受注明細が保存されている
+objects:
+  - object: order
+    usage: 対象受注を特定する。
+  - object: order-item
+    usage: 引き当てる商品コードと数量を参照する。
+  - object: shipment
+    usage: 引当完了時に出荷指示を作成する。
+
+nodes:
+  - { id: start, kind: start }
+  - { id: check-stock, kind: action, name: 受注明細の有効在庫を確認する, description: 受注明細ごとに倉庫の有効在庫数を照会する。 }
+  - { id: enough-stock, kind: decision, name: 全明細の在庫が足りるか }
+  - { id: reserve-and-create, kind: action, name: 在庫を引き当てて出荷指示を作成する, description: 全明細の有効在庫を引き当て、対象受注の出荷指示を新規作成する。 }
+  - { id: record-shortage, kind: action, name: 欠品を記録する, description: 在庫を引き当てず欠品内容を記録する。 }
+  - { id: end-allocated, kind: end, outcome: allocated }
+  - { id: end-shortage, kind: end, outcome: shortage }
+
+transitions:
+  - { id: t-start, from: start, to: check-stock }
+  - { id: t-to-check, from: check-stock, to: enough-stock }
+  - { id: t-enough, from: enough-stock, to: reserve-and-create, guard: 全明細の在庫が足りる }
+  - { id: t-shortage, from: enough-stock, to: record-shortage, guard: いずれかの明細で在庫不足 }
+  - { id: t-done-allocated, from: reserve-and-create, to: end-allocated }
+  - { id: t-done-shortage, from: record-shortage, to: end-shortage }
+
+scenarios:
+  - id: allocate-happy
+    name: 全明細の在庫を引き当てる
+    purpose: 有効在庫が足りるとき、在庫引当と出荷指示作成が完了することを確かめる。
+    preconditions:
+      - 全明細の商品に十分な有効在庫がある
+    outcome: allocated
+    path: [t-start, t-to-check, t-enough, t-done-allocated]
+    expected: 在庫が引き当てられて出荷指示が作成され、作業結果「引当完了」で終わる。
+
+  - id: allocate-shortage
+    name: 在庫不足を検出して欠品を記録する
+    purpose: 有効在庫が注文数量を下回るとき、在庫を引き当てず欠品を記録して終わることを確かめる。
+    preconditions:
+      - いずれかの商品の有効在庫が注文数量より少ない
+    outcome: shortage
+    path: [t-start, t-to-check, t-shortage, t-done-shortage]
+    expected: 在庫は引き当てられず欠品が記録され、作業結果「在庫不足」で終わる。
