@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 
-namespace BizSpec.Core.Generation;
+namespace BizSpec.Drawing;
 
 internal static class SvgHelper
 {

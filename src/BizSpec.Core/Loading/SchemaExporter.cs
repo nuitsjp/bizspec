@@ -20,6 +20,8 @@ public static class SchemaExporter
         "screen.schema.json",
         "system-use-case.schema.json",
         "class-diagram.schema.json",
+        "bpmn.schema.json",
+        "bpmn-model.schema.json",
     ];
 
     public static IReadOnlyList<(string SchemaFile, string GlobPattern)> EditorSchemaMappings { get; } =
@@ -34,6 +36,8 @@ public static class SchemaExporter
         ("screen.schema.json", "**/systems/*/ui/*/*.yaml"),
         ("system-use-case.schema.json", "**/systems/*/use-cases/*.yaml"),
         ("class-diagram.schema.json", "**/layouts/class-diagram.yaml"),
+        ("bpmn.schema.json", "**/layouts/bpmn.yaml"),
+        ("bpmn-model.schema.json", "**/business/bpmn/*.yaml"),
     ];
 
     /// <summary>既存ファイルを保持したままスキーマを配置できない箇所を列挙する。</summary>

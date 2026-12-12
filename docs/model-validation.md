@@ -15,11 +15,13 @@ bizspecはYAMLの構造をJSON Schemaで検査し、モデル全体の参照や�
 | `business/objects.yaml` | `objects.schema.json` |
 | `business/tasks/*.yaml` | `task.schema.json` |
 | `business/use-cases/*.yaml` | `business-use-case.schema.json` |
+| `business/bpmn/*.yaml` | `bpmn-model.schema.json` |
 | `systems/*/system.yaml` | `system.schema.json` |
 | `systems/*/ui/*.yaml` | `ui.schema.json` |
 | `systems/*/ui/*/*.yaml` | `screen.schema.json` |
 | `systems/*/use-cases/*.yaml` | `system-use-case.schema.json` |
 | `layouts/class-diagram.yaml` | `class-diagram.schema.json` |
+| `layouts/bpmn.yaml` | `bpmn.schema.json` |
 
 必須項目、型、列挙値、配列の最小件数、未知のキーを検査します。ユーザーシステムユースケースとサービスシステムユースケースでは、`kind` に応じて必要な項目と使用できない項目を区別します。画面項目でも `kind` に応じて区別し、必須と入力チェックは入力の画面項目に、画面遷移は操作の画面項目に限ります。シナリオの入力値を書けるのは、ユーザーユースケースのシナリオだけです。
 
@@ -28,6 +30,14 @@ bizspecはYAMLの構造をJSON Schemaで検査し、モデル全体の参照や�
 YAMLをC#のモデルクラスへ変換する前に検証するため、省略と明示的な空値を区別できます。診断には対象ファイルと項目の位置を表示します。参照先の存在、IDの一意性、ファイル名とIDの一致、シナリオの実行可能性は、読み込み後の意味検証で確かめます。
 
 表示用レイアウトの不正、操作項目と画面遷移の対応漏れ、および不要な対象外宣言は警告（`Warning`）として扱います。未対応の作業、ユースケース範囲外の画面遷移・画面、および未使用の非抽象ビジネスオブジェクトは情報（`Info`）として扱います。論理モデルにエラーがなければ文書を生成でき、開発モードでは画面上部に警告バナーや折りたたみ式の情報バナーを出しながら閲覧を続けられます。
+
+### BPMN図の検証
+
+`business/bpmn/` に追加した定義では参照先や要素の組み合わせを検証します。たとえば同じ参加者の中でメッセージフローを結ぶとエラーです。`layouts/bpmn.yaml` で存在しない図や要素に位置を指定すると警告を出します。
+
+`export-bpmn` と `render-bpmn` はXMLを読み書きするときに、同梱のXMLスキーマとBPMNの接続規則で検証します。ラベルの枠が負の座標にはみ出すなど、図の配置によってXMLを出力できない場合は配置を直してください。
+
+追加図はシナリオの網羅判定の対象外です。追加図だけのモデルは `validate` で検証できます。`--strict` はシナリオと遷移を必要とするため、この場合は網羅判定に合格しません。[記法と出力の例](bpmn.md)も参照してください。
 
 ## エディターでの補完と検証
 

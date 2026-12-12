@@ -146,6 +146,13 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("</article>");
         }
 
+        foreach (var definitions in model.BpmnModels)
+        {
+            sb.Append($"<article class=\"view\" data-route=\"/business/bpmn/{SvgHelper.Esc(definitions.Id)}\" data-parent-route=\"/\">");
+            sb.Append(RenderBpmnPage(ctx.Analysis.GetBpmnDocument(definitions)));
+            sb.Append("</article>");
+        }
+
         // 2. Systems overview + each system
         if (ctx.OrderedSystems.Count > 0)
         {
@@ -398,6 +405,12 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(bucRoute)}\" href=\"#{SvgHelper.Esc(bucRoute)}\">{SvgHelper.Esc(buc.Name)}</a></div>");
             }
         }
+        foreach (var definitions in model.BpmnModels)
+        {
+            var route = $"/business/bpmn/{SvgHelper.Esc(definitions.Id)}";
+            var name = definitions.Name.Length > 0 ? definitions.Name : definitions.Id;
+            sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{route}\" href=\"#{route}\">{SvgHelper.Esc(name)}（BPMN）</a></div>");
+        }
         sb.Append("</div></div>");
 
         // 2. Systems (level 1: open by default -> shows level 2 systems; level 2 systems collapsed by default)
@@ -518,7 +531,7 @@ public sealed partial class SingleFileHtmlBuilder
     {
         if (string.IsNullOrWhiteSpace(filePath)) return (null, null);
         var normalized = filePath.Replace('\\', '/');
-        if (normalized == "bizspec.yaml" || normalized == "business/actors.yaml")
+        if (normalized is "bizspec.yaml" or "business/actors.yaml" or "layouts/bpmn.yaml")
         {
             return ("/", "ビジネス");
         }
@@ -532,6 +545,11 @@ public sealed partial class SingleFileHtmlBuilder
         }
         if (model is null) return (null, null);
 
+        foreach (var definitions in model.BpmnModels)
+        {
+            if (normalized == $"business/bpmn/{definitions.Id}.yaml")
+                return ($"/business/bpmn/{definitions.Id}", $"BPMN「{definitions.Name}」");
+        }
         foreach (var t in model.Tasks)
         {
             if (string.Equals(t.SourceFile, normalized, StringComparison.Ordinal))

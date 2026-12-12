@@ -1,3 +1,4 @@
+using BizSpec.Bpmn;
 using BizSpec.Core.Loading;
 using BizSpec.Core.Models;
 
@@ -445,11 +446,12 @@ public sealed partial class ModelValidator
             }
         }
 
-        // 8. 任意レイアウト定義（layouts/class-diagram.yaml）の参照先検査（不正参照は警告として扱う）
+        // 8. 任意レイアウト定義の参照先検査（不正参照は警告として扱う）
         if (model.ClassDiagramLayout is not null)
         {
             ValidateClassDiagramLayout(model.ClassDiagramLayout, model.Objects, objectsById, diagnostics);
         }
+        ValidateBpmn(context, tasks, diagnostics);
 
         // 8b. ユーザーインターフェースの excluded_pairs 検証（エラーを含むため hasErrors 判定前に実行する）
         foreach (var sys in model.Systems)
@@ -1490,6 +1492,98 @@ public sealed partial class ModelValidator
             }
         }
         return visited;
+    }
+
+    private static void ValidateBpmn(
+        ModelAnalysisContext context,
+        Dictionary<string, BusinessTask> tasks, List<Diagnostic> diagnostics)
+    {
+        const string file = "layouts/bpmn.yaml";
+        var model = context.Model;
+        var diagrams = new Dictionary<string, BpmnDiagram>(StringComparer.Ordinal);
+        foreach (var definitions in model.BpmnModels)
+        {
+            var source = $"business/bpmn/{definitions.Id}.yaml";
+            var issues = BpmnValidator.Validate(definitions);
+            if (issues.Count == 0)
+            {
+                BpmnDocument document;
+                try
+                {
+                    document = context.GetBpmnDocument(definitions);
+                }
+                catch (InvalidDataException ex)
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, source, definitions.Id, ex.Message,
+                        TargetRoute: $"/business/bpmn/{definitions.Id}", TargetLabel: definitions.Name));
+                    continue;
+                }
+                issues = BpmnValidator.Validate(document);
+                foreach (var diagram in document.Diagrams)
+                    diagrams[$"diagrams/{definitions.Id}/{diagram.Root}"] = diagram;
+                foreach (var issue in issues)
+                {
+                    var diagram = document.Diagrams.FirstOrDefault(d =>
+                    {
+                        var pins = model.BpmnLayout?.Views.GetValueOrDefault($"diagrams/{definitions.Id}/{d.Root}");
+                        return pins is not null && (pins.Nodes.ContainsKey(issue.Element) || pins.Edges.ContainsKey(issue.Element));
+                    });
+                    var path = diagram is null ? source : file;
+                    var key = diagram is null ? issue.Element : $"views.diagrams/{definitions.Id}/{diagram.Root}.{issue.Element}";
+                    diagnostics.Add(new Diagnostic(diagram is null ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+                        path, key, issue.Message, TargetRoute: $"/business/bpmn/{definitions.Id}", TargetLabel: definitions.Name));
+                }
+                continue;
+            }
+            foreach (var issue in issues)
+                diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, source, issue.Element, issue.Message,
+                    TargetRoute: $"/business/bpmn/{definitions.Id}", TargetLabel: definitions.Name));
+        }
+        if (model.BpmnLayout is not { } layout) return;
+        var byId = model.BusinessUseCases.ToFirstById(b => b.Id);
+        foreach (var (key, view) in layout.Views)
+        {
+            var id = key[(key.IndexOf('/') + 1)..];
+            if (diagrams.TryGetValue(key, out var diagram))
+            {
+                Check(diagram.Name, "nodes", view.Nodes.Keys, diagram.Shapes.Select(s => s.Element), "図形");
+                Check(diagram.Name, "edges", view.Edges.Keys, diagram.Edges.Select(e => e.Element), "線");
+                Check(diagram.Name, "nodes", view.Nodes.Where(x => x.Value.Expanded.HasValue && diagram.Shapes.Any(s => s.Element == x.Key))
+                    .Select(x => x.Key), diagram.Shapes.Where(s => s.Expanded.HasValue).Select(s => s.Element), "展開できるサブプロセス");
+            }
+            else if (key.StartsWith("use-cases/", StringComparison.Ordinal) && byId.TryGetValue(id, out var buc))
+            {
+                Check(buc.Name, "nodes", view.Nodes.Keys, buc.Nodes.Select(n => n.Id), "節点");
+                Check(buc.Name, "edges", view.Edges.Keys, buc.Transitions.Select(t => t.Id), "遷移");
+                Check(buc.Name, "gateways", view.Gateways.Keys, buc.Nodes
+                    .Where(n => n.Task is not null && tasks.TryGetValue(n.Task, out var task) && task.Outcomes.Count > 1
+                        || n.Kind == "fork" && buc.Transitions.Count(t => t.To == n.Id) > 1)
+                    .Select(n => n.Id), "作業結果または並行分岐の前に補う排他ゲートウェイ");
+            }
+            else if (key.StartsWith("tasks/", StringComparison.Ordinal) &&
+                     tasks.TryGetValue(id, out var task) && task.Process is { } process)
+            {
+                Check(task.Name, "nodes", view.Nodes.Keys, process.Nodes.Select(n => n.Id), "節点");
+                Check(task.Name, "edges", view.Edges.Keys, process.Transitions.Select(t => t.Id), "遷移");
+                Check(task.Name, "gateways", view.Gateways.Keys, [], "作業結果の排他ゲートウェイ");
+            }
+            else
+            {
+                diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, file, $"views.{key}",
+                    $"配置を指定した BPMN 図 '{key}' がありません。",
+                    UiMessage: "配置を指定した BPMN 図がありません。",
+                    TargetRoute: "/", TargetLabel: "ビジネス"));
+            }
+
+            void Check(string name, string group, IEnumerable<string> keys, IEnumerable<string> valid, string kind)
+            {
+                foreach (var missing in keys.Except(valid, StringComparer.Ordinal))
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, file, $"views.{key}.{group}.{missing}",
+                        $"「{name}」に配置を指定した{kind} '{missing}' がありません。",
+                        UiMessage: $"「{name}」に配置を指定した{kind}がありません。",
+                        TargetRoute: diagram is null ? $"/business/{key}" : $"/business/bpmn/{id.Split('/')[0]}", TargetLabel: name));
+            }
+        }
     }
 
     private static void ValidateClassDiagramLayout(

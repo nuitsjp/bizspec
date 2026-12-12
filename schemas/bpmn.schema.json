@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "position": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0
+        },
+        "w": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "h": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "label_pos": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false
+    },
+    "point": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "edge": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 2
+        },
+        "label_pos": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "points"
+          ]
+        },
+        {
+          "required": [
+            "label_pos"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "./common.schema.json#/$defs/id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/position"
+          }
+        },
+        "gateways": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "./common.schema.json#/$defs/id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/position"
+          }
+        },
+        "edges": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "./common.schema.json#/$defs/id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/edge"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "diagram-position": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0
+        },
+        "w": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "h": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "expanded": {
+          "type": "boolean"
+        },
+        "marker_visible": {
+          "type": "boolean"
+        },
+        "label_pos": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1,
+      "dependentRequired": {
+        "x": [
+          "y"
+        ],
+        "y": [
+          "x"
+        ]
+      }
+    },
+    "diagram-key": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "diagram-view": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/diagram-key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/diagram-position"
+          }
+        },
+        "edges": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/diagram-key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/diagram-edge"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "diagram-edge": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 2
+        },
+        "label_pos": {
+          "$ref": "#/$defs/point"
+        },
+        "message_visible_kind": {
+          "type": "string",
+          "enum": [
+            "initiating",
+            "non_initiating"
+          ]
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "views": {
+      "type": "object",
+      "patternProperties": {
+        "^(?:use-cases|tasks)/[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "#/$defs/view"
+        },
+        "^diagrams/[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[^/]+$": {
+          "$ref": "#/$defs/diagram-view"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "views"
+  ],
+  "additionalProperties": false
+}

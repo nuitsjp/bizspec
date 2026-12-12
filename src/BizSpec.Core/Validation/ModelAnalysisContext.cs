@@ -1,3 +1,4 @@
+using BizSpec.Bpmn;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Core.Validation;
@@ -9,6 +10,18 @@ namespace BizSpec.Core.Validation;
 internal sealed class ModelAnalysisContext
 {
     public BizSpecModel Model { get; }
+    private readonly Dictionary<BpmnModel, BpmnDocument> _bpmnDocuments = new();
+
+    public BpmnDocument GetBpmnDocument(BpmnModel definitions)
+    {
+        if (!_bpmnDocuments.TryGetValue(definitions, out var document))
+        {
+            document = BpmnAutoLayout.CreateAll(definitions,
+                root => Model.BpmnLayout?.Views.GetValueOrDefault($"diagrams/{definitions.Id}/{root}"));
+            _bpmnDocuments.Add(definitions, document);
+        }
+        return document;
+    }
     public TestCatalog Tests { get; }
     public IReadOnlyList<Diagnostic> Diagnostics { get; internal set; } = [];
     public Dictionary<string, Actor> ActorsById { get; }

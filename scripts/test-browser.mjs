@@ -97,6 +97,10 @@ async function desktop(page, base, model, width, height) {
             (a.bottom > b.top && a.right > b.left && a.top < b.bottom)) issues.push([route, "overlapping toolbar"]);
         const svg = stage.querySelector(".diagram-svg");
         if (!svg) { issues.push([route, "missing diagram"]); continue; }
+        if (svg.hasAttribute("data-bpmn")) {
+          for (const line of svg.querySelectorAll("path.fl"))
+            if (getComputedStyle(line).strokeDasharray !== "none") issues.push([route, "dashed BPMN sequence flow"]);
+        }
         const scale = svg.getScreenCTM().a;
         for (const t of svg.querySelectorAll("text")) {
           const size = parseFloat(getComputedStyle(t).fontSize) * scale;
@@ -235,7 +239,26 @@ await withViewer("spec", ({ run, base, model }) => {
   console.log("Concurrent edits, draft and layout preservation, conflict notification and retry passed.");
 });
 
-await withViewer("examples/order-management", ({ run, base }) => checkDesktop(run, base, "examples/order-management"));
+await withViewer("examples/order-management", ({ run, base, model }) => {
+  checkDesktop(run, base, "examples/order-management");
+  const view = run(async (page, url) => {
+    await page.goto(url + "/#/business/bpmn/shipping");
+    const svg = page.locator(".view.is-active svg[data-bpmn]");
+    const x = await svg.locator('[data-bpmn-id="send"] rect.fb').getAttribute("x");
+    const message = await svg.locator('[data-bpmn-id="outbound"] path').first()
+      .evaluate(p => getComputedStyle(p).strokeDasharray !== "none");
+    return { x, message };
+  }, base);
+  assert.deepEqual(view, { x: "165", message: true });
+  const layout = path.join(model, "layouts/bpmn.yaml");
+  writeFileSync(layout, readFileSync(layout, "utf8").replace("x: 165, y: 180", "x: 146, y: 180"));
+  assert.equal(run(async page => {
+    await page.waitForFunction(() =>
+      document.querySelector('.view.is-active [data-bpmn-id="send"] rect.fb')?.getAttribute("x") === "146");
+    return page.evaluate(() => location.hash);
+  }), "#/business/bpmn/shipping");
+  console.log("BPMN message and sequence flows, pinned coordinates and live reload passed.");
+});
 
 await withViewer("examples/order-management", ({ run, base }) => {
   const state = run(async (page, base) => {
@@ -254,10 +277,33 @@ await withViewer("examples/order-management", ({ run, base }) => {
   }, base);
   assert.deepEqual(state, { dashed: 2, active: "true", faded: true, restored: true });
   console.log("Dashed uncovered transitions and the highlight toggle passed.");
+  const bpmn = run(async (page, base) => {
+    await page.goto(base + "/#/business/use-cases/order-fulfillment");
+    const card = page.locator(".view.is-active [data-diagram]").first();
+    const path = card.locator('svg[data-bpmn] path[data-tid="t-cancelled"][data-coverage="uncovered"]');
+    const dash = await path.evaluate(el => getComputedStyle(el).strokeDasharray);
+    const uncovered = card.locator('svg[data-bpmn] g[data-coverage="uncovered"]');
+    const badge = await uncovered.locator('circle + text').textContent();
+    const label = await uncovered.locator('rect + text').textContent();
+    const covered = card.locator('path[data-tid="t-start"]');
+    const button = card.locator("[data-action=uncovered]");
+    await button.click();
+    const faded = await covered.evaluate(el => Number(getComputedStyle(el).opacity) < 1);
+    await button.click();
+    const restored = await covered.evaluate(el => Number(getComputedStyle(el).opacity) === 1);
+    return { dash, badge, label, faded, restored };
+  }, base);
+  assert.deepEqual(bpmn, { dash: "none", badge: "!", label: "登録中止", faded: true, restored: true });
+  console.log("Solid BPMN sequence flow with an uncovered marker and the highlight toggle passed.");
 }, model => {
   const file = path.join(model, "systems/inventory-sys/use-cases/allocate-stock.yaml");
   const yaml = readFileSync(file, "utf8");
   const index = yaml.indexOf("  - id: allocate-shortage");
   assert.ok(index > 0);
   writeFileSync(file, yaml.slice(0, index));
+  const business = path.join(model, "business/use-cases/order-fulfillment.yaml");
+  const flow = readFileSync(business, "utf8");
+  const cancel = flow.indexOf("  - id: register-cancelled");
+  assert.ok(cancel > 0);
+  writeFileSync(business, flow.slice(0, cancel));
 });

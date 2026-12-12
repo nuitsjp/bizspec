@@ -1,0 +1,518 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "definition_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "xml_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9._-]*$"
+    },
+    "element": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "import": {
+      "type": "object",
+      "properties": {
+        "namespace": { "type": "string", "minLength": 1 },
+        "location": { "type": "string", "minLength": 1 },
+        "import_type": { "type": "string", "minLength": 1 }
+      },
+      "required": ["namespace", "location", "import_type"],
+      "additionalProperties": false
+    },
+    "item_definition": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/xml_id" },
+        "documentation": { "type": "string" },
+        "structure_ref": { "$ref": "#/$defs/xml_id" },
+        "structure_namespace": { "type": "string", "minLength": 1 },
+        "is_collection": { "type": "boolean" },
+        "physical": { "type": "boolean" }
+      },
+      "dependentRequired": { "structure_namespace": ["structure_ref"] },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "data_store": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/xml_id" },
+        "name": { "type": "string" },
+        "documentation": { "type": "string" },
+        "item_subject_ref": { "$ref": "#/$defs/xml_id" }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "global_task": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/xml_id" },
+        "name": { "type": "string" },
+        "documentation": { "type": "string" },
+        "kind": { "enum": ["task", "user_task", "manual_task"] },
+        "implementation": { "type": "string" }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "process_body": {
+      "type": "object",
+      "properties": {
+        "lane_set_id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lane"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flow"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "lane": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        },
+        "child_lane_set_id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lane"
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "flow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "sequence",
+            "message",
+            "association",
+            "data_association"
+          ],
+          "default": "sequence"
+        },
+        "from": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "to": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "condition": {
+          "type": "string"
+        },
+        "message_ref": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "none",
+            "one",
+            "both"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "start",
+            "end",
+            "catch",
+            "throw",
+            "boundary",
+            "task",
+            "user_task",
+            "service_task",
+            "manual_task",
+            "send_task",
+            "receive_task",
+            "business_rule_task",
+            "call_activity",
+            "sub_process",
+            "exclusive",
+            "parallel",
+            "inclusive",
+            "event_based",
+            "data_object",
+            "data_object_reference",
+            "data_store",
+            "data_input",
+            "data_output",
+            "annotation",
+            "group"
+          ]
+        },
+        "lane": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "item_subject_ref": { "$ref": "#/$defs/xml_id" },
+        "data_state": { "type": "string" },
+        "is_collection": { "type": "boolean" },
+        "event": {
+          "type": "string",
+          "enum": [
+            "none",
+            "message",
+            "timer",
+            "signal",
+            "error",
+            "escalation",
+            "conditional",
+            "terminate",
+            "link"
+          ]
+        },
+        "timer": {
+          "type": "string",
+          "enum": [
+            "duration",
+            "date",
+            "cycle"
+          ]
+        },
+        "expression": {
+          "type": "string"
+        },
+        "reference": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "attached_to": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "cancel_activity": {
+          "type": "boolean"
+        },
+        "called_element": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "loop": {
+          "type": "string",
+          "enum": [
+            "none",
+            "standard",
+            "sequential",
+            "parallel"
+          ]
+        },
+        "default_flow": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "instantiate": {
+          "type": "boolean"
+        },
+        "parallel_events": {
+          "type": "boolean"
+        },
+        "body": {
+          "$ref": "#/$defs/process_body"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "process": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        },
+        "lane_set_id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lane"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flow"
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "participant": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        },
+        "process_ref": {
+          "$ref": "#/$defs/xml_id"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "collaboration": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        },
+        "participants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/participant"
+          }
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flow"
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "category": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/xml_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/element"
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/definition_id"
+    },
+    "name": {
+      "type": "string"
+    },
+    "documentation": {
+      "type": "string"
+    },
+    "target_namespace": {
+      "type": "string"
+    },
+    "imports": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/import" }
+    },
+    "item_definitions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/item_definition" }
+    },
+    "global_tasks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/global_task"
+      }
+    },
+    "processes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/process"
+      }
+    },
+    "collaborations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/collaboration"
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "escalations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "data_stores": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/data_store"
+      }
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/category"
+      }
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "processes"
+      ],
+      "properties": {
+        "processes": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "collaborations"
+      ],
+      "properties": {
+        "collaborations": {
+          "minItems": 1
+        }
+      }
+    }
+  ],
+  "additionalProperties": false
+}
