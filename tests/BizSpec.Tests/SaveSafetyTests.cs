@@ -72,6 +72,26 @@ public sealed class SaveSafetyTests : IDisposable
         Assert.Contains("new label", File.ReadAllText(path));
     }
 
+    [Theory]
+    [InlineData("views: ", 80)]
+    [InlineData("views: ", 110)]
+    [InlineData("views: {}\n---\n", 110)]
+    public void LayoutSaveRejectsOverlyNestedYamlWithoutChangingSource(string prefix, int depth)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "layouts"));
+        var path = Path.Combine(_root, "layouts/class-diagram.yaml");
+        var original = prefix + new string('[', depth) + "null" + new string(']', depth);
+        File.WriteAllText(path, original);
+
+        var result = new ClassDiagramLayoutPatcher().ApplyUpdate(_root,
+            new("all", [], Reset: true, ExpectedVersion: FileRevision.Read(path)));
+
+        Assert.False(result.Success);
+        Assert.False(result.IsConflict);
+        Assert.Contains("YAML", result.ErrorMessage);
+        Assert.Equal(original, File.ReadAllText(path));
+    }
+
     [Fact]
     public void ModelSnapshotVersionsDescribeTheTextThatWasParsed()
     {
