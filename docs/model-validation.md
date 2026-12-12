@@ -56,10 +56,6 @@ XMIに図が複数ある場合は `--diagram` で1枚選びます。IDを省略�
 2. 一時的に `kind: human` と書き、問題として表示されることを確認します。
 3. 変更を戻し、`dotnet run --project src/BizSpec.Cli -- validate spec` でも検証します。
 
-[BizSpec 拡張機能](../extensions/bizspec-vscode/README.md)はファイルをまたいで ID の参照を調べます。たとえば作業の `actor` でアクター ID を補完し、定義元に移動できます。ID を変更すると参照元と、ID と名前をそろえる必要があるファイルやディレクトリーも変更されます。
-
-拡張機能に CLI の場所を設定すると、保存時の検証結果を VS Code の「問題」ビューで確認できます。「BizSpec: シナリオ経路の候補を表示」から、未確認の経路を確かめるための候補も開けます。
-
 ## 導入とスキーマ更新
 
 別のリポジトリーでは、ルートで `bizspec init` を実行します。`spec/` に最小モデル、`schemas/` にJSON Schema一式を作り、`.vscode/settings.json` の `yaml.schemas` に不足する関連付けを追加します。既存のモデルファイル、設定のコメント、同じスキーマに指定済みのパターンを保持します。

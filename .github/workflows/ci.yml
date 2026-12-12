@@ -54,13 +54,6 @@ jobs:
         if: runner.os == 'Linux' || runner.os == 'Windows'
         run: npm run test:browser
 
-      - name: Test and package the VS Code extension
-        if: runner.os == 'Linux' || runner.os == 'Windows'
-        run: |
-          mise run npm:vscode-install
-          npm --prefix extensions/bizspec-vscode audit --audit-level=moderate
-          npm run test:vscode
-
       - name: Test the installed tool and the extracted native executable
         shell: bash
         env:

@@ -62,12 +62,6 @@ sources = ["package.json", "package-lock.json"]
 outputs = ["node_modules/.package-lock.json"]
 run = "npm ci --no-audit --no-fund"
 
-[tasks."npm:vscode-install"]
-description = "VS Code 拡張の package-lock.json から依存関係を復元する"
-sources = ["extensions/bizspec-vscode/package.json", "extensions/bizspec-vscode/package-lock.json"]
-outputs = ["extensions/bizspec-vscode/node_modules/.package-lock.json"]
-run = "npm --prefix extensions/bizspec-vscode ci --no-audit --no-fund"
-
 [tasks."browser:install"]
 description = "ブラウザーテストで使う Chromium をインストールする"
 depends = ["npm:install"]
@@ -96,14 +90,6 @@ run = "python scripts/smoke-package.py --pack"
 description = "仕様書、図、ライブ編集、画面項目、レビュー画面のブラウザーテストを実行する"
 depends = ["browser:install"]
 run = ["dotnet build bizspec.slnx --configuration Release", "npm run test:browser"]
-
-[tasks."test:vscode"]
-description = "VS Code 拡張をテストし、VSIX パッケージを生成する"
-depends = ["npm:install", "npm:vscode-install"]
-run = [
-  "dotnet build src/BizSpec.Cli/BizSpec.Cli.csproj --configuration Release",
-  "npm run test:vscode",
-]
 
 [tasks.benchmark]
 description = "シナリオ数ごとに検証、HTML 生成、初期表示、保存の性能を計測する"
