@@ -251,11 +251,11 @@ function bindCard(card: DiagramCard): DiagramTools {
       if (!navigate) return;
       revealDiagram(card);
       if (card.hidden) card.closest("[data-business-flow]")?.querySelector<HTMLButtonElement>("[data-flow-simple]")?.click();
+      view.focus({ preventScroll: true });
       requestAnimationFrame(() => {
         if (!card.getClientRects().length) return;
-        card.scrollIntoView({ block: "nearest" });
+        if (document.activeElement === view) card.scrollIntoView({ block: "nearest" });
         frameTransitions(card, view, [...graphics]);
-        view.focus({ preventScroll: true });
       });
     },
     capture() {
