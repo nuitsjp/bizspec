@@ -41,19 +41,22 @@ public static class TestCaseCsvBuilder
 
         foreach (var suite in context.Tests.Suites)
             foreach (var test in suite.Cases)
+            {
+                var preconditions = string.Join("\n", test.Preconditions);
                 for (var i = 0; i < test.Definition.Steps.Count; i++)
-                    AppendStep(sb, test, i + 1, test.Definition.Steps[i]);
+                    AppendStep(sb, test, preconditions, i + 1, test.Definition.Steps[i]);
+            }
 
         return sb.ToString();
     }
 
-    private static void AppendStep(StringBuilder sb, TestCase test, int number, DerivedTestStep step)
+    private static void AppendStep(StringBuilder sb, TestCase test, string preconditions, int number, DerivedTestStep step)
     {
         var meta = test.Metadata;
         var sc = test.Scenario;
         var definition = test.Definition;
         AppendFields(sb, [meta.Id, meta.Layer, meta.TargetName, meta.UseCaseName, meta.ScenarioName,
-            sc.Purpose, string.Join("\n", sc.Preconditions), definition.Rules, number.ToString(CultureInfo.InvariantCulture),
+            sc.Purpose, preconditions, definition.Rules, number.ToString(CultureInfo.InvariantCulture),
             step.Actor, step.Inputs, step.Operation, step.Action, step.Response, sc.Expected, definition.Ending,
             meta.Fingerprint]);
     }

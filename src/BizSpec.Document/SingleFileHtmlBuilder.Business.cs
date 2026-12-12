@@ -189,7 +189,7 @@ public sealed partial class SingleFileHtmlBuilder
                 if (sc.Rules.Count != 0)
                     sb.Append($"<p>確認する判断規則：{RenderSystemScenarioRuleSummary(ctx, task, sc)}</p>");
                 var steps = TestCaseDeriver.DeriveServiceSteps(graph, outcomesById, sc);
-                sb.Append(RenderTable(
+                sb.Append(RenderStepTable(
                     ["#", "処理・分岐", "条件・内容", "次へ"],
                     steps.Select((st, idx) => new[]
                     {
@@ -587,7 +587,7 @@ public sealed partial class SingleFileHtmlBuilder
                 $"<span class=\"nowrap\">{SvgHelper.Esc(step.NextNodeLabel)}</span>",
             };
         });
-        return RenderTable(["#", "担い手", "作業", "作業結果", "事後条件", "次へ"], rows);
+        return RenderStepTable(["#", "担い手", "作業", "作業結果", "事後条件", "次へ"], rows);
     }
 
     private static string RenderBusinessScenarioRuleSummary(HtmlRenderContext ctx, BusinessScenario sc)

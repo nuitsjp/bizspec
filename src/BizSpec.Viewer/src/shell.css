@@ -91,6 +91,19 @@ td,th {border:none;border-bottom:1px solid #e4ebef;padding:11px 14px}
 th {color:#334b60;background:#edf3f6;font-size:13px}
 tbody tr:last-child td {border-bottom:none}
 tbody tr:hover {background:#f8fbfc}
+@media screen {
+  .step-table {container-type:inline-size}
+  @container (max-width:720px) {
+    .step-table :is(table,tbody,tr,td) {display:block}
+    .step-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    .step-table td {border:none;padding:6px 14px}
+    .step-table td::before {content:attr(data-label);display:block;color:var(--muted);font-size:12px;font-weight:600}
+    .step-table td:first-child {background:#edf3f6;font-weight:700}
+    .step-table td:first-child::before {display:inline;margin-right:.4em}
+    .step-table td:last-child {padding-bottom:14px}
+    .step-table .nowrap {white-space:normal}
+  }
+}
 .tc-title {font-size:18px}
 .tab-btn {font-size:14px;padding:7px 12px}
 .diagram-card {border:1px solid #c7d5df;border-radius:10px}

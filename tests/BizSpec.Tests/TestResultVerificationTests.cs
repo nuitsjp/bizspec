@@ -87,6 +87,48 @@ public sealed class TestResultVerificationTests
     }
 
     [Theory]
+    [InlineData("id,テストケースID,status,fingerprint", "id")]
+    [InlineData("id,status,結果,fingerprint", "status")]
+    [InlineData("id,結果, STATUS ,fingerprint", "status")]
+    [InlineData("id,status,fingerprint,Fingerprint", "fingerprint")]
+    [InlineData("id,status,note,備考,fingerprint", "note")]
+    public void ResultCsvRejectsAmbiguousColumns(string header, string column)
+    {
+        var error = Assert.Throws<InvalidDataException>(() => TestResultVerifier.ParseCsv(header));
+        Assert.Contains(column, error.Message);
+        Assert.Contains("重複", error.Message);
+    }
+
+    [Fact]
+    public void ResultJsonRejectsAnOverwrittenFailure()
+    {
+        var input = $$"""
+            {"results":[{"id":"test","status":"failed","status":"passed","fingerprint":"{{new string('a', 64)}}"}]}
+            """;
+        Assert.Throws<JsonException>(() => TestResultVerifier.ParseJson(input));
+    }
+
+    [Fact]
+    public void TestsIncludeCommonAndSpecificPreconditionsInHtmlAndCsv()
+    {
+        var model = YamlModelValidator.LoadAndValidate(OrderManagementDir(), loadImages: false).Model!;
+        var useCase = model.SystemUseCases.Single(u => u.Id == "register-order");
+        useCase.Scenarios.Single(s => s.Id == "register-happy").Preconditions.Add(useCase.Preconditions.Single());
+        const string task = "顧客から注文依頼を受けている";
+        const string login = "営業担当が受注ポータルにログインしている";
+        const string screen = "受注一覧画面を開いている";
+        var csv = TestCaseCsvBuilder.Build(model);
+        var steps = csv.Split("\r\n").Where(line => line.StartsWith("systems/order-sys/register-order/register-happy,")).ToArray();
+        Assert.Equal(2, steps.Length);
+        Assert.All(steps, step => Assert.Contains($",\"{task}\n{login}\n{screen}\",", step));
+        Assert.Contains("顧客マスタと商品在庫が登録されている", csv);
+
+        var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, false);
+        var card = html.Split("data-case=\"register-happy\"")[1].Split("</dl>")[0];
+        Assert.Contains($"<li>{task}</li><li>{login}</li><li>{screen}</li></ul>", card);
+    }
+
+    [Theory]
     [InlineData("order-management-passed.json", 0, 19)]
     [InlineData("order-management-mixed.csv", 1, 17)]
     public void ExampleResultsReflectTheCurrentModel(string filename, int exitCode, int passed)

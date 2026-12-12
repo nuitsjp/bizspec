@@ -71,7 +71,7 @@ public static class TestResultVerifier
 
     public static IReadOnlyList<TestResultEntry> ParseJson(string jsonText)
     {
-        using var doc = JsonDocument.Parse(jsonText);
+        using var doc = JsonDocument.Parse(jsonText, new JsonDocumentOptions { AllowDuplicateProperties = false });
         if (doc.RootElement.ValueKind != JsonValueKind.Object
             || !doc.RootElement.TryGetProperty("results", out var resultsElem)
             || resultsElem.ValueKind != JsonValueKind.Array)
@@ -249,16 +249,16 @@ public static class TestResultVerifier
 
     private static int FindColumn(IReadOnlyList<string> header, params string[] candidates)
     {
+        var found = -1;
         for (var i = 0; i < header.Count; i++)
         {
             var col = header[i].Trim().TrimStart('\uFEFF');
-            foreach (var c in candidates)
-            {
-                if (string.Equals(col, c, StringComparison.OrdinalIgnoreCase))
-                    return i;
-            }
+            if (!candidates.Contains(col, StringComparer.OrdinalIgnoreCase)) continue;
+            if (found >= 0)
+                throw new InvalidDataException($"CSV の {candidates[0]} 列が重複しています（{found + 1} 列目と {i + 1} 列目）。");
+            found = i;
         }
-        return -1;
+        return found;
     }
 
     private static List<List<string>> ReadCsvRows(string text)

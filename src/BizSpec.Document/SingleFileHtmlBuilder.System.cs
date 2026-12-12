@@ -1045,7 +1045,7 @@ public sealed partial class SingleFileHtmlBuilder
             BehaviorCell(step),
             step.StaysOnScreen ? "現在画面を維持" : ScreenCell(step.Transition.To),
         });
-        return RenderTable(["#", "画面", "入力値", "操作の画面項目", "アクターの操作・イベント", "システムの振る舞い", "遷移先"], rows);
+        return RenderStepTable(["#", "画面", "入力値", "操作の画面項目", "アクターの操作・イベント", "システムの振る舞い", "遷移先"], rows);
     }
 
     private static string RenderServiceScenarioStepsTable(
@@ -1054,7 +1054,7 @@ public sealed partial class SingleFileHtmlBuilder
         SystemScenario sc)
     {
         var steps = TestCaseDeriver.DeriveServiceSteps(graph, task.Outcomes.ToFirstById(o => o.Id), sc);
-        return RenderTable(["#", "処理・分岐", "条件", "次の処理・内容"], steps.Select((step, i) =>
+        return RenderStepTable(["#", "処理・分岐", "条件", "次の処理・内容"], steps.Select((step, i) =>
         {
             var condition = string.IsNullOrWhiteSpace(step.Guard) ? "—" : SvgHelper.Esc(step.Guard);
             var destination = SvgHelper.Esc(step.Destination);

@@ -152,6 +152,8 @@ HTML の「テスト」章、`export-tests` の CSV、`export-results-template` 
 
 例として、在庫不足のシステムシナリオのIDは `systems/inventory-sys/allocate-stock/allocate-shortage` です。システムIDが `business` の場合も、ビジネスユースケースと区別できます。
 
+HTMLの「テスト」章とテストケースのCSVには、共通の事前条件に続けてシナリオ固有の条件を載せます。共通の条件はビジネスユースケースではそのユースケースの事前条件、マニュアル作業ではその作業の事前条件です。システムユースケースでは作業とユースケースの事前条件をこの順に載せます。同じ文は一度だけ載せます。
+
 ```bash
 bizspec export-tests examples/order-management -o out/cases.csv
 bizspec export-results-template examples/order-management -o out/results.csv
@@ -161,6 +163,8 @@ bizspec verify-tests examples/order-management --results out/results.csv
 `cases.csv` は実行手順を1行ずつ記した仕様です。`results.csv` は合否をテストケースごとに1行ずつ記録するファイルです。最後のコマンドを実行する前に、実テストを実行して結果を記入します。
 
 ひな形の出力先には新しいファイル名を指定します。JSON は `results` 配列の各要素に、CSV は見出し `id,status,fingerprint,note` に対応する列に結果を書きます。`status` は `passed`（合格）、`failed`（失敗）、`skipped`（未実行）のいずれかです。`fingerprint` は必須で、64桁の16進数です。備考の `note` は省略できます。ひな形の結果は全件 `skipped` です。
+
+結果のCSVでは `id`、`status`、`note` の代わりに「テストケースID」「結果」「備考」を使えます。同じ項目の列は一つにしてください。たとえば `status` と「結果」が両方あると、合否を判定せずに読み込みを中止します。JSONも同じオブジェクトに同じキーを複数書くとエラーになります。
 
 モデルにテストケースが1件以上あり、各 ID に現在の仕様と `fingerprint` が一致する合格の記録が1件ずつあり、余分な記録がなければ合格です。ID が一致しても `fingerprint` が異なる結果は再確認が必要と判定し、終了コード 1 を返します。現在の仕様でテストをやり直し、その実行結果を現在の `fingerprint` とともに記録してください。失敗、未実行、結果の過不足、ID の重複は個別に確認できます。[合格例の JSON](../examples/results/order-management-passed.json)・[失敗と未実行を含む CSV](../examples/results/order-management-mixed.csv)
 
