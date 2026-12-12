@@ -1,6 +1,7 @@
 export const app = document.getElementById("app")!;
 export const pages = new Map<string, HTMLElement>();
-export const diagrams = new Map<string, HTMLTemplateElement>();
+export const fragments = new Map<string, HTMLTemplateElement>();
+const mounted = new WeakMap<HTMLElement, HTMLTemplateElement>();
 export const route = () => (location.hash.slice(1) || "/").split("?")[0];
 export const params = () => new URLSearchParams(location.hash.split("?")[1]);
 export const current = () => app.querySelector<HTMLElement>(".view.is-active")!;
@@ -11,11 +12,22 @@ export function pageContent(page: HTMLElement) {
 
 export function indexPages() {
   pages.clear();
-  diagrams.clear();
+  fragments.clear();
   for (const page of app.querySelectorAll<HTMLElement>(".view")) {
     pages.set(page.dataset.route!, page);
-    for (const template of pageContent(page).querySelectorAll<HTMLTemplateElement>("template[id^=diagram-]"))
-      diagrams.set(template.id, template);
+    for (const template of pageContent(page).querySelectorAll<HTMLTemplateElement>("template[id]"))
+      fragments.set(template.id, template);
+  }
+}
+
+// 別のページにある共有元がライブ更新された場合も、表示時に最新版を展開する。
+export function mountFragments(page: HTMLElement, exitFullscreen: () => void) {
+  for (const host of page.querySelectorAll<HTMLElement>("[data-diagram-ref],[data-steps-ref]")) {
+    const source = fragments.get(host.dataset.diagramRef ?? host.dataset.stepsRef!)!;
+    if (mounted.get(host) === source) continue;
+    if (host.querySelector(".is-fullscreen")) exitFullscreen();
+    host.replaceChildren(source.content.cloneNode(true));
+    mounted.set(host, source);
   }
 }
 

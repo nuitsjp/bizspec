@@ -27,6 +27,9 @@ async function checkBusinessDiagram(page, base, route) {
   await search.fill("既存顧客の100万円未満");
   check(await page.locator('[data-results] a[href="#' + route + '"]').isVisible(),
     "The scenario purpose was not searchable before the first visit to its tab");
+  await search.fill("受注を登録する");
+  check(await page.locator('[data-results] a[href="#/tests/business/order-fulfillment?case=happy-auto-approved"]').count() === 1,
+    "An unopened test could not be found by a task in its procedure");
   await search.press("Escape");
 
   await diagram.locator("[data-action=fit]").click();
@@ -139,6 +142,14 @@ async function checkBusinessDiagram(page, base, route) {
   check(await diagram.locator("path[data-tid=t-registered].diagram-linked-transition").count() === 1,
     "Direct path link did not highlight both arrows");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "The workspace has page-level horizontal overflow");
+  await page.goto(base + "#/tests/business/order-fulfillment?case=happy-auto-approved");
+  const testSteps = page.locator('.view.is-active [data-case="happy-auto-approved"] table');
+  await testSteps.waitFor();
+  const procedure = await testSteps.textContent();
+  check(procedure.includes("受注を登録する"), "A test case is missing its procedure");
+  await page.goto(base + "#" + route + "/scenarios/happy-auto-approved");
+  const scenarioSteps = page.locator('.view.is-active[data-route="' + route + '/scenarios/happy-auto-approved"] [data-steps-ref] table');
+  check(await scenarioSteps.textContent() === procedure, "The test and its scenario show different procedures");
   check(errors.length === 0, errors.join("\n"));
   return { pathModes: Object.values(statuses).filter((value, index, values) => values.indexOf(value) === index).length };
 }

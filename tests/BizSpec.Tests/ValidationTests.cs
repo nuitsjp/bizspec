@@ -602,6 +602,35 @@ public sealed class ValidationTests : IDisposable
     }
 
     [Fact]
+    public void Validate_InheritanceReportsCyclesAndTheirDescendantsButNotUnrelatedBranches()
+    {
+        var model = new BizSpec.Core.Models.BizSpecModel
+        {
+            Manifest = new() { Name = "業務", SchemaVersion = "0.1" },
+            Actors = [], Tasks = [], BusinessUseCases = [], Systems = [],
+            Objects =
+            [
+                new() { Id = "leaf", Name = "末端", Extends = "a" },
+                new() { Id = "a", Name = "甲", Extends = "b" },
+                new() { Id = "b", Name = "乙", Extends = "a" },
+                new() { Id = "self", Name = "自分自身", Extends = "self" },
+                new() { Id = "missing", Name = "親が未定義", Extends = "unknown" },
+                new() { Id = "child", Name = "親の親が未定義", Extends = "missing" },
+                new() { Id = "valid", Name = "子", Extends = "root" },
+                new() { Id = "root", Name = "親" },
+            ],
+        };
+        var result = new ModelValidator().Validate(model);
+        var errors = result.Errors.Where(d => d.Element.EndsWith(".extends", StringComparison.Ordinal))
+            .ToDictionary(d => d.Element, d => d.Message);
+        Assert.Equal(5, errors.Count);
+        foreach (var id in new[] { "leaf", "a", "b" })
+            Assert.Contains("循環", errors[$"object:{id}.extends"]);
+        Assert.Contains("自分自身", errors["object:self.extends"]);
+        Assert.Contains("未定義", errors["object:missing.extends"]);
+    }
+
+    [Fact]
     public void Validate_DecisionTableTerminateAndUnusedObjectDiagnostics()
     {
         var dir = CreateTempDir();
@@ -614,7 +643,10 @@ public sealed class ValidationTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), """
             objects:
               - { id: used-obj, name: 使用中オブジェクト }
+              - { id: child, name: 派生先, extends: used-obj }
+              - { id: grandchild, name: 派生先の子, extends: child }
               - { id: unused-obj, name: 未使用オブジェクト }
+              - { id: unused-child, name: 未使用の派生先, extends: unused-obj }
               - { id: abs-obj, name: 抽象オブジェクト, stereotype: abstract }
             """);
         File.WriteAllText(Path.Combine(dir, "business", "tasks", "judge.yaml"), """
@@ -753,6 +785,8 @@ public sealed class ValidationTests : IDisposable
         Assert.Contains(validRes.Warnings, w => w.FilePath == "business/tasks/judge.yaml" && w.Message.Contains("r2") && w.Message.Contains("excluded"));
         // 4. 未使用の非抽象ビジネスオブジェクトのみ Info が出る（抽象オブジェクトは出ない）
         Assert.Contains(validRes.Infos, i => i.Element == "object:unused-obj");
+        Assert.Contains(validRes.Infos, i => i.Element == "object:unused-child");
+        Assert.DoesNotContain(validRes.Infos, i => i.Element is "object:child" or "object:grandchild");
         Assert.DoesNotContain(validRes.Infos, i => i.Element == "object:abs-obj");
         Assert.DoesNotContain(validRes.Infos, i => i.Element == "object:used-obj");
     }

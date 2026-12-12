@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 
@@ -45,9 +44,9 @@ public sealed partial class SingleFileHtmlBuilder
             foreach (var sc in scenarios)
             {
                 var flow = ctx.Analysis.AnalyzeBusinessScenario(buc, sc);
-                // 反復と実行順を保つ。手順表の行とシナリオ本文は選択時に共有する。
-                var path = SvgHelper.Esc(JsonSerializer.Serialize(flow.ExecutedTransitions));
-                var ends = SvgHelper.Esc(JsonSerializer.Serialize(flow.EndNodes.Distinct(StringComparer.Ordinal)));
+                // IDは英小文字・数字・ハイフンだけなので、空白区切りで反復と実行順を保てる。
+                var path = SvgHelper.Esc(string.Join(' ', flow.ExecutedTransitions));
+                var ends = SvgHelper.Esc(string.Join(' ', flow.EndNodes.Distinct(StringComparer.Ordinal)));
                 var purpose = string.IsNullOrWhiteSpace(sc.Purpose) ? "" : $" data-flow-purpose=\"{SvgHelper.Esc(sc.Purpose)}\"";
                 sb.Append($"<option value=\"{SvgHelper.Esc(sc.Id)}\" data-flow-transitions=\"{path}\" data-flow-ends=\"{ends}\"{purpose}>{SvgHelper.Esc(sc.Name)}</option>");
             }

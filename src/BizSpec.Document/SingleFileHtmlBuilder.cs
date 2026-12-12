@@ -49,6 +49,7 @@ public sealed partial class SingleFileHtmlBuilder
         public InputValidationCoverageReport? InputCoverage { get; init; }
         public required DecisionRuleCoverageReport DecisionRuleCoverage { get; init; }
         public Dictionary<(string Parent, string Transitions), string> ScenarioDiagrams { get; } = [];
+        public Dictionary<(string Parent, string Transitions), string> BusinessStepTables { get; } = [];
         public Dictionary<UserInterface, UiPageIndex> UiIndices { get; } = new(ReferenceEqualityComparer.Instance);
     }
 
@@ -71,10 +72,17 @@ public sealed partial class SingleFileHtmlBuilder
         var fullPath = Path.GetFullPath(outputFilePath);
         var dir = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        var pages = BuildPages(model, isDevMode: false, analysis, results, baseline);
-        var html = WrapShell(model.Manifest.Name, pages, false, null).Replace("\r\n", "\n");
+        var parts = ExportParts(model, analysis, results, baseline);
         using var writer = new StreamWriter(fullPath, append: false, Utf8NoBom, bufferSize: 16 * 1024);
-        writer.Write(html);
+        foreach (var part in parts) writer.Write(part);
+    }
+
+    internal IEnumerable<string> ExportParts(BizSpecModel model, ModelAnalysisContext? analysis,
+        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null)
+    {
+        // 検証とページ生成をファイルの作成前に済ませ、タグの境界で区切って出力する。
+        var pages = BuildPages(model, isDevMode: false, analysis, results, baseline);
+        return WrapShell(model.Manifest.Name, pages, false, null).Select(part => part.Replace("\r\n", "\n"));
     }
 
     public string BuildDocument(BizSpecModel model, bool isDevMode) =>
@@ -89,7 +97,7 @@ public sealed partial class SingleFileHtmlBuilder
         ModelAnalysisContext? baseline = null)
     {
         var pages = BuildPages(model, isDevMode, analysis, results, baseline);
-        return WrapShell(model.Manifest.Name, pages, isDevMode, diagnostics, model).ToString();
+        return string.Concat(WrapShell(model.Manifest.Name, pages, isDevMode, diagnostics, model));
     }
 
     public string BuildAppMarkup(BizSpecModel model, bool isDevMode) =>
@@ -591,19 +599,18 @@ public sealed partial class SingleFileHtmlBuilder
         return (null, null);
     }
 
-    internal static StringBuilder WrapShell(string title, ViewerDocument pages, bool isDevMode, ValidationResult? diagnostics, BizSpecModel? model = null, string? revision = null)
+    internal static IEnumerable<string> WrapShell(string title, ViewerDocument pages, bool isDevMode, ValidationResult? diagnostics, BizSpecModel? model = null, string? revision = null)
     {
-        var sb = new StringBuilder((isDevMode ? DevCss.Length + DevJs.Length : ViewerCss.Length + ViewerJs.Length) + 1024);
-        sb.Append("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
-        sb.Append(SvgHelper.Esc(title));
-        sb.Append(" — bizspec</title>\n<style>\n");
-        sb.Append(isDevMode ? DevCss : ViewerCss);
-        sb.Append("</style>\n</head>\n<body>\n");
-        sb.Append(SharedMarkerDefsHtml);
-        sb.Append('\n');
+        yield return "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>";
+        yield return SvgHelper.Esc(title);
+        yield return " — bizspec</title>\n<style>\n";
+        yield return isDevMode ? DevCss : ViewerCss;
+        yield return "</style>\n</head>\n<body>\n";
+        yield return SharedMarkerDefsHtml;
+        yield return "\n";
         if (isDevMode)
         {
-            sb.Append("<div class=\"banner-stack\">\n  <div id=\"error-banner\" class=\"error-banner\" role=\"alert\" hidden></div>\n  <div id=\"warning-banner\" class=\"warning-banner\" role=\"status\" hidden></div>\n  <div id=\"info-banner\" class=\"info-banner\" aria-live=\"polite\" hidden></div>\n</div>\n");
+            yield return "<div class=\"banner-stack\">\n  <div id=\"error-banner\" class=\"error-banner\" role=\"alert\" hidden></div>\n  <div id=\"warning-banner\" class=\"warning-banner\" role=\"status\" hidden></div>\n  <div id=\"info-banner\" class=\"info-banner\" aria-live=\"polite\" hidden></div>\n</div>\n";
             if (diagnostics is not null && (diagnostics.Errors.Count > 0 || diagnostics.Warnings.Count > 0 || diagnostics.Infos.Count > 0))
             {
                 var diagModel = diagnostics.Model ?? model;
@@ -613,18 +620,19 @@ public sealed partial class SingleFileHtmlBuilder
                     warnings = diagnostics.Warnings.Select(w => ProjectDiagnosticForUi(w, diagModel)),
                     infos = diagnostics.Infos.Select(i => ProjectDiagnosticForUi(i, diagModel)),
                 }, CamelJsonOptions);
-                sb.Append($"<span hidden data-initial-diagnostics=\"{SvgHelper.Esc(diagJson)}\"></span>\n");
+                yield return $"<span hidden data-initial-diagnostics=\"{SvgHelper.Esc(diagJson)}\"></span>\n";
             }
         }
-        sb.Append($"<div id=\"app\" class=\"app-shell\" data-revision=\"{revision}\">");
-        pages.AppendTo(sb);
-        sb.Append("</div>\n");
+        yield return $"<div id=\"app\" class=\"app-shell\" data-revision=\"{revision}\">";
+        foreach (var part in pages.Parts()) yield return part;
+        yield return "</div>\n";
         if (isDevMode)
         {
-            sb.Append("<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\" hidden></div>\n");
+            yield return "<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\" hidden></div>\n";
         }
-        sb.Append("<script>\n").Append(isDevMode ? DevJs : ViewerJs);
-        return sb.Append("\n</script>\n</body>\n</html>\n");
+        yield return "<script>\n";
+        yield return isDevMode ? DevJs : ViewerJs;
+        yield return "\n</script>\n</body>\n</html>\n";
     }
 
     private static string BuildSharedMarkerDefsHtml()

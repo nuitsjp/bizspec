@@ -1,4 +1,4 @@
-import { app, pageContent, pages } from "./pages";
+import { app, fragments, pageContent, pages } from "./pages";
 
 type Entry = { route: string; title: string; context: string; text: string; titleKey: string; bodyKey: string; contextKey: string };
 let index: Entry[] | undefined;
@@ -45,14 +45,24 @@ function buildIndex() {
   return entries;
 }
 
+const stepText = new WeakMap<HTMLTemplateElement, string>();
+
 function readableText(root: Node) {
+  const parts: string[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node => {
     if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+    // 展開済みの複製は古い場合がある。未表示のページと同じ共有元を検索する。
+    const ref = (node as Element).getAttribute("data-steps-ref");
+    if (ref) {
+      const source = fragments.get(ref)!;
+      if (!stepText.has(source)) stepText.set(source, readableText(source.content));
+      parts.push(stepText.get(source)!);
+      return NodeFilter.FILTER_REJECT;
+    }
     if ((node as Element).matches("style,script,svg,button,[aria-hidden=true],.inline-editor,[data-flow-scenarios],[data-flow-related],.flow-index-item,[data-flow-tests],[data-flow-compare]"))
       return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_SKIP;
   });
-  const parts: string[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const value = node.textContent?.trim();
     if (value) parts.push(value);

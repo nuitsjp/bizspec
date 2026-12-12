@@ -145,7 +145,7 @@ mise run lint:actions
 mise run test:browser
 mise run test:package
 
-# シナリオ数を変えて検証、書き出し、表示、保存にかかる時間を測る
+# シナリオ数や継承関係を変えて、検証、出力、表示、検索、保存にかかる時間を測る
 mise run benchmark
 ```
 
