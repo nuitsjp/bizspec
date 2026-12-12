@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BizSpec.Core.Models;
 
 namespace BizSpec.Document;
 
@@ -8,6 +9,21 @@ internal sealed class ViewerDocument(string sidebar, string toolbar, IReadOnlyDi
     private readonly string _sidebar = sidebar;
     private sealed record Page(string Attributes, string Body, string? Section);
     private readonly Dictionary<string, Page> _pages = new(StringComparer.Ordinal);
+
+    // 業務ごとに閉じているシナリオとテストだけが対象。作業・システム・配置などが変われば全件を描き直す。
+    internal HashSet<string> UnchangedBusinessIds(BizSpecModel model)
+    {
+        if (versions is null || versions.Count == 0 || versions.Count != model.FileVersions.Count) return [];
+        var candidates = model.BusinessUseCases.ToDictionary(b => b.SourceFile, b => b.Id, StringComparer.Ordinal);
+        foreach (var (file, version) in model.FileVersions)
+        {
+            if (!versions.TryGetValue(file, out var previous)) return [];
+            if (version != previous && !candidates.Remove(file)) return [];
+        }
+        return candidates.Values.ToHashSet(StringComparer.Ordinal);
+    }
+
+    internal void CopyPage(ViewerDocument previous, string route) => _pages.Add(route, previous._pages[route]);
 
     public void Add(string route, string body, string? parent = null, string? section = null)
     {

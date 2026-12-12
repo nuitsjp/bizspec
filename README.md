@@ -159,11 +159,11 @@ mise run lint:actions
 mise run test:browser
 mise run test:package
 
-# シナリオ数や継承関係を変えて、検証、出力、表示、検索、保存にかかる時間を測る
+# シナリオ数、作業を共有する業務数、継承関係を変え、条件ごとに3回測る
 mise run benchmark
 ```
 
-検証の終了コード、JSONの読み方、計測条件は[モデルの記述・検証・保存](docs/model-validation.md)で説明しています。
+検証の終了コードとJSONの読み方は[モデルの記述・検証・保存](docs/model-validation.md)で説明しています。計測の手順と結果は[性能の測り方](docs/model-validation.md#性能の測り方)を参照してください。
 
 ## 構成
 

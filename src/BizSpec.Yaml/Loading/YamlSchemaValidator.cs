@@ -72,7 +72,8 @@ public static partial class YamlSchemaValidator
     internal static (JsonDocument? Document, IReadOnlyList<Diagnostic> Diagnostics) ValidateAndParse(
         string relativeFile,
         string text,
-        DiagnosticSeverity severity = DiagnosticSeverity.Error)
+        DiagnosticSeverity severity = DiagnosticSeverity.Error,
+        YamlDocument? parsed = null)
     {
         var normalized = relativeFile.Contains('\\') ? relativeFile.Replace('\\', '/') : relativeFile;
         var name = SchemaName(normalized);
@@ -82,16 +83,12 @@ public static partial class YamlSchemaValidator
         JsonDocument doc;
         try
         {
-            var yaml = new YamlStream();
-            yaml.Load(new StringReader(text));
-            if (yaml.Documents.Count != 1)
-                return (null, [new Diagnostic(severity, relativeFile, "", "YAML ファイルにはちょうど 1 つのドキュメントが必要です。")]);
-
+            parsed ??= ParseDocument(text);
             var buffer = new ArrayBufferWriter<byte>(Math.Max(256, text.Length));
             using (var writer = new Utf8JsonWriter(buffer))
             {
                 var nodeCount = 0;
-                WriteNode(writer, yaml.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance), ref nodeCount);
+                WriteNode(writer, parsed.RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance), ref nodeCount);
             }
 
             doc = JsonDocument.Parse(buffer.WrittenMemory);
@@ -134,6 +131,15 @@ public static partial class YamlSchemaValidator
             doc.Dispose();
             throw;
         }
+    }
+
+    internal static YamlDocument ParseDocument(string text)
+    {
+        var yaml = new YamlStream();
+        yaml.Load(new StringReader(text));
+        if (yaml.Documents.Count != 1)
+            throw new InvalidDataException("YAML ファイルにはちょうど 1 つのドキュメントが必要です。");
+        return yaml.Documents[0];
     }
 
     private static string FormatSchemaError(string keyword, string detail, string evaluationPath)

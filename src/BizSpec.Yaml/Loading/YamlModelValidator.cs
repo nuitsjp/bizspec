@@ -6,11 +6,17 @@ public static class YamlModelValidator
 {
     public static ValidationResult LoadAndValidate(
         string rootDir,
-        IReadOnlyDictionary<string, string>? overrides = null,
+        bool rethrowIoErrors = false,
+        bool loadImages = true) =>
+        LoadAndValidate(rootDir, null, rethrowIoErrors, loadImages);
+
+    internal static ValidationResult LoadAndValidate(
+        string rootDir,
+        PendingYaml? edit,
         bool rethrowIoErrors = false,
         bool loadImages = true)
     {
-        var (model, diagnostics) = new ModelLoader().Load(rootDir, overrides, rethrowIoErrors, loadImages);
+        var (model, diagnostics) = new ModelLoader { Edit = edit }.Load(rootDir, rethrowIoErrors, loadImages);
         return new ModelValidator().Validate(model, diagnostics);
     }
 }

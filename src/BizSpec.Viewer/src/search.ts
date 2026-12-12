@@ -9,15 +9,47 @@ const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase("ja");
 
 export function invalidateSearch() { index = undefined; }
 
+// 親の名前だけ変わっても手順のテンプレートは作り直されるため、検索に使う文字列で比較する。
+type StepText = { id: string; text: string };
+const stepText = new WeakMap<HTMLTemplateElement, StepText>();
+
+function sharedSteps(id: string) {
+  const source = fragments.get(id)!;
+  const saved = stepText.get(source);
+  if (saved) return saved;
+  const value = { id, text: readableText(source.content, []) };
+  stepText.set(source, value);
+  return value;
+}
+
+type IndexedText = { text: string; key: string; steps: StepText[] };
+const indexedText = new WeakMap<Node, IndexedText>();
+
+function bodyText(root: Node) {
+  const saved = indexedText.get(root);
+  if (saved && saved.steps.every(step => sharedSteps(step.id).text === step.text)) return saved;
+  const steps: StepText[] = [];
+  const text = readableText(root, steps);
+  const result = { text, key: text.toLocaleLowerCase("ja"), steps };
+  indexedText.set(root, result);
+  return result;
+}
+
 function buildIndex() {
-  const titles = new Map(Array.from(pages, ([route, page]) => [route, readableText(pageContent(page).querySelector("h1")!)]));
-  const entries: Entry[] = [];
-  function add(route: string, title: string, context: string, root: Node) {
-    const text = readableText(root);
-    entries.push({ route, title, context, text, titleKey: normalize(title), bodyKey: normalize(text), contextKey: normalize(context) });
-  }
+  const titles = new Map<string, string>();
+  const bodies = new Map<string, HTMLElement | DocumentFragment>();
   for (const [route, page] of pages) {
     const body = pageContent(page);
+    bodies.set(route, body);
+    titles.set(route, bodyText(body.querySelector("h1")!).text);
+  }
+  const entries: Entry[] = [];
+  function add(route: string, title: string, context: string, root: Node) {
+    const { text, key } = bodyText(root);
+    entries.push({ route, title, context, text, titleKey: normalize(title), bodyKey: key, contextKey: normalize(context) });
+  }
+  for (const [route, page] of pages) {
+    const body = bodies.get(route)!;
     const title = titles.get(route)!;
     // テストケースは個別に索引を作り、結果から該当する一件へ直接移動する。
     const cases = body.querySelectorAll<HTMLElement>("[data-case]");
@@ -34,7 +66,7 @@ function buildIndex() {
         label = "属性"; name = anchor.slice("attribute-".length);
       } else if (anchor.startsWith("item-")) {
         label = "画面項目";
-        name = (row.cells[1].querySelector(".editable") ?? row.cells[1]).textContent!.trim();
+        name = bodyText(row.cells[1].querySelector(".editable") ?? row.cells[1]).text;
       } else if (anchor.startsWith("rule-")) {
         label = "判断規則";
         name = Array.from(row.cells).slice(1, -2).map(c => c.textContent).join(" · ");
@@ -45,21 +77,29 @@ function buildIndex() {
   return entries;
 }
 
-const stepText = new WeakMap<HTMLTemplateElement, string>();
-
-function readableText(root: Node) {
+function readableText(root: Node, steps: StepText[]) {
   const parts: string[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node => {
     if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+    const element = node as Element;
+    switch (element.localName) {
+      case "style": case "script": case "svg": case "button": return NodeFilter.FILTER_REJECT;
+    }
+    if (!element.hasAttributes()) return NodeFilter.FILTER_SKIP;
     // 展開済みの複製は古い場合がある。未表示のページと同じ共有元を検索する。
-    const ref = (node as Element).getAttribute("data-steps-ref");
+    const ref = element.getAttribute("data-steps-ref");
     if (ref) {
-      const source = fragments.get(ref)!;
-      if (!stepText.has(source)) stepText.set(source, readableText(source.content));
-      parts.push(stepText.get(source)!);
+      const value = sharedSteps(ref);
+      steps.push(value);
+      parts.push(value.text);
       return NodeFilter.FILTER_REJECT;
     }
-    if ((node as Element).matches("style,script,svg,button,[aria-hidden=true],.inline-editor,[data-flow-scenarios],[data-flow-related],.flow-index-item,[data-flow-tests],[data-flow-compare]"))
+    const savedValue = element.getAttribute("data-saved-value");
+    if (savedValue !== null) {
+      parts.push(savedValue);
+      return NodeFilter.FILTER_REJECT;
+    }
+    if (element.matches("[aria-hidden=true],[data-parent-name],[data-flow-scenarios],[data-flow-related],.flow-index-item,[data-flow-tests],[data-flow-compare]"))
       return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_SKIP;
   });

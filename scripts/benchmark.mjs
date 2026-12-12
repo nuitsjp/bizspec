@@ -1,8 +1,9 @@
-// 業務フローのシナリオ数と、継承でつながるオブジェクト数を別々に変えて測る。
+// シナリオ数、作業を共有する業務数、継承でつながるオブジェクト数を別々に変えて測る。
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { dll, withViewer } from "./viewer-session.mjs";
 
 function measure(...args) {
@@ -10,6 +11,13 @@ function measure(...args) {
     windowsHide: true, encoding: "utf8",
   }));
 }
+
+const { values } = parseArgs({ options: {
+  runs: { type: "string", default: "3" },
+  output: { type: "string", default: "out" },
+} });
+const runs = Number(values.runs);
+if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
 
 const work = mkdtempSync(path.join(tmpdir(), "bizspec-benchmark-"));
 const model = path.join(work, "model");
@@ -40,8 +48,23 @@ scenarios:
 ${cases.join("")}`);
 }
 
-async function measureViewer(page, base) {
-  await page.goto(base + "/#/business/use-cases/flow");
+function prepareOrders(count) {
+  const orders = path.join(work, "orders");
+  cpSync("examples/order-management", orders, { recursive: true });
+  const folder = path.join(orders, "business/use-cases");
+  const sample = readFileSync(path.join(folder, "order-fulfillment.yaml"), "utf8");
+  for (let i = 2; i <= count; i++) {
+    const id = "orders-" + i;
+    writeFileSync(path.join(folder, id + ".yaml"), sample
+      .replace("id: order-fulfillment", "id: " + id)
+      .replace("name: 受注から出荷まで", "name: 受注から出荷まで " + i)
+      .replace("name: 既存顧客の通常受注を出荷する", "name: 既存顧客の通常受注を出荷する 番号" + i));
+  }
+  return orders;
+}
+
+async function measureViewer(page, base, { route, query, testRoute, caseId }) {
+  await page.goto(base + "/#/business/use-cases/" + route);
   const heading = page.locator(".view.is-active h1 .editable");
   await heading.waitFor({ state: "visible" });
   const initial = await page.evaluate(async () => {
@@ -55,16 +78,28 @@ async function measureViewer(page, base) {
         .reduce((sum, template) => sum + template.content.querySelectorAll("*").length, 0),
     };
   });
+  const initialSearchMs = await page.evaluate(({ term, testRoute, caseId }) => {
+    const field = document.querySelector("[data-nav-search]");
+    field.value = term;
+    const start = performance.now();
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    const elapsed = performance.now() - start;
+    if (!document.querySelector('[data-results] a[href="#/tests/business/' + testRoute + '?case=' + caseId + '"]'))
+      throw new Error("First search did not find the requested test");
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    return Math.round(elapsed * 10) / 10;
+  }, { term: query, testRoute, caseId });
   await page.locator("[data-edit-toggle]").first().click();
   await heading.click();
-  await page.locator(".inline-editor input").fill("申請を受け付ける");
+  await page.locator(".inline-editor input").fill("更新後の業務名");
   const snapshot = page.waitForResponse(response => response.url().includes("/api/snapshot?since="));
   const saveMs = await page.evaluate(() => new Promise((resolve, reject) => {
     const before = performance.now();
     const original = document.querySelector(".view.is-active");
     const timer = setTimeout(() => reject(new Error("Save did not refresh the viewer")), 30000);
     const observer = new MutationObserver(() => {
-      if (original.isConnected || document.querySelector(".view.is-active h1")?.textContent !== "申請を受け付ける") return;
+      if (original.isConnected || document.querySelector(".view.is-active h1")?.textContent !== "更新後の業務名") return;
       observer.disconnect();
       clearTimeout(timer);
       requestAnimationFrame(() => requestAnimationFrame(() => resolve(Math.round(performance.now() - before))));
@@ -75,10 +110,18 @@ async function measureViewer(page, base) {
   const response = await snapshot;
   const text = await response.text();
   const patch = JSON.parse(text);
-  const snapshotTransferKiB = await page.evaluate(url => {
+  const timing = await page.evaluate(url => {
     const entry = performance.getEntriesByName(url).at(-1);
     if (!entry?.encodedBodySize) throw new Error("Missing snapshot transfer size");
-    return Math.round(entry.encodedBodySize / 1024);
+    const edit = performance.getEntriesByName(new URL("/api/edit", location.origin).href).at(-1);
+    const timing = Object.fromEntries(entry.serverTiming.map(t => [t.name + "Ms", t.duration]));
+    if (timing.pagesMs == null || timing.snapshotMs == null) throw new Error("Missing snapshot server timing");
+    return {
+      ...timing,
+      editMs: Math.round(edit.duration),
+      snapshotWaitMs: Math.round(entry.responseStart - entry.requestStart),
+      snapshotTransferKiB: Math.round(entry.encodedBodySize / 1024),
+    };
   }, response.url());
   // 初期表示の処理が初回操作にどれだけ移ったかも同じ画面で測る。
   const tabs = await page.evaluate(async () => {
@@ -98,17 +141,16 @@ async function measureViewer(page, base) {
     };
   });
   // 未表示の手順表を検索し、末尾のテストへの直接リンクを開く。
-  const navigation = await page.evaluate(async () => {
+  const navigation = await page.evaluate(async ({ query, testRoute, id }) => {
     const painted = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const search = document.querySelector("[data-nav-search]");
-    const count = document.querySelector(".view.is-active [data-flow-scenario]").options.length - 1;
-    const id = "case-" + count;
     const start = performance.now();
-    search.value = "受付の確認 " + count + " マニュアル作業";
+    search.value = query;
     search.dispatchEvent(new Event("input", { bubbles: true }));
+    const searchAfterSaveMs = Math.round((performance.now() - start) * 10) / 10;
     await painted();
     const searchMs = Math.round(performance.now() - start);
-    const link = document.querySelector('[data-results] a[href="#/tests/business/flow?case=' + id + '"]');
+    const link = document.querySelector('[data-results] a[href="#/tests/business/' + testRoute + '?case=' + id + '"]');
     if (!link) throw new Error("Test not found by its steps: " + id);
     const before = performance.now();
     const navigated = new Promise(resolve => addEventListener("hashchange", resolve, { once: true }));
@@ -120,30 +162,83 @@ async function measureViewer(page, base) {
     const rect = card.getBoundingClientRect();
     if (card.dataset.case !== id || !card.querySelector("table") || rect.top >= innerHeight || rect.bottom <= 0)
       throw new Error("Test case not in view: " + id);
-    return { searchMs, testCaseMs };
-  });
-  return { ...initial, saveMs, ...tabs, ...navigation,
+    return { searchAfterSaveMs, searchMs, testCaseMs };
+  }, { query, testRoute, id: caseId });
+  return { ...initial, saveMs, initialSearchMs, ...timing, ...tabs, ...navigation,
     updatedPages: (patch.appHtml.match(/<article class="view"/g) ?? []).length,
-    snapshotKiB: Math.round((await response.body()).length / 1024), snapshotTransferKiB,
+    snapshotKiB: Math.round((await response.body()).length / 1024),
   };
 }
 
+function median(rows) {
+  return Object.fromEntries(Object.keys(rows[0]).map(key => {
+    const values = rows.map(row => row[key]);
+    if (typeof values[0] !== "number") return [key, values[0]];
+    values.sort((a, b) => a - b);
+    const mid = Math.floor(values.length / 2);
+    return [key, values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2];
+  }));
+}
+
+function writeReport(name, data) {
+  mkdirSync(values.output, { recursive: true });
+  writeFileSync(path.join(values.output, name + ".json"), JSON.stringify(data, null, 2) + "\n");
+}
+
+function appendSummary(groups) {
+  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  const rows = groups.map(({ median: m }) => [
+    m.orderFlows ? "受注業務 " + m.orderFlows + "件" : m.scenarios + " シナリオ",
+    m.validateMs, m.exportMs, m.initialMs, m.saveMs, m.pagesMs, m.snapshotMs, m.initialSearchMs, m.searchAfterSaveMs,
+  ]);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+    "## ベンチマーク（" + runs + "回の中央値、ミリ秒）",
+    "",
+    "| 対象 | 検証 | HTML出力 | 初期表示 | 保存後の反映 | ページ生成 | 差分作成 | 初回検索 | 保存後の検索 |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ...rows.map(row => "| " + row.join(" | ") + " |"),
+    "",
+    "ページ生成と差分作成は保存後の反映時間に含まれます。検索は入力から結果の更新までを測り、描画待ちは含めません。",
+    "",
+  ].join("\n"));
+}
+
+async function runViewer(source, target, size) {
+  const validation = measure("validate", source, "--strict");
+  const html = measure("export", source, "-o", file);
+  let timings;
+  await withViewer(source, ({ run, base }) => { timings = run(measureViewer, base, target); });
+  return { ...size, validateMs: validation.ms, validateMiB: validation.peakMiB,
+    exportMs: html.ms, exportMiB: html.peakMiB, htmlKiB: Math.round(statSync(file).size / 1024), ...timings };
+}
+
+async function repeat(action) {
+  const samples = [];
+  for (let run = 1; run <= runs; run++) {
+    const row = await action();
+    console.log(JSON.stringify({ run, ...row }));
+    samples.push(row);
+  }
+  return { samples, median: median(samples) };
+}
+
 try {
-  const rows = [];
+  const flows = [];
   for (const scenarios of [100, 500, 1000]) {
     fixture(scenarios);
-    const validation = measure("validate", model);
-    const html = measure("export", model, "-o", file);
-    await withViewer(model, ({ run, base }) => {
-      const row = { scenarios, validateMs: validation.ms, validateMiB: validation.peakMiB,
-        exportMs: html.ms, exportMiB: html.peakMiB, htmlKiB: Math.round(statSync(file).size / 1024),
-        ...run(measureViewer, base) };
-      rows.push(row);
-      console.log(JSON.stringify(row));
-    });
+    const target = { route: "flow", query: "受付の確認 " + scenarios + " マニュアル作業",
+      testRoute: "flow", caseId: "case-" + scenarios };
+    flows.push(await repeat(() => runViewer(model, target, { scenarios })));
   }
-  mkdirSync("out", { recursive: true });
-  writeFileSync("out/benchmark.json", JSON.stringify(rows, null, 2) + "\n");
+  writeReport("benchmark", flows.map(row => row.median));
+
+  // 同じ作業や画面を複数の業務から使い、分岐・並行処理・中止を含む業務を1件だけ編集する。
+  const count = 40;
+  const orders = prepareOrders(count);
+  const target = { route: "order-fulfillment", query: "番号" + count + " 既存顧客",
+    testRoute: "orders-" + count, caseId: "happy-auto-approved" };
+  const branched = await repeat(() => runViewer(orders, target, { orderFlows: count }));
+  writeReport("benchmark-orders", branched.median);
 
   // 作業から参照する親を1件に固定し、間接的に使用する子だけを増やす。
   fixture(1);
@@ -157,13 +252,16 @@ try {
     writeFileSync(path.join(model, "business/objects.yaml"),
       "objects:\n  - {id: base, name: 申請, stereotype: abstract}\n" + children.join(""));
     const validation = measure("validate", model, "--strict");
-    const row = { shape, objects: count, validateMs: validation.ms, validateMiB: validation.peakMiB };
-    console.log(JSON.stringify(row));
-    return row;
+    return { shape, objects: count, validateMs: validation.ms, validateMiB: validation.peakMiB };
   }
-  const objects = [1000, 5000, 10000].map(count => inheritance(count, "siblings"));
-  objects.push(inheritance(3000, "chain"));
-  writeFileSync("out/benchmark-objects.json", JSON.stringify(objects, null, 2) + "\n");
+  const objects = [];
+  for (const n of [1000, 5000, 10000]) objects.push(await repeat(() => inheritance(n, "siblings")));
+  objects.push(await repeat(() => inheritance(3000, "chain")));
+  writeReport("benchmark-objects", objects.map(row => row.median));
+  const environment = { platform: process.platform, arch: process.arch, node: process.version,
+    dotnet: execFileSync("dotnet", ["--version"], { encoding: "utf8", windowsHide: true }).trim() };
+  writeReport("benchmark-samples", { runs, environment, flows, branched, objects });
+  appendSummary([...flows, branched]);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

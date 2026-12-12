@@ -4,6 +4,7 @@ using BizSpec.Yaml.Loading;
 using BizSpec.Core.Validation;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
+using YamlDotNet.RepresentationModel;
 
 namespace BizSpec.Yaml.Editing;
 
@@ -67,8 +68,7 @@ public sealed class YamlTextPatcher
         if (request.ExpectedVersion is null || FileRevision.Hash(original) != request.ExpectedVersion)
             return (new YamlEditResult(false, "外部でファイルが変更されています。再読み込みして変更内容を確認してください。", IsConflict: true), null, null);
 
-        var patched = PatchText(original, request.Path, request.Value, out var error);
-        if (patched is null)
+        if (PatchAndVerify(original, request.Path, request.Value, out var error) is not { } patch)
         {
             return (new YamlEditResult(false, error), null, null);
         }
@@ -76,8 +76,9 @@ public sealed class YamlTextPatcher
         ValidationResult? validation = null;
         if (string.Equals(relative, "layouts/class-diagram.yaml", StringComparison.Ordinal))
         {
-            var layoutErrors = YamlSchemaValidator.Validate(relative, patched)
-                .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+            var (doc, diagnostics) = YamlSchemaValidator.ValidateAndParse(relative, patch.Text, parsed: patch.Document);
+            doc?.Dispose();
+            var layoutErrors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             if (layoutErrors.Count > 0)
             {
                 return (new YamlEditResult(false, string.Join("\n", layoutErrors.Select(d => $"{d.FilePath} ({d.Element}): {d.Message}"))), null, null);
@@ -87,7 +88,7 @@ public sealed class YamlTextPatcher
         {
             validation = YamlModelValidator.LoadAndValidate(
                 fullRoot,
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [relative] = patched },
+                new PendingYaml(relative, patch.Text, patch.Document),
                 loadImages: loadImages);
             if (!validation.IsValid)
             {
@@ -95,11 +96,15 @@ public sealed class YamlTextPatcher
             }
         }
 
-        var (saveError, isConflict, newVersion) = FileRevision.Commit(candidate, request.ExpectedVersion, patched);
+        var (saveError, isConflict, newVersion) = FileRevision.Commit(candidate, request.ExpectedVersion, patch.Text);
         return (new YamlEditResult(saveError is null, saveError, isConflict, newVersion), saveError is null ? validation : null, candidate);
     }
 
-    public string? PatchText(string yamlText, IReadOnlyList<string> pathSegments, string newValue, out string? error)
+    public string? PatchText(string yamlText, IReadOnlyList<string> pathSegments, string newValue, out string? error) =>
+        PatchAndVerify(yamlText, pathSegments, newValue, out error)?.Text;
+
+    private static (string Text, YamlDocument Document)? PatchAndVerify(
+        string yamlText, IReadOnlyList<string> pathSegments, string newValue, out string? error)
     {
         error = null;
         YamlSourceDocument doc;
@@ -244,27 +249,52 @@ public sealed class YamlTextPatcher
             }
         }
 
-        // Verify round-trip parse before committing
+        // 書き戻した値と、保存前のスキーマ検証で同じ解析結果を使う。
         try
         {
-            var verifyDoc = YamlSourceTree.Parse(result);
-            var verifiedRes = YamlSourceTree.Resolve(verifyDoc.Root, pathSegments);
-            var verifiedNode = verifiedRes.Target as YamlSourceScalar;
+            var parsed = YamlSchemaValidator.ParseDocument(result);
+            var verifiedNode = FindScalar(parsed.RootNode, pathSegments);
             var expectedNormalized = YamlSourceTree.NormalizeLineEndings(newValue);
             var actualNormalized = YamlSourceTree.NormalizeLineEndings(verifiedNode?.Value ?? "");
             if (verifiedNode is null || !string.Equals(actualNormalized, expectedNormalized, StringComparison.Ordinal))
             {
-                error = $"書き戻し検証に失敗しました: {verifiedRes.Error ?? "値が一致しません"}";
+                error = "書き戻し検証に失敗しました: 値が一致しません";
                 return null;
             }
+            return (result, parsed);
         }
         catch (Exception ex)
         {
             error = $"書き戻し後の YAML 検証に失敗しました: {ex.Message}";
             return null;
         }
+    }
 
-        return result;
+    private static YamlScalarNode? FindScalar(YamlNode root, IReadOnlyList<string> path)
+    {
+        // スキーマ検証と同じく、明示タグが付いたキーも文字列の値で照合する。
+        static YamlNode? Value(YamlMappingNode map, string key)
+        {
+            foreach (var (name, value) in map.Children)
+                if (name is YamlScalarNode scalar && scalar.Value == key) return value;
+            return null;
+        }
+
+        YamlNode? node = root;
+        foreach (var part in path)
+        {
+            node = node switch
+            {
+                YamlMappingNode map => Value(map, part),
+                YamlSequenceNode seq when part.StartsWith("id=", StringComparison.Ordinal) =>
+                    seq.Children.OfType<YamlMappingNode>().FirstOrDefault(item =>
+                        Value(item, "id") is YamlScalarNode id && part.AsSpan(3).SequenceEqual(id.Value)),
+                YamlSequenceNode seq when int.TryParse(part, out var i) => seq.Children.ElementAtOrDefault(i),
+                _ => null,
+            };
+            if (node is null) return null;
+        }
+        return node as YamlScalarNode;
     }
 
     private static int SkipScalarProperties(string yamlText, YamlSourceScalar scalar)

@@ -35,6 +35,27 @@ async function reconnect(page, expectedRevision, summary) {
   return true;
 }
 
+async function searchDuringDraft(page, business) {
+  // 初めて索引を作る時点で編集中でも、検索には保存済みの名前だけを使う。
+  await page.locator("[data-edit-toggle]").click();
+  await page.locator(".view.is-active h1 .editable").click();
+  const draft = page.locator(".view.is-active h1 .inline-editor input");
+  const saved = await draft.inputValue();
+  await draft.fill("未保存の仮題");
+  const field = page.locator("[data-nav-search]");
+  await field.fill(saved);
+  const title = page.locator('[data-results] a[href="#' + business + '"] strong');
+  if (!await title.count() || await title.textContent() !== saved)
+    throw new Error("The first search while editing lost the saved title");
+  await field.fill("未保存の仮題");
+  if (await page.locator("[data-results] a").count())
+    throw new Error("The first search indexed an unsaved draft");
+  await field.fill("");
+  await draft.press("Escape");
+  await page.locator("[data-edit-toggle]").click();
+  return true;
+}
+
 async function retryWhileSearching(page, business) {
   const snapshot = /\/api\/snapshot(?:\?|$)/;
   await page.route(snapshot, route => route.fulfill({ status: 503 }), { times: 1 });
@@ -243,6 +264,9 @@ await withViewer("spec", async ({ base, model, run }) => {
   run(reconnect, second, latest);
   console.log("Reconnected to the latest revision and preserved tab focus");
 
+  run(searchDuringDraft, business);
+  console.log("The first search during editing used the saved title and excluded the draft");
+
   run(retryWhileSearching, business);
   console.log("Retried a failed snapshot and preserved search and focus");
 
@@ -295,6 +319,10 @@ await withViewer("examples/order-management", async ({ base, model, run }) => {
     await page.goto(base + "#" + route + "/scenarios/same-route");
     await page.locator('[data-dev-status][data-state="live"]').waitFor();
     await page.locator(".view.is-active [data-action=zoom-in]").click();
+    await page.locator("[data-nav-search]").fill("同じ経路の確認");
+    const owner = page.locator('[data-results] a[href$="/scenarios/same-route"] small');
+    if (!(await owner.innerText()).includes("受注から出荷まで"))
+      throw new Error("Could not index a referenced scenario before the rename");
     return page.evaluate(() => {
       window.openScenario = document.querySelector(".view.is-active");
       window.zoomBefore = window.openScenario.querySelector("[data-zoom-label]").textContent;
@@ -315,6 +343,13 @@ await withViewer("examples/order-management", async ({ base, model, run }) => {
       if (!(await view.locator(key).textContent()).includes("改名後の受注業務"))
         throw new Error("Stale shared content: " + key);
     }
+    const results = page.locator("[data-results]");
+    for (const suffix of ["/scenarios/same-route", "?case=same-route"]) {
+      const label = results.locator('a[href$="' + suffix + '"] small');
+      if (!(await label.innerText()).includes("改名後の受注業務"))
+        throw new Error("Search kept the old parent title: " + suffix);
+    }
+    await page.locator("[data-nav-search]").fill("");
     await view.locator(".back-link").click();
     await page.waitForFunction(route => document.querySelector(".view.is-active").dataset.route === route, route);
     const primary = view.locator("[data-flow-scenario]");
@@ -357,6 +392,10 @@ await withViewer("examples/order-management", async ({ base, model, run }) => {
     const card = page.locator('.view.is-active [data-case="happy-auto-approved"]');
     if (!(await card.textContent()).includes("変更したテストの目的"))
       throw new Error("The displayed test case did not reflect a change to its purpose");
+    const search = page.locator("[data-nav-search]");
+    await search.fill("同じ経路の確認 受注を登録する");
+    if (!await page.locator('[data-results] a[href$="/scenarios/same-route"]').count())
+      throw new Error("The shared procedure was not indexed before editing");
     return true;
   }, purposeRevision);
   const task = path.join(model, "business/tasks/register-order.yaml");
@@ -368,7 +407,9 @@ await withViewer("examples/order-management", async ({ base, model, run }) => {
     if (procedures.length !== 2 || !procedures.every(text => text.includes("受注を新規登録する")))
       throw new Error("A test case retained the old procedure");
     const search = page.locator("[data-nav-search]");
-    await search.fill("受注を新規登録する");
+    if (await page.locator('[data-results] a[href$="/scenarios/same-route"]').count())
+      throw new Error("Search still matches an obsolete procedure");
+    await search.fill("同じ経路の確認 受注を新規登録する");
     const link = page.locator('[data-results] a[href="#' + route + '/scenarios/same-route"]');
     if (!await link.count()) throw new Error("The search index retained the old procedure");
     await link.click();

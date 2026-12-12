@@ -1,5 +1,6 @@
 using BizSpec.Yaml.Loading;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -159,7 +160,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         app.MapGet("/api/snapshot", (HttpContext ctx) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
-            var jsonBytes = GetOrBuildSnapshotBytes(Mode(ctx.Request), ctx.Request.Query["since"].FirstOrDefault());
+            var jsonBytes = GetOrBuildSnapshotBytes(Mode(ctx.Request), ctx.Request.Query["since"].FirstOrDefault(), ctx.Response);
             return Results.Bytes(jsonBytes, "application/json; charset=utf-8");
         });
 
@@ -268,7 +269,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         public ViewerDocument Pages(BizSpecModel model, ModelAnalysisContext analysis, string revision)
         {
             if (_current?.Revision == revision) return _current.Document;
-            var pages = Builder.BuildPages(model, isDevMode: true, analysis);
+            var pages = Builder.BuildPages(model, isDevMode: true, analysis, previous: _current?.Document);
             _previous = _current;
             _current = new(revision, pages);
             return pages;
@@ -297,15 +298,17 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         }
     }
 
-    private byte[] GetOrBuildSnapshotBytes(PageCache cache, string? since)
+    private byte[] GetOrBuildSnapshotBytes(PageCache cache, string? since, HttpResponse response)
     {
         lock (_renderLock)
         {
             var (result, model, analysis, revision) = GetState();
+            var start = Stopwatch.GetTimestamp();
             var pages = result.IsValid ? cache.Pages(model!, analysis!, revision) : null;
+            var rendered = Stopwatch.GetTimestamp();
             var previous = cache.Find(since);
             var diagModel = result.Model ?? model;
-            return JsonSerializer.SerializeToUtf8Bytes(new
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 ok = result.IsValid,
                 revision,
@@ -315,6 +318,10 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
                 warnings = result.Warnings.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
                 infos = result.Infos.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
             }, JsonOptions);
+            var renderMs = Stopwatch.GetElapsedTime(start, rendered).TotalMilliseconds;
+            var snapshotMs = Stopwatch.GetElapsedTime(rendered).TotalMilliseconds;
+            response.Headers["Server-Timing"] = FormattableString.Invariant($"pages;dur={renderMs:F2}, snapshot;dur={snapshotMs:F2}");
+            return bytes;
         }
     }
 

@@ -53,6 +53,18 @@ jobs:
       - name: Exercise the viewer
         run: npm run test:browser
 
+      - name: Measure validation, export, live updates and search
+        if: runner.os == 'Linux' && inputs.version == ''
+        run: node scripts/benchmark.mjs --runs 3
+
+      - name: Upload benchmark samples and medians
+        if: runner.os == 'Linux' && inputs.version == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-linux
+          path: out/benchmark*.json
+          if-no-files-found: error
+
       - name: Test the installed tool and the extracted native executable
         shell: bash
         env:
