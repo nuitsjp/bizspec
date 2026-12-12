@@ -68,6 +68,7 @@ public sealed class DevServerTests : IDisposable
         edit.EnsureSuccessStatusCode();
 
         var patch = await http.GetFromJsonAsync<JsonElement>($"/api/snapshot?since={revision}");
+        Assert.Equal(JsonValueKind.Null, patch.GetProperty("routes").ValueKind);
         var header = ViewerHtml.PageHtml(patch.GetProperty("appHtml").GetString()!, route);
         Assert.Contains("変更後の業務名", header);
         Assert.Contains("data-keep-section", header);
@@ -77,6 +78,34 @@ public sealed class DevServerTests : IDisposable
         var page = ViewerHtml.PageHtml(full.GetProperty("appHtml").GetString()!, route);
         Assert.DoesNotContain("data-keep-section", page);
         Assert.Contains("data-case=\"happy-path\"", page);
+    }
+
+    [Fact]
+    public async Task DevServer_CompressedHtmlAndSnapshotPreserveContentAndExportMatchesFile()
+    {
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        foreach (var path in new[] { "/", "/api/snapshot", "/api/export" })
+        {
+            var expected = await http.GetByteArrayAsync(path);
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.AcceptEncoding.ParseAdd("gzip");
+            using var response = await http.SendAsync(request);
+            Assert.Contains("gzip", response.Content.Headers.ContentEncoding);
+            await using var compressed = new System.IO.Compression.GZipStream(
+                await response.Content.ReadAsStreamAsync(), System.IO.Compression.CompressionMode.Decompress);
+            using var decoded = new MemoryStream();
+            await compressed.CopyToAsync(decoded);
+            Assert.Equal(expected, decoded.ToArray());
+
+            if (path != "/api/export") continue;
+            var output = Path.Combine(modelDir, "spec.html");
+            var model = BizSpec.Yaml.Loading.YamlModelValidator.LoadAndValidate(modelDir).Model!;
+            new BizSpec.Document.SingleFileHtmlBuilder().ExportToFile(model, output);
+            Assert.Equal(File.ReadAllBytes(output), expected);
+        }
     }
 
     [Fact]

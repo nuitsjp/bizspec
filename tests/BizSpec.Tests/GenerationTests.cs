@@ -291,6 +291,36 @@ public sealed class GenerationTests : IDisposable
     }
 
     [Fact]
+    public void BusinessSteps_ShareTheSamePathButKeepRepeatedTransitions()
+    {
+        var model = YamlModelValidator.LoadAndValidate(FindRepoSpecDir()).Model!;
+        var useCase = model.BusinessUseCases.Single(b => b.Id == "specification-agreement");
+        var original = useCase.Scenarios.Single(s => s.Id == "revisit-business-during-refinement");
+        useCase.Scenarios.Add(new()
+        {
+            Id = "same-path", Name = "同じ手順", Path = [.. original.Path], Expected = original.Expected,
+        });
+        useCase.Scenarios.Add(new()
+        {
+            Id = "repeat", Name = "もう一度見直す", Expected = original.Expected,
+            Path = ["start-design", "business-completed", "revisit-business", .. original.Path.Skip(1)],
+        });
+
+        var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, false);
+        string Page(string id) => PageHtml(html, $"/business/use-cases/{useCase.Id}/scenarios/{id}");
+        static string Reference(string page, string kind) =>
+            page.Split($"data-{kind}-ref=\"", StringSplitOptions.None)[1].Split('"')[0];
+        var source = Page(original.Id);
+        var steps = Reference(source, "steps");
+        Assert.Contains($"<template id=\"{steps}\">", source);
+        Assert.Equal(steps, Reference(Page("same-path"), "steps"));
+        Assert.DoesNotContain("<template id=\"steps-", Page("same-path"));
+        Assert.Contains($"data-steps-ref=\"{steps}\"", PageHtml(html, $"/tests/business/{useCase.Id}"));
+        Assert.Equal(Reference(source, "diagram"), Reference(Page("repeat"), "diagram"));
+        Assert.NotEqual(steps, Reference(Page("repeat"), "steps"));
+    }
+
+    [Fact]
     public void Export_IsDeterministic_ByteIdenticalAcrossRuns()
     {
         var validation = YamlModelValidator.LoadAndValidate(FindRepoSpecDir());

@@ -123,6 +123,8 @@ async function desktop(page, base, model, width, height) {
       }
       for (const host of view.querySelectorAll("[data-diagram-ref]"))
         if (!host.querySelector(".diagram-svg")) issues.push([route, "unresolved diagram template"]);
+      for (const host of view.querySelectorAll("[data-steps-ref]"))
+        if (!host.firstElementChild) issues.push([route, "unresolved procedure template"]);
     }
     return { issues, diagrams, minSize };
   }, routes);
@@ -148,31 +150,36 @@ async function cancel(page, base) {
   return true;
 }
 
-async function conflict(page, base) {
-  await page.goto(base + "/#/business/use-cases/specification-agreement");
-  await page.locator("[data-edit-toggle]").click();
-  const heading = page.locator(".view.is-active h1 .editable");
-  await heading.click();
-  const input = heading.locator("input");
-  await input.fill("編集途中の見出し");
-  await page.evaluate(async () => {
-    const heading = document.querySelector(".view.is-active h1 .editable");
-    const file = heading.dataset.editFile;
+async function conflict(page, base, preview) {
+  const route = "/#/business/use-cases/specification-agreement";
+  await page.goto(base + route + (preview ? "?scenario=happy-path" : ""));
+  if (!await page.locator("body.is-edit-mode").count()) await page.locator("[data-edit-toggle]").click();
+  const field = page.locator(preview ? '.view.is-active [data-flow-path="happy-path"] .editable' : ".view.is-active h1 .editable").first();
+  await field.click();
+  const input = field.locator("input,textarea");
+  const draft = preview ? "編集途中の目的" : "編集途中の見出し";
+  const external = preview ? "別の編集者が書いた目的" : "別の編集者が付けた見出し";
+  await input.fill(draft);
+  await field.evaluate(async (element, value) => {
+    const file = element.dataset.editFile;
     const revision = JSON.parse(document.querySelector("[data-file-versions]").dataset.fileVersions)[file];
     const saved = await fetch("/api/edit", {
       method: "POST", headers: { "Content-Type": "application/json", "X-BizSpec-Client": "second" },
-      body: JSON.stringify({ file, path: JSON.parse(heading.dataset.editPath), value: "別の編集者が付けた見出し", expectedVersion: revision }),
+      body: JSON.stringify({ file, path: JSON.parse(element.dataset.editPath), value, expectedVersion: revision }),
     });
     if (!saved.ok) throw new Error(await saved.text());
-  });
+  }, external);
   await page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("保持"));
-  await heading.locator(".save-btn").click();
-  await heading.locator('.inline-editor[aria-busy="false"] .conflict-note[role="status"]').waitFor();
-  const draft = await input.inputValue();
-  const notice = await heading.locator(".conflict-note").textContent();
-  await heading.locator(".save-btn").click();
-  await page.waitForFunction(() => document.querySelector(".view.is-active h1")?.textContent === "編集途中の見出し");
-  return { draft, notice, status: await page.locator("#toast").getAttribute("role") };
+  await field.locator(".save-btn").click();
+  const notice = field.locator('.inline-editor[aria-busy="false"] .conflict-note[role="status"]');
+  await notice.waitFor();
+  const message = await notice.textContent();
+  if (!message.includes(external) || await input.inputValue() !== draft)
+    throw new Error("Could not compare the draft with the saved text: " + message);
+  await field.locator(".save-btn").click();
+  await page.locator('[data-dev-status][data-state="live"]').waitFor();
+  if (await field.textContent() !== draft) throw new Error("Conflict retry did not save the draft");
+  return page.locator("#toast").getAttribute("role");
 }
 
 async function layoutConflict(page, base) {
@@ -244,11 +251,11 @@ await withViewer("spec", ({ run, base, model }) => {
   console.log("Offline export, deep links and diagram highlights passed.");
   assert.equal(run(cancel, base), true);
   console.log("Cancelling unsaved business and system summaries passed.");
-  const saved = run(conflict, base);
-  assert.equal(saved.draft, "編集途中の見出し");
-  assert.match(saved.notice, /別の編集者が付けた見出し/);
-  assert.equal(saved.status, "status");
-  assert.match(readFileSync(path.join(model, "business/use-cases/specification-agreement.yaml"), "utf8"), /編集途中の見出し/);
+  assert.equal(run(conflict, base, false), "status");
+  assert.equal(run(conflict, base, true), "status");
+  const saved = readFileSync(path.join(model, "business/use-cases/specification-agreement.yaml"), "utf8");
+  assert.match(saved, /編集途中の見出し/);
+  assert.match(saved, /編集途中の目的/);
   assert.equal(run(layoutConflict, base), true);
   console.log("Concurrent edits, draft and layout preservation, conflict notification and retry passed.");
 });

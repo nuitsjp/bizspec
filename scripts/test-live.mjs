@@ -268,6 +268,23 @@ await withViewer("spec", async ({ base, model, run }) => {
   const fifth = await waitForRevision(base, fourth);
   run(checkRemovedScenarioAndAnchor, business, fifth);
   console.log("Kept the surviving scenario and continued to honor explicit scenario and transition links");
+
+  writeFileSync(file, latestYaml);
+  run(async (page, revision) => {
+    await page.waitForFunction(r => document.getElementById("app").dataset.revision === r, revision);
+    async function results() {
+      await page.locator("[data-nav-search]").fill("対象業務・システムの要件が把握されている");
+      return page.locator("[data-results] a").evaluateAll(links => links.map(a => a.hash));
+    }
+    const updated = await results();
+    await page.reload();
+    const reloaded = await results();
+    if (!updated.some(hash => hash.endsWith("/scenarios/revisit-business-during-refinement")) ||
+        JSON.stringify(updated) !== JSON.stringify(reloaded))
+      throw new Error("Live insertion changed the search order: " + JSON.stringify({ updated, reloaded }));
+    return true;
+  }, await waitForRevision(base, fifth));
+  console.log("Search order matches a fresh load after restoring a scenario in the middle of the list");
 });
 
 await withViewer("examples/order-management", async ({ base, model, run }) => {
@@ -334,13 +351,32 @@ await withViewer("examples/order-management", async ({ base, model, run }) => {
   }, displayed);
 
   writeFileSync(file, renamed.replace(/^    purpose: .*$/m, "    purpose: 変更したテストの目的"));
+  const purposeRevision = await waitForRevision(base, displayed);
   run(async (page, revision) => {
     await page.waitForFunction(r => document.getElementById("app").dataset.revision === r, revision);
     const card = page.locator('.view.is-active [data-case="happy-auto-approved"]');
     if (!(await card.textContent()).includes("変更したテストの目的"))
       throw new Error("The displayed test case did not reflect a change to its purpose");
     return true;
-  }, await waitForRevision(base, displayed));
+  }, purposeRevision);
+  const task = path.join(model, "business/tasks/register-order.yaml");
+  writeFileSync(task, readFileSync(task, "utf8").replace(/^name: .*$/m, "name: 受注を新規登録する"));
+  run(async (page, revision, route) => {
+    await page.waitForFunction(r => document.getElementById("app").dataset.revision === r, revision);
+    const cards = page.locator('.view.is-active [data-case="happy-auto-approved"] table, .view.is-active [data-case="same-route"] table');
+    const procedures = await cards.allTextContents();
+    if (procedures.length !== 2 || !procedures.every(text => text.includes("受注を新規登録する")))
+      throw new Error("A test case retained the old procedure");
+    const search = page.locator("[data-nav-search]");
+    await search.fill("受注を新規登録する");
+    const link = page.locator('[data-results] a[href="#' + route + '/scenarios/same-route"]');
+    if (!await link.count()) throw new Error("The search index retained the old procedure");
+    await link.click();
+    const steps = page.locator('.view.is-active[data-route="' + route + '/scenarios/same-route"] [data-steps-ref] table');
+    if (!(await steps.textContent()).includes("受注を新規登録する"))
+      throw new Error("A previously visited scenario retained the old procedure");
+    return true;
+  }, await waitForRevision(base, purposeRevision), route);
   console.log("Reused unopened and displayed test cases on rename and refreshed changed content");
 }, model => {
   const file = path.join(model, "business/use-cases/order-fulfillment.yaml");

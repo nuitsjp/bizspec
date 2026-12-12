@@ -102,7 +102,10 @@ function openInlineEditor(span: HTMLElement){
       const snapshot = await getSnapshot();
       if (!snapshot.ok) throw new Error();
       const holder = parseMarkup(snapshot);
-      const fresh = holder.querySelector<HTMLElement>('[data-route="' + CSS.escape(span.closest<HTMLElement>(".view")!.dataset.route!) + '"]');
+      // 業務フローに複製した文言は、シナリオ詳細の元の項目と比較する。
+      const route = span.closest<HTMLElement>("[data-edit-route]")?.dataset.editRoute
+        ?? span.closest<HTMLElement>(".view")!.dataset.route!;
+      const fresh = holder.querySelector<HTMLElement>('[data-route="' + CSS.escape(route) + '"]');
       if (!fresh) throw new Error();
       const latest = [...pageContent(fresh).querySelectorAll<HTMLElement>("[data-edit-file]")].find(el =>
         el.dataset.editFile === file && el.dataset.editPath === span.dataset.editPath);

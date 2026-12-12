@@ -134,7 +134,15 @@ button[data-flow-simple][aria-pressed="true"] {
   text-decoration: underline;
   cursor: pointer;
 }
-.flow-index-item { margin: 0 0 16px; }
+.flow-index-item { margin: 28px 0 16px; }
+.flow-index-item h2 { margin-top: 0; }
+@media screen {
+  .flow-index-item {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 70px;
+    overflow-clip-margin: 6px;
+  }
+}
 .flow-index-item a + a { margin-inline-start: 12px; }
 
 .diagram-overview {

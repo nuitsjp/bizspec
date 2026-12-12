@@ -338,8 +338,8 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
   const base = workspace.closest<HTMLElement>(".view")!.dataset.route!;
   const options = Array.from(primary?.options ?? []).slice(1);
   const scenarios = new Map(options.map(option => [option.value, {
-    transitions: JSON.parse(option.dataset.flowTransitions!) as string[],
-    ends: JSON.parse(option.dataset.flowEnds!) as string[],
+    transitions: option.dataset.flowTransitions!.split(" "),
+    ends: option.dataset.flowEnds!.split(" "),
     name: option.text,
   }]));
   if (options.length) bindFlowLists(workspace, options, base, summary.dataset.testRoute!);
@@ -364,6 +364,7 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
         const section = document.createElement("section");
         section.className = "flow-scenario";
         section.dataset.flowPath = id;
+        section.dataset.editRoute = href;
         const title = document.createElement("h2");
         const link = document.createElement("a");
         link.href = "#" + href;

@@ -62,10 +62,9 @@ public sealed partial class ModelValidator
 
         // 2. Business objects
         var objects = new HashSet<string>(model.Objects.Count, StringComparer.Ordinal);
-        var objectsById = new Dictionary<string, BusinessObject>(model.Objects.Count, StringComparer.Ordinal);
+        var objectsById = context.ObjectsById;
         foreach (var obj in model.Objects)
         {
-            objectsById.TryAdd(obj.Id, obj);
             if (string.IsNullOrWhiteSpace(obj.Id))
             {
                 Error(diagnostics, obj.SourceFile, "objects", "ビジネスオブジェクト ID が空です。");
@@ -83,6 +82,9 @@ public sealed partial class ModelValidator
         }
 
         // 2b. Business object attributes, inheritance & relations
+        var children = objectsById.Values.Where(obj => !string.IsNullOrEmpty(obj.Extends))
+            .ToLookup(obj => obj.Extends!, obj => obj.Id, StringComparer.Ordinal);
+        var cyclic = FindCyclicInheritance(objectsById, children);
         foreach (var obj in model.Objects)
         {
             var attrNames = new HashSet<string>(StringComparer.Ordinal);
@@ -108,19 +110,9 @@ public sealed partial class ModelValidator
                 {
                     Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.extends", $"未定義の親ビジネスオブジェクト '{obj.Extends}' を継承しています。");
                 }
-                else
+                else if (cyclic.Contains(obj.Id))
                 {
-                    var visited = new HashSet<string>(StringComparer.Ordinal) { obj.Id };
-                    var cur = obj.Extends;
-                    while (!string.IsNullOrWhiteSpace(cur) && objectsById.TryGetValue(cur, out var parent))
-                    {
-                        if (!visited.Add(cur))
-                        {
-                            Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.extends", $"ビジネスオブジェクト '{obj.Id}' の継承関係が循環しています。");
-                            break;
-                        }
-                        cur = parent.Extends;
-                    }
+                    Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.extends", $"ビジネスオブジェクト '{obj.Id}' の継承関係が循環しています。");
                 }
             }
 
@@ -558,14 +550,36 @@ public sealed partial class ModelValidator
             }
         }
 
-        ReportUnusedBusinessObjects(model, objectsById, diagnostics);
+        ReportUnusedBusinessObjects(model, objectsById, children, diagnostics);
 
         return context;
+    }
+
+    // 親をたどって循環に入るのは、根から子へたどれないオブジェクトだけ。未定義の親は別に診断する。
+    private static HashSet<string> FindCyclicInheritance(
+        Dictionary<string, BusinessObject> objectsById, ILookup<string, string> children)
+    {
+        var remaining = new HashSet<string>(StringComparer.Ordinal);
+        var roots = new Queue<string>();
+        foreach (var obj in objectsById.Values)
+        {
+            if (string.IsNullOrWhiteSpace(obj.Extends) || !objectsById.ContainsKey(obj.Extends))
+                roots.Enqueue(obj.Id);
+            else
+                remaining.Add(obj.Id);
+        }
+        while (roots.TryDequeue(out var id))
+        {
+            foreach (var child in children[id])
+                if (remaining.Remove(child)) roots.Enqueue(child);
+        }
+        return remaining;
     }
 
     private static void ReportUnusedBusinessObjects(
         BizSpecModel model,
         Dictionary<string, BusinessObject> objectsById,
+        ILookup<string, string> children,
         List<Diagnostic> diagnostics)
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
@@ -598,10 +612,9 @@ public sealed partial class ModelValidator
         }
 
         // 参照されているビジネスオブジェクトから composition（所有）と extends（継承）でつながる対象も使用中とみなす
-        while (queue.Count > 0)
+        while (queue.TryDequeue(out var cur))
         {
-            var cur = queue.Dequeue();
-            if (!objectsById.TryGetValue(cur, out var obj)) continue;
+            var obj = objectsById[cur];
             MarkUsed(obj.Extends);
             foreach (var rel in obj.Relations)
             {
@@ -610,14 +623,7 @@ public sealed partial class ModelValidator
                     MarkUsed(rel.To);
                 }
             }
-            // 使用中オブジェクトの継承先（具象派生クラス）も抽象親が使われている場合は使用中とみなす
-            foreach (var child in model.Objects)
-            {
-                if (string.Equals(child.Extends, cur, StringComparison.Ordinal))
-                {
-                    MarkUsed(child.Id);
-                }
-            }
+            foreach (var childId in children[cur]) MarkUsed(childId);
         }
 
         foreach (var obj in model.Objects)
