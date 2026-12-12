@@ -75,12 +75,22 @@ JSON と CSV の実テスト結果には実行したテスト仕様を識別す�
 
 ## 別のリポジトリーで使う
 
-.NET 10 SDK が入っている環境では、.NET Tool（パッケージ ID `BizSpec`）として導入できます。
+[プレビュー版 0.1.0-preview.1](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.1) から、使うファイルと `SHA256SUMS` をダウンロードします。ファイルを置いたディレクトリーでハッシュ値を照合してください。
+
+| 環境 | ダウンロードするファイル | 確認方法 |
+|---|---|---|
+| Windows x64 | `bizspec-0.1.0-preview.1-win-x64.zip` | PowerShellの `Get-FileHash` でファイルのSHA-256を求め、`SHA256SUMS` の該当行と比較します。 |
+| Linux x64 | `bizspec-0.1.0-preview.1-linux-x64.tar.gz` | `sha256sum --check --ignore-missing SHA256SUMS` で対象のファイルが `OK` になることを確認します。 |
+| .NET 10 SDK | `BizSpec.0.1.0-preview.1.nupkg` | 上記のうち、使用しているOSの方法で確認します。 |
+
+ZIPまたはtar.gzを展開した場合は、そのディレクトリーで `./bizspec --version` を実行します。`bizspec 0.1.0-preview.1` と表示されたら、次の例の `dotnet bizspec` を実行ファイルのパスに置き換えて使えます。.NET SDKとNode.jsは不要です。
+
+.NET 10 SDKでバージョンを固定する場合は、導入先のリポジトリーに `packages/` を作って `.nupkg` を置き、ルートで次のコマンドを実行します。ツールマニフェストが既にあれば1行目は不要です。
 
 ```bash
-# ローカルツールとして導入する場合
 dotnet new tool-manifest
-dotnet tool install BizSpec
+dotnet tool install BizSpec --source ./packages --version 0.1.0-preview.1
+dotnet bizspec --version
 
 # 最小の論理モデル雛形・JSON Schema・VS Code 設定をまとめて作成する
 dotnet bizspec init
@@ -100,7 +110,7 @@ dotnet bizspec verify-tests spec --results out/test-results.json
 dotnet bizspec export-schemas -o schemas
 ```
 
-.NET SDK を使わない環境では GitHub Releases の自己完結バイナリ（`win-x64` / `linux-x64`）から `bizspec` を直接実行できます。
+`init` 直後は業務の流れやシナリオが未記入です。まず `validate spec` で構造を確認し、シナリオを記述した後に `validate spec --strict` で未確認の項目を調べます。別の環境でツールを復元するには、同じパッケージを `packages/` に置いて `dotnet tool restore --add-source ./packages` を実行します。
 
 `init` は既存のモデルを保持します。設定やスキーマが競合すると書き込みを始めず、該当箇所を知らせます。詳しくは[導入とスキーマ更新](docs/model-validation.md#導入とスキーマ更新)を参照してください。
 
