@@ -12,7 +12,7 @@ dotnet run --project src/BizSpec.Cli -- export examples/order-management -o out/
 dotnet run --project src/BizSpec.Cli -- export-tests examples/order-management -o out/orders.csv
 ```
 
-1. 検証結果を確認します。19件のシナリオが通る遷移は38本です。連続する2本の組は、対象外の2組を除いて34組すべてを確認しています。
+1. 検証結果を確認します。20件のシナリオが通る遷移は38本です。連続する2本の組は対象外の2組を除いて34組すべてを確認しています。
 2. `out/orders.html` をブラウザーで開きます。「テスト」から「在庫を引き当てる」を選び、在庫が足りる場合と不足する場合の手順と期待結果を見比べます。
 3. `out/orders.csv` で同じテストケースIDを探します。シナリオの各手順が1行ずつ並びます。
 
@@ -63,7 +63,7 @@ dotnet run --project src/BizSpec.Cli -- verify-tests examples/order-management -
 dotnet run --project src/BizSpec.Cli -- verify-tests examples/order-management --results examples/results/order-management-mixed.csv
 ```
 
-[合格例のJSON](examples/results/order-management-passed.json) と[不合格例のCSV](examples/results/order-management-mixed.csv) は架空の結果です。合格例では19件すべてが合格し、終了コードは0です。不合格例では失敗と未実行が各1件あり、終了コード1を返します。
+[合格例のJSON](examples/results/order-management-passed.json) と[不合格例のCSV](examples/results/order-management-mixed.csv) は架空の結果です。合格例では20件すべてが合格し、終了コードは0です。不合格例では失敗と未実行が各1件あり、終了コード1を返します。
 
 作成した `out/results.json` の `status` に実テストの合否を記入し、`--results` にそのファイルを指定します。初期値は全件 `skipped` です。ひな形の出力先には新しいファイル名を指定してください。
 

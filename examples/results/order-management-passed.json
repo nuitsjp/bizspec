@@ -37,6 +37,12 @@
       "note": "example"
     },
     {
+      "id": "business/order-fulfillment/shortage-after-approval",
+      "fingerprint": "0f0430500d0c87d354381ff1cf6b2d0bdc321cb20b868a83f240956d241d8659",
+      "status": "passed",
+      "note": "example"
+    },
+    {
       "id": "business/order-fulfillment/register-cancelled",
       "fingerprint": "69e37797a1bb048b5bbfeb265abfa54b0b8e1233b7e2107512a8c4338a80a85e",
       "status": "passed",
