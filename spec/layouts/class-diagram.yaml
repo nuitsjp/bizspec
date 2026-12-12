@@ -2,17 +2,17 @@
 views:
   "group:モデル全体・成果物":
     bands:
-      "モデル全体・成果物": { x: 40, y: 58, w: 1520, h: 204 }
+      "モデル全体・成果物": { x: 40, y: 58, w: 1520, h: 244 }
       "他グループからの参照先": { x: 40, y: 312, w: 1520, h: 112 }
     nodes:
       logical-model: { x: 70, y: 112, w: 260, h: 132 }
       diagram-layout: { x: 430, y: 112, w: 160, h: 96 }
       spec-docs: { x: 690, y: 116, w: 200, h: 54 }
       coverage-report: { x: 935, y: 116, w: 200, h: 54 }
-      test-cases: { x: 1235, y: 116, w: 210, h: 54 }
+      test-cases: { x: 1235, y: 94, w: 210, h: 77 }
       schema-bundle: { x: 690, y: 198, w: 200, h: 44 }
       verification-report: { x: 935, y: 198, w: 200, h: 44 }
-      test-results: { x: 1235, y: 198, w: 210, h: 44 }
+      test-results: { x: 1235, y: 198, w: 210, h: 93 }
       business-use-case: { x: 70, y: 350, w: 190, h: 56 }
       task: { x: 310, y: 350, w: 170, h: 56 }
       actor: { x: 530, y: 350, w: 170, h: 56 }
@@ -530,8 +530,8 @@ views:
 
   all:
     bands:
-      "モデル全体・成果物": { x: 30, y: 54, w: 1500, h: 204 }
-      "ビジネスレイヤー": { x: 30, y: 296, w: 1500, h: 862 }
+      "モデル全体・成果物": { x: 30, y: 54, w: 1500, h: 248 }
+      "ビジネスレイヤー": { x: 30, y: 316, w: 1500, h: 842 }
       "システムレイヤー": { x: 30, y: 1218, w: 1500, h: 840 }
     nodes:
       # モデル全体・成果物
@@ -539,10 +539,10 @@ views:
       diagram-layout: { x: 430, y: 112, w: 160, h: 96 }
       spec-docs: { x: 690, y: 116, w: 200, h: 54 }
       coverage-report: { x: 935, y: 116, w: 200, h: 54 }
-      test-cases: { x: 1235, y: 116, w: 210, h: 54 }
+      test-cases: { x: 1235, y: 94, w: 210, h: 77 }
       schema-bundle: { x: 690, y: 198, w: 200, h: 44 }
       verification-report: { x: 935, y: 198, w: 200, h: 44 }
-      test-results: { x: 1235, y: 198, w: 210, h: 44 }
+      test-results: { x: 1235, y: 198, w: 210, h: 93 }
       # ビジネスレイヤー
       business-use-case-scenario: { x: 70, y: 354, w: 210, h: 124 }
       business-use-case: { x: 430, y: 354, w: 220, h: 112 }

@@ -5,19 +5,24 @@ python = "3.13"
 
 [tasks.build]
 description = "ソリューションをビルドする"
+depends = ["npm:install"]
 run = "dotnet build bizspec.slnx"
 
 [tasks.test]
-description = "テストを実行する"
+description = ".NET のテストを実行する"
+depends = ["npm:install"]
 run = "dotnet test bizspec.slnx"
 
 [tasks.pack]
 description = ".NET Tool パッケージ（out/nupkg/BizSpec.*.nupkg）を生成する"
+depends = ["npm:install"]
 run = "dotnet pack src/BizSpec.Cli/BizSpec.Cli.csproj --configuration Release --output out/nupkg"
 
 [tasks.ci]
-description = "CI と同等のビルド・テスト・仕様検証・HTML 出力・用語検査を一括実行する"
+description = "型検査、ビルド、.NET テスト、仕様検証、HTML と CSV の出力、文書検査を実行する"
+depends = ["npm:install"]
 run = [
+  "npm run typecheck",
   "dotnet restore bizspec.slnx -p:NuGetAuditMode=all -warnaserror:NU1901,NU1902,NU1903,NU1904",
   "dotnet build bizspec.slnx --no-restore --configuration Release",
   "dotnet test bizspec.slnx --no-build --configuration Release --verbosity normal",
@@ -52,10 +57,21 @@ description = "実業務の参考モデル（examples/order-management）をラ�
 run = "dotnet run --project src/BizSpec.Cli -- serve examples/order-management"
 
 [tasks."npm:install"]
-description = "package-lock.json に固定した Node.js のツール（playwright-cli）を導入する"
+description = "ルートの package-lock.json から Node.js の依存関係を復元する"
 sources = ["package.json", "package-lock.json"]
 outputs = ["node_modules/.package-lock.json"]
-run = "npm ci"
+run = "npm ci --no-audit --no-fund"
+
+[tasks."npm:vscode-install"]
+description = "VS Code 拡張の package-lock.json から依存関係を復元する"
+sources = ["extensions/bizspec-vscode/package.json", "extensions/bizspec-vscode/package-lock.json"]
+outputs = ["extensions/bizspec-vscode/node_modules/.package-lock.json"]
+run = "npm --prefix extensions/bizspec-vscode ci --no-audit --no-fund"
+
+[tasks."browser:install"]
+description = "ブラウザーテストで使う Chromium をインストールする"
+depends = ["npm:install"]
+run = "npm run browser:install"
 
 [tasks."spec:screens"]
 description = "自己モデルの画面イメージ（spec/systems/bizspec-tool/ui/bizspec-cli-viewer/*.png）をライブ UI から撮り直す"
@@ -73,12 +89,21 @@ run = "actionlint"
 
 [tasks."test:package"]
 description = "インストールした .NET ツールと展開した単体実行版を検査する"
+depends = ["npm:install"]
 run = "python scripts/smoke-package.py --pack"
 
 [tasks."test:browser"]
-description = "1600×900 と 1920×1080 で仕様書の表示と操作を検査する"
-depends = ["npm:install"]
-run = ["dotnet build bizspec.slnx --configuration Release", "node scripts/test-browser.mjs"]
+description = "仕様書、図、ライブ編集、画面項目、レビュー画面のブラウザーテストを実行する"
+depends = ["browser:install"]
+run = ["dotnet build bizspec.slnx --configuration Release", "npm run test:browser"]
+
+[tasks."test:vscode"]
+description = "VS Code 拡張をテストし、VSIX パッケージを生成する"
+depends = ["npm:install", "npm:vscode-install"]
+run = [
+  "dotnet build src/BizSpec.Cli/BizSpec.Cli.csproj --configuration Release",
+  "npm run test:vscode",
+]
 
 [tasks.benchmark]
 description = "シナリオ数ごとに検証、HTML 生成、初期表示、保存の性能を計測する"

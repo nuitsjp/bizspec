@@ -1,7 +1,16 @@
 {
   "name": "bizspec",
   "private": true,
+  "scripts": {
+    "typecheck": "tsc -p src/BizSpec.Viewer",
+    "build:viewer": "node src/BizSpec.Viewer/build.mjs",
+    "browser:install": "playwright-cli install-browser chromium",
+    "test:browser": "node scripts/test-browser.mjs && node scripts/test-diagrams.mjs && node scripts/test-live.mjs && node scripts/test-screens.mjs && node scripts/test-review.mjs",
+    "test:vscode": "node scripts/test-vscode.mjs && npm --prefix extensions/bizspec-vscode run package"
+  },
   "devDependencies": {
-    "@playwright/cli": "0.1.11"
+    "@playwright/cli": "0.1.11",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
   }
 }

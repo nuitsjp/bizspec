@@ -1,10 +1,11 @@
+using BizSpec.Yaml.Loading;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
-using BizSpec.Core.Editing;
-using BizSpec.Core.Generation;
+using BizSpec.Yaml.Editing;
+using BizSpec.Document;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 using Microsoft.AspNetCore.Builder;
@@ -28,7 +29,6 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     private readonly record struct SseClient(Channel<string> Channel, string? ClientId);
 
     private readonly string _modelDir;
-    private readonly ModelValidator _validator = new();
     private readonly SingleFileHtmlBuilder _builder = new();
     private readonly YamlTextPatcher _patcher = new();
     private readonly ClassDiagramLayoutPatcher _layoutPatcher = new();
@@ -43,11 +43,11 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     private ValidationResult _latest;
     private BizSpecModel? _lastValidModel;
     private ModelAnalysisContext? _lastValidAnalysis;
-    private long _generation = 1;
-    private long _cachedDevDocGen;
-    private string? _cachedDevDocHtml;
-    private long _cachedSnapshotGen;
-    private byte[]? _cachedSnapshotBytes;
+    private readonly Lock _renderLock = new();
+    private string _revision = Guid.NewGuid().ToString("N");
+    private sealed record Rendered(string Revision, ViewerDocument Document);
+    private Rendered? _currentPages;
+    private Rendered? _previousPages;
 
     private WebApplication? _app;
     private FileSystemWatcher? _watcher;
@@ -62,7 +62,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     public BizSpecDevServer(string modelDir)
     {
         _modelDir = Path.GetFullPath(modelDir);
-        _latest = _validator.LoadAndValidate(_modelDir);
+        _latest = YamlModelValidator.LoadAndValidate(_modelDir);
         if (_latest.IsValid)
         {
             _latest.Analysis!.GetCoverageReview();
@@ -155,9 +155,10 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             return Results.Bytes(image.Content, image.MediaType);
         });
 
-        app.MapGet("/api/snapshot", () =>
+        app.MapGet("/api/snapshot", (HttpContext ctx) =>
         {
-            var jsonBytes = GetOrBuildSnapshotBytes();
+            ctx.Response.Headers.CacheControl = "no-store";
+            var jsonBytes = GetOrBuildSnapshotBytes(ctx.Request.Query["since"].FirstOrDefault());
             return Results.Bytes(jsonBytes, "application/json; charset=utf-8");
         });
 
@@ -208,7 +209,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
             try
             {
-                await ctx.Response.WriteAsync(": connected\n\n", linkedCts.Token);
+                await ctx.Response.WriteAsync($"event: ready\ndata: {GetState().Revision}\n\n", linkedCts.Token);
                 await ctx.Response.Body.FlushAsync(linkedCts.Token);
 
                 await foreach (var payload in ch.Reader.ReadAllAsync(linkedCts.Token))
@@ -257,75 +258,47 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         return null;
     }
 
-    private string GetOrBuildDevDocument()
+    // Keep the current and previous revision. A client that missed an update receives a complete
+    // document, never a patch against a different set of pages.
+    private ViewerDocument Pages(BizSpecModel model, ModelAnalysisContext analysis, string revision)
     {
-        ValidationResult result;
-        BizSpecModel? lastValid;
-        ModelAnalysisContext? lastValidAnalysis;
-        long gen;
-        lock (_stateLock)
-        {
-            if (_cachedDevDocGen == _generation && _cachedDevDocHtml is not null)
-            {
-                return _cachedDevDocHtml;
-            }
-            result = _latest;
-            lastValid = _lastValidModel;
-            lastValidAnalysis = _lastValidAnalysis;
-            gen = _generation;
-        }
-
-        var html = lastValid is not null
-            ? _builder.BuildDocument(lastValid, isDevMode: true, analysis: lastValidAnalysis, diagnostics: result)
-            : BuildErrorOnlyPage(result);
-
-        lock (_stateLock)
-        {
-            if (_generation == gen)
-            {
-                _cachedDevDocGen = gen;
-                _cachedDevDocHtml = html;
-            }
-        }
-        return html;
+        if (_currentPages?.Revision == revision) return _currentPages.Document;
+        var pages = _builder.BuildPages(model, isDevMode: true, analysis);
+        _previousPages = _currentPages;
+        _currentPages = new(revision, pages);
+        return pages;
     }
 
-    private byte[] GetOrBuildSnapshotBytes()
+    private string GetOrBuildDevDocument()
     {
-        ValidationResult result;
-        BizSpecModel? lastValid;
-        long gen;
-        lock (_stateLock)
+        lock (_renderLock)
         {
-            if (_cachedSnapshotGen == _generation && _cachedSnapshotBytes is not null)
-            {
-                return _cachedSnapshotBytes;
-            }
-            result = _latest;
-            lastValid = _lastValidModel;
-            gen = _generation;
+            var (result, model, analysis, revision) = GetState();
+            if (model is null) return BuildErrorOnlyPage(result, revision);
+            var pages = Pages(model, analysis!, revision);
+            return SingleFileHtmlBuilder.WrapShell(model.Manifest.Name, pages.Markup(), true, result, model, revision);
         }
+    }
 
-        var diagModel = result.Model ?? lastValid;
-        var appHtml = result.IsValid ? _builder.BuildAppMarkup(result.Model!, isDevMode: true, analysis: result.Analysis) : null;
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+    private byte[] GetOrBuildSnapshotBytes(string? since)
+    {
+        lock (_renderLock)
         {
-            ok = result.IsValid,
-            appHtml,
-            errors = result.Errors.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
-            warnings = result.Warnings.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
-            infos = result.Infos.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
-        }, JsonOptions);
-
-        lock (_stateLock)
-        {
-            if (_generation == gen)
+            var (result, model, analysis, revision) = GetState();
+            var pages = result.IsValid ? Pages(model!, analysis!, revision) : null;
+            var previous = since == revision ? pages : since == _previousPages?.Revision ? _previousPages?.Document : null;
+            var diagModel = result.Model ?? model;
+            return JsonSerializer.SerializeToUtf8Bytes(new
             {
-                _cachedSnapshotGen = gen;
-                _cachedSnapshotBytes = bytes;
-            }
+                ok = result.IsValid,
+                revision,
+                appHtml = pages?.Markup(previous),
+                removed = previous is null ? null : pages?.RemovedSince(previous),
+                errors = result.Errors.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
+                warnings = result.Warnings.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
+                infos = result.Infos.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
+            }, JsonOptions);
         }
-        return bytes;
     }
 
     private void ApplyStateAndNotify(ValidationResult next, string? sourceClient)
@@ -347,9 +320,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             _lastValidModel = next.Model;
             _lastValidAnalysis = next.Analysis;
         }
-        _generation++;
-        _cachedDevDocHtml = null;
-        _cachedSnapshotBytes = null;
+        _revision = Guid.NewGuid().ToString("N");
     }
 
     private void BroadcastReload(string? sourceClient)
@@ -383,12 +354,12 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         return true;
     }
 
-    private (ValidationResult Result, BizSpecModel? LastValid, ModelAnalysisContext? LastValidAnalysis, long Generation) GetState()
+    private (ValidationResult Result, BizSpecModel? LastValid, ModelAnalysisContext? LastValidAnalysis, string Revision) GetState()
     {
-        lock (_stateLock) return (_latest, _lastValidModel, _lastValidAnalysis, _generation);
+        lock (_stateLock) return (_latest, _lastValidModel, _lastValidAnalysis, _revision);
     }
 
-    private static string BuildErrorOnlyPage(ValidationResult result)
+    private static string BuildErrorOnlyPage(ValidationResult result, string revision)
     {
         var items = string.Join("", result.Errors.Select(e =>
             $"<li><b>{WebUtility.HtmlEncode(e.FilePath)}</b> ({WebUtility.HtmlEncode(e.Element)}): {WebUtility.HtmlEncode(e.Message)}</li>"));
@@ -404,6 +375,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         <ul>{{items}}</ul>
         <script>
         var es = new EventSource('/events');
+        es.addEventListener('ready', function(e){ if (e.data !== "{{revision}}") location.reload(); });
         es.addEventListener('reload', function(){ location.reload(); });
         </script>
         </body></html>

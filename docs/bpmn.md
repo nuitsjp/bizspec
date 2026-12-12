@@ -137,7 +137,7 @@ XML の読み書きには同梱の [BPMN 2.0 の XML スキーマ](../src/BizSpe
 
 ## モジュールを単体で検証する
 
-[BizSpec.Bpmn](../src/BizSpec.Bpmn/) は [業務モデルの変換処理](../src/BizSpec.Core/Generation/BpmnMapper.cs) から独立しています。`BpmnValidator.Validate` でモデルを検証し、`BpmnAutoLayout.CreateAll` で図を作ります。`BpmnRenderer.Render` の戻り値は単独で表示できる SVG です。`BpmnFile.Load` と `BpmnFile.Save` は XML スキーマとモデルを検証します。
+[BizSpec.Bpmn](../src/BizSpec.Bpmn/) は [業務モデルの変換処理](../src/BizSpec.Document/BpmnMapper.cs) から独立しています。`BpmnValidator.Validate` でモデルを検証し、`BpmnAutoLayout.CreateAll` で図を作ります。`BpmnRenderer.Render` の戻り値は単独で表示できる SVG です。`BpmnFile.Load` と `BpmnFile.Save` は XML スキーマとモデルを検証します。
 
 ```bash
 dotnet test tests/BizSpec.Bpmn.Tests

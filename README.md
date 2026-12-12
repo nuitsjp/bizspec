@@ -4,7 +4,7 @@ bizspecは、業務の流れをYAMLに書き、シナリオで確かめた範囲
 
 ## 受注から出荷までの流れで試す
 
-.NET 10 SDKがあれば、このリポジトリーのルートで次のコマンドを実行できます。
+.NET 10 SDK と Node.js 24 を用意し、このリポジトリーのルートで次のコマンドを実行します。
 
 ```bash
 dotnet run --project src/BizSpec.Cli -- validate examples/order-management --strict
@@ -16,11 +16,28 @@ dotnet run --project src/BizSpec.Cli -- export-tests examples/order-management -
 2. `out/orders.html` をブラウザーで開きます。「テスト」から「在庫を引き当てる」を選び、在庫が足りる場合と不足する場合の手順と期待結果を見比べます。
 3. `out/orders.csv` で同じテストケースIDを探します。シナリオの各手順が1行ずつ並びます。
 
-[「テスト」章の表示例](spec/systems/bizspec-tool/ui/bizspec-cli-viewer/tests-top.png) はbizspec自身の仕様書です。表示の目安はブラウザーの表示領域が1600×900ピクセル以上です。大きな図はドラッグや矢印キーで移動できます。「図全体」を押すと、図が表示枠に収まります。
+[「概要」の表示例](spec/systems/bizspec-tool/ui/bizspec-cli-viewer/overview.png)は bizspec 自身の仕様書です。大きな図はドラッグや矢印キーで移動できます。「図全体」を押すと、図が表示枠に収まります。
+
+### 仕様書を読む
+
+| 章 | 確認できること |
+|---|---|
+| 概要 | 構造検証と網羅状況、実テストの合格件数、業務一覧と業務の全体像 |
+| 業務 | 業務フロー、シナリオ、判断規則、関連システム、テスト |
+| システム | システムごとのユースケース、画面遷移、画面仕様 |
+| 業務データ | ビジネスオブジェクトと、それを使う業務、システム、画面項目、入力チェック、シナリオ、テスト |
+| テスト | シナリオごとの手順と期待結果、取り込んだ実テストの結果 |
+| 確認事項 | 構造検証の指摘、シナリオで未確認の項目と経路候補、対象外と省略の理由、実テストの問題 |
+
+上部の検索欄では仕様とテストの本文を検索し、結果から該当箇所を開けます。
+
+「業務」のフローでシナリオを選ぶと、経路と手順が連動します。2つのシナリオを比べるには、比較対象も選んでください。共通する経路と各シナリオだけが通る経路を図で区別できます。ミニマップで表示位置を変え、「次の未確認」でまだシナリオが通っていない遷移へ移動できます。
+
+画面仕様では画像上の印から画面項目の詳細を開けます。印の位置は[画面イメージの配置](docs/model-format.md#layoutsscreensyaml)で指定します。
 
 ### BPMN図を調整する
 
-「ビジネス」で「集荷依頼と受付通知（BPMN）」を開くと、倉庫と運送会社のやり取りを確認できます。図の配置は自動です。位置を固定したい図形や矢印があれば、[配置ファイル](examples/order-management/layouts/bpmn.yaml)に座標を指定します。
+「業務」で「集荷依頼と受付通知（BPMN）」を開くと、倉庫と運送会社のやり取りを確認できます。図の配置は自動です。位置を固定したい図形や矢印があれば、[配置ファイル](examples/order-management/layouts/bpmn.yaml)に座標を指定します。
 
 `export-bpmn` で図をBPMN XMLに書き出し、`render-bpmn` でXMLからSVGを作れます。コマンドの例と対応する記法は[「BPMN図を作成する」](docs/bpmn.md)を参照してください。
 
@@ -44,9 +61,11 @@ dotnet run --project src/BizSpec.Cli -- verify-tests examples/order-management -
 
 [合格例のJSON](examples/results/order-management-passed.json) と[不合格例のCSV](examples/results/order-management-mixed.csv) は架空の結果です。合格例では19件すべてが合格し、終了コードは0です。不合格例では失敗と未実行が各1件あり、終了コード1を返します。
 
-実際の突き合わせには、作成した `out/results.json` の `status` に実テストの合否を記入し、`--results` にそのファイルを指定します。初期値は全件 `skipped` です。ひな形の作成時に、既存ファイルは上書きしません。
+作成した `out/results.json` の `status` に実テストの合否を記入し、`--results` にそのファイルを指定します。初期値は全件 `skipped` です。ひな形の出力先には新しいファイル名を指定してください。
 
-**既存の結果を使う場合**　システムのテストケースIDに `systems/` が付きました。新しいひな形でIDを確認してください。[IDと判定の規則](docs/model-validation.md#実テストとの突き合わせ)に例があります。
+JSON と CSV の実テスト結果には実行したテスト仕様を識別する `fingerprint` が必要です。テストケース ID が同じでも、現在の仕様と `fingerprint` が異なる結果は再確認が必要になり、突き合わせは不合格になります。詳しくは[実テストとの突き合わせ](docs/model-validation.md#実テストとの突き合わせ)を参照してください。
+
+配布用仕様書に実テスト結果を載せるには、`export` に `--results` を指定してください。前版からの変更を確認するには、前版のモデルディレクトリーを `--baseline` に指定します。各オプションは単独でも使えます。[実テスト結果と前版比較を書き出す](docs/model-validation.md#実テスト結果と前版比較を書き出す)
 
 ## 別のリポジトリーで使う
 
@@ -79,9 +98,13 @@ dotnet bizspec export-schemas -o schemas
 
 `init` は既存のモデルを保持します。設定やスキーマが競合すると書き込みを始めず、該当箇所を知らせます。詳しくは[導入とスキーマ更新](docs/model-validation.md#導入とスキーマ更新)を参照してください。
 
+### VS Code でモデルを書く
+
+BizSpec 拡張機能を VSIX からインストールすると、参照先の ID の補完、定義と参照元の検索、ファイル名を含む ID の変更、CLI の診断と経路候補の表示が使えます。AI に議事録や仕様書から下書きの作成を頼むときは、送信先と送信内容を確認してから実行します。ビルド、インストール、使い方は[VS Code 拡張機能の README](extensions/bizspec-vscode/README.md)を参照してください。
+
 ## このリポジトリーでの開発・使い方
 
-使用するツールのバージョンとタスクは [mise.toml](mise.toml) で定義しています。
+ソースからビルドするには .NET 10 SDK と Node.js 24 が必要です。ビルド時に npm で依存関係を導入し、ビューアーの JavaScript を生成します。ツールのバージョンとタスクは [mise.toml](mise.toml) で定義しています。
 
 ```bash
 # 必要なツール（.NET / Node.js / Python）の導入

@@ -47,7 +47,7 @@ objects:
   - id: spec-docs
     name: 配布用仕様書（単一HTML）
     group: モデル全体・成果物
-    description: 関係者が読むための仕様書。業務とシステムの仕様、図、シナリオがたどる経路をまとめた 1 つの HTML ファイルで、ブラウザーだけで読める。
+    description: 業務とシステムの仕様、図、シナリオ、テスト仕様をまとめた HTML ファイル。実テスト結果や前版との比較を添えて、関係者がブラウザーで読める。
     relations:
       - to: logical-model
         kind: dependency
@@ -56,6 +56,10 @@ objects:
       - to: diagram-layout
         kind: dependency
         label: 参照
+        multiplicity: "0..1"
+      - to: test-results
+        kind: dependency
+        label: 取り込む
         multiplicity: "0..1"
 
   - id: coverage-report
@@ -71,7 +75,12 @@ objects:
   - id: test-cases
     name: 抽象テストケース（CSV）
     group: モデル全体・成果物
-    description: 業務、マニュアル作業、システムの各シナリオから手順、入力値、期待する応答、事後条件を書き出した CSV ファイル。テストケース ID で仕様書と実テスト結果を照合できる。
+    description: 業務、マニュアル作業、システムの各シナリオから、手順、入力値、期待結果、事後条件を書き出した CSV ファイル。テストケース ID と、テスト仕様の内容を識別する SHA-256 の fingerprint を持つ。
+    attributes:
+      - name: テストケース ID
+      - name: fingerprint
+        type: 64桁の16進数
+        description: テスト仕様の内容から求める。実テスト結果の照合に使う。
     relations:
       - to: logical-model
         kind: dependency
@@ -91,7 +100,12 @@ objects:
   - id: test-results
     name: 実テスト結果
     group: モデル全体・成果物
-    description: 抽象テストケース ID ごとの実テスト結果を並べた JSON または CSV ファイル。合否・スキップを記録する。
+    description: テストケース ID ごとの実テスト結果を並べた JSON または CSV ファイル。各行に合否または未実行と、実行したテスト仕様の fingerprint を記録する。
+    attributes:
+      - name: テストケース ID
+      - name: 結果
+      - name: fingerprint
+        type: 64桁の16進数
     relations:
       - to: test-cases
         kind: dependency
@@ -101,7 +115,7 @@ objects:
   - id: verification-report
     name: 突合結果
     group: モデル全体・成果物
-    description: モデルと実テスト結果を突き合わせて端末に表示する情報。ID の過不足や重複、失敗、未実行を示す。
+    description: モデルと実テスト結果を突き合わせた結果。ID の過不足や重複、失敗、未実行、fingerprint の不一致を示す。不一致があるテストは再確認が必要となる。
     relations:
       - to: logical-model
         kind: dependency

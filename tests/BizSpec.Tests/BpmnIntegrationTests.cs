@@ -1,7 +1,8 @@
+using BizSpec.Yaml.Loading;
 using System.Xml.Linq;
 using BizSpec.Bpmn;
 using BizSpec.Cli;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -9,7 +10,6 @@ namespace BizSpec.Tests;
 public sealed class BpmnIntegrationTests : IDisposable
 {
     private readonly string _root = ManualProcessTests.CreateReviewModel();
-    private readonly ModelValidator _validator = new();
     private readonly StringWriter _stdout = new();
     private readonly StringWriter _stderr = new();
 
@@ -41,7 +41,7 @@ public sealed class BpmnIntegrationTests : IDisposable
     [InlineData("examples/order-management", 2)]
     public void EveryBusinessProcessSurvivesSchemaValidationAndReimport(string directory, int count)
     {
-        var model = _validator.LoadAndValidate(Repo(directory), loadImages: false).Model!;
+        var model = YamlModelValidator.LoadAndValidate(Repo(directory), loadImages: false).Model!;
         var original = BpmnMapper.Export(model);
         Assert.Empty(BpmnValidator.Validate(original));
         var xml = BpmnXml.Write(original);
@@ -58,7 +58,7 @@ public sealed class BpmnIntegrationTests : IDisposable
     [Fact]
     public void AlternateApprovalsMergeWithoutSynchronizingAndShareTheOriginalTransitionHighlight()
     {
-        var model = _validator.LoadAndValidate(Repo("examples/order-management")).Model!;
+        var model = YamlModelValidator.LoadAndValidate(Repo("examples/order-management")).Model!;
         var useCase = model.BusinessUseCases.Single(u => u.Id == "order-fulfillment");
         var document = BpmnMapper.Export(model);
         var process = document.Model.Processes.Single(p => p.Name == useCase.Name);
@@ -83,7 +83,7 @@ public sealed class BpmnIntegrationTests : IDisposable
     [Fact]
     public void AutomaticOrderFlowDoesNotPassThroughAnyUnrelatedTaskOrGateway()
     {
-        var model = _validator.LoadAndValidate(Repo("examples/order-management")).Model!;
+        var model = YamlModelValidator.LoadAndValidate(Repo("examples/order-management")).Model!;
         var document = BpmnMapper.Export(model);
         var elements = document.Model.Elements().ToDictionary(e => e.Id);
         foreach (var diagram in document.Diagrams)
@@ -156,7 +156,7 @@ public sealed class BpmnIntegrationTests : IDisposable
     [Fact]
     public void IndependentDiagramBelongsToBusinessButNeverChangesTheTestCatalog()
     {
-        var before = _validator.LoadAndValidate(_root).Model!;
+        var before = YamlModelValidator.LoadAndValidate(_root).Model!;
         Write("business/bpmn/choice.yaml", """
             id: choice
             name: 承認先を選ぶ
@@ -178,7 +178,7 @@ public sealed class BpmnIntegrationTests : IDisposable
                 nodes: { select: { x: 238, y: 72 } }
                 edges: { special: { points: [[256, 108], [256, 160], [400, 160]] } }
             """);
-        var result = _validator.LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Diagnostics));
         Assert.Empty(result.Warnings);
         Assert.Equal(TestCaseCsvBuilder.Build(before), TestCaseCsvBuilder.Build(result.Model!));
@@ -281,7 +281,7 @@ public sealed class BpmnIntegrationTests : IDisposable
                   - { id: first, kind: association, from: memo, to: second }
                   - { id: second, kind: association, from: detail, to: first }
             """);
-        var result = _validator.LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.False(result.IsValid);
         Assert.Contains(result.Diagnostics, d => d.FilePath == "business/bpmn/notes.yaml" && d.Message.Contains("循環参照"));
         Write("layouts/bpmn.yaml", """
@@ -309,7 +309,7 @@ public sealed class BpmnIntegrationTests : IDisposable
                 flows:
                   - { id: dangling, from: begin, to: missing }
             """);
-        var result = _validator.LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, d => d.FilePath == "business/bpmn/invalid.yaml" && d.Element == "dangling" && d.Message.Contains("missing"));
         var file = Path.Combine(_root, "invalid.bpmn");

@@ -1,9 +1,10 @@
+using BizSpec.Yaml.Loading;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 
@@ -64,12 +65,14 @@ public static partial class CliApp
     private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr) =>
         RunExportCore(
             args, stdout, stderr,
-            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>]",
+            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>] [--results <file.json|.csv>] [--baseline <model-dir>]",
             description: "論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。",
             defaultOutput: Path.Combine("out", "spec.html"),
             what: "単一 HTML 仕様書",
             loadImages: true,
-            write: (model, analysis, file) => new SingleFileHtmlBuilder().ExportToFile(model, file, analysis));
+            write: (model, analysis, file, results, baseline) =>
+                new SingleFileHtmlBuilder().ExportToFile(model, file, analysis, results, baseline),
+            allowComparison: true);
 
     private static int RunExportTests(string[] args, TextWriter stdout, TextWriter stderr) =>
         RunExportCore(
@@ -79,7 +82,7 @@ public static partial class CliApp
             defaultOutput: Path.Combine("out", "test-cases.csv"),
             what: "テストケース",
             loadImages: false,
-            write: (model, analysis, file) => TestCaseCsvBuilder.ExportToFile(model, file, analysis));
+            write: (model, analysis, file, _, _) => TestCaseCsvBuilder.ExportToFile(model, file, analysis));
 
     private static int RunExportResultsTemplate(string[] args, TextWriter stdout, TextWriter stderr) =>
         RunExportCore(
@@ -89,23 +92,23 @@ public static partial class CliApp
             defaultOutput: Path.Combine("out", "test-results.json"),
             what: "実テスト結果の雛形",
             loadImages: false,
-            write: (model, analysis, file) =>
+            write: (model, analysis, file, _, _) =>
             {
                 var tests = analysis.Tests.Cases;
                 var bytes = Path.GetExtension(file).ToLowerInvariant() switch
                 {
                     ".json" => JsonSerializer.SerializeToUtf8Bytes(new
                     {
-                        results = tests.Select(t => new { id = t.Id, status = "skipped", note = "" }),
+                        results = tests.Select(t => new { id = t.Id, status = "skipped", fingerprint = t.Fingerprint, note = "" }),
                     }, IndentedJsonOptions),
-                    ".csv" => Encoding.UTF8.GetBytes("\uFEFFid,status,note\r\n" +
-                        string.Concat(tests.Select(t => $"{t.Id},skipped,\r\n"))),
+                    ".csv" => Encoding.UTF8.GetBytes("\uFEFFid,status,fingerprint,note\r\n" +
+                        string.Concat(tests.Select(t => $"{t.Id},skipped,{t.Fingerprint},\r\n"))),
                     _ => throw new ArgumentException("拡張子は .json または .csv を指定してください。"),
                 };
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-                using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
-                stream.Write(bytes);
-            });
+                File.WriteAllBytes(file, bytes);
+            },
+            overwrite: false);
 
     private static int RunVerifyTests(string[] args, TextWriter stdout, TextWriter stderr)
     {
@@ -169,7 +172,7 @@ public static partial class CliApp
 
         var report = TestResultVerifier.Verify(validation.Analysis!.Tests, entries);
         var expectedById = report.Expected.ToDictionary(e => e.Id, StringComparer.Ordinal);
-        var summary = $"対象={report.Expected.Count}, 合格={report.Passed.Count}, 失敗={report.Failed.Count}, スキップ={report.Skipped.Count}, 未対応={report.Missing.Count}, 孤立={report.Unexpected.Count}, 重複={report.DuplicateIds.Count}";
+        var summary = $"対象={report.Expected.Count}, 合格={report.Passed.Count}, 失敗={report.Failed.Count}, スキップ={report.Skipped.Count}, 未対応={report.Missing.Count}, 孤立={report.Unexpected.Count}, 重複={report.DuplicateIds.Count}, 再確認が必要={report.Stale.Count}";
 
         if (report.IsSuccess)
         {
@@ -191,6 +194,11 @@ public static partial class CliApp
             var meta = expectedById[s.Id];
             var note = s.Note is not null ? $" - {s.Note}" : "";
             stderr.WriteLine($"  [スキップ] {s.Id} ({meta.UseCaseName} / {meta.ScenarioName}){note}");
+        }
+        foreach (var stale in report.Stale)
+        {
+            var meta = expectedById[stale.Id];
+            stderr.WriteLine($"  [再確認が必要] {stale.Id} ({meta.UseCaseName} / {meta.ScenarioName})");
         }
         foreach (var m in report.Missing)
         {
@@ -217,34 +225,37 @@ public static partial class CliApp
         string defaultOutput,
         string what,
         bool loadImages,
-        Action<BizSpecModel, ModelAnalysisContext, string> write)
+        Action<BizSpecModel, ModelAnalysisContext, string, TestVerificationReport?, ModelAnalysisContext?> write,
+        bool allowComparison = false,
+        bool overwrite = true)
     {
         if (TryHandleHelp(args, stdout, usage, description))
             return 0;
 
         string? modelDir = null;
-        string outputFile = defaultOutput;
+        string? resultsFile = null;
+        string? baselineDir = null;
+        var outputFile = defaultOutput;
 
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "-o" or "--output")
+            var parts = args[i].Split('=', 2);
+            var option = parts[0];
+            if (option is "-o" or "--output" || (allowComparison && option is "--results" or "--baseline"))
             {
-                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
+                if (string.IsNullOrWhiteSpace(value) || value.StartsWith('-'))
                 {
-                    stderr.WriteLine("オプション -o / --output には出力ファイルパスが必要です。");
+                    stderr.WriteLine($"オプション {option} にパスを指定してください。");
                     return 2;
                 }
-                outputFile = args[++i];
-            }
-            else if (args[i].StartsWith("--output=", StringComparison.Ordinal))
-            {
-                var value = args[i]["--output=".Length..];
-                if (string.IsNullOrWhiteSpace(value))
+
+                switch (option)
                 {
-                    stderr.WriteLine("オプション --output には出力ファイルパスが必要です。");
-                    return 2;
+                    case "--results": resultsFile = value; break;
+                    case "--baseline": baselineDir = value; break;
+                    default: outputFile = value; break;
                 }
-                outputFile = value;
             }
             else if (!TryAcceptPositionalArg(args[i], ref modelDir, stderr))
             {
@@ -265,13 +276,38 @@ public static partial class CliApp
             return 1;
         }
 
+        ModelAnalysisContext? baseline = null;
+        if (baselineDir is not null)
+        {
+            var baselineResult = LoadValidateAndReport(baselineDir, loadImages: false, stdout, stderr);
+            if (!baselineResult.IsValid)
+            {
+                stderr.WriteLine("比較元のモデルに構造エラーがあります。");
+                return 1;
+            }
+            baseline = baselineResult.Analysis!;
+        }
+
         try
         {
-            write(result.Model!, result.Analysis!, outputFile);
+            var inputs = ModelInputFiles(modelDir, result.Model!);
+            if (baseline is not null)
+                inputs = inputs.Concat(ModelInputFiles(baselineDir!, baseline.Model));
+
+            TestVerificationReport? report = null;
+            if (resultsFile is not null)
+            {
+                inputs = inputs.Append(resultsFile);
+                var entries = TestResultVerifier.LoadResultsFile(resultsFile);
+                report = TestResultVerifier.Verify(result.Analysis!.Tests, entries);
+            }
+
+            WriteOutputFile(outputFile, inputs, file => write(result.Model!, result.Analysis!, file, report, baseline),
+                overwrite);
             stdout.WriteLine($"{what}を書き出しました: {Path.GetFullPath(outputFile)}");
             return 0;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException or InvalidDataException)
         {
             stderr.WriteLine($"{what}を書き出せませんでした: {ex.Message}");
             return 1;
@@ -428,7 +464,7 @@ public static partial class CliApp
         TextWriter stdout,
         TextWriter stderr)
     {
-        var result = new ModelValidator().LoadAndValidate(modelDir, loadImages: loadImages);
+        var result = YamlModelValidator.LoadAndValidate(modelDir, loadImages: loadImages);
         foreach (var diag in result.Diagnostics)
         {
             var writer = diag.Severity == DiagnosticSeverity.Error ? stderr : stdout;
@@ -453,7 +489,7 @@ public static partial class CliApp
         writer.WriteLine("  bizspec export-schemas [-o <output-dir>]                      埋め込み済みの JSON Schema 一式を書き出す（既定: schemas）");
         writer.WriteLine("  bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths]  構造と網羅状況を検証する");
         writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open]            ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
-        writer.WriteLine("  bizspec export <model-dir> [-o <file.html>]                   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
+        writer.WriteLine("  bizspec export <model-dir> [-o <file.html>] [--results <file.json|.csv>] [--baseline <model-dir>]   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
         writer.WriteLine("  bizspec export-bpmn <model-dir> [--definitions <id>] [-o <file.bpmn>]  BPMN XML を座標付きで書き出す");
         writer.WriteLine("  bizspec render-bpmn <file.bpmn> [--diagram <id>] [-o <file.svg>]       BPMN XML を検証して SVG に描画する");
         writer.WriteLine("  bizspec export-tests <model-dir> [-o <file.csv>]              ビジネス・システムシナリオを抽象テストケースの CSV に書き出す（既定: out/test-cases.csv）");

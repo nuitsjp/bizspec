@@ -41,11 +41,11 @@ transitions:
   - { id: tr-schema-update-failed, from: schema-command, event: "export-schemas を実行 [失敗]", effect: 更新できない理由を表示, to: schema-error }
   - { id: tr-schema-update-retry, from: schema-error, event: "export-schemas を再実行 [成功]", effect: JSON Schema 一式を更新, to: cli-home }
   - { id: tr-open-verify, from: cli-home, event: export-results-template を入力, effect: 新しい出力先を指定, to: results-command }
-  - { id: tr-results-template, from: results-command, event: "ひな形を作成 [成功]", effect: 全件を skipped で出力, to: verify-command }
+  - { id: tr-results-template, from: results-command, event: "ひな形を作成 [成功]", effect: ID と fingerprint を出力し結果を skipped に設定, to: verify-command }
   - { id: tr-results-template-failed, from: results-command, event: "ひな形を作成 [失敗]", effect: 作成できない理由を表示, to: results-error }
-  - { id: tr-results-template-retry, from: results-error, event: "出力先を直して再実行 [成功]", effect: 全件を skipped で出力, to: verify-command }
+  - { id: tr-results-template-retry, from: results-error, event: "出力先を直して再実行 [成功]", effect: ID と fingerprint を出力し結果を skipped に設定, to: verify-command }
   - { id: tr-verify-tests, from: verify-command, event: "結果を記入し verify-tests を実行 [合格]", effect: 合格件数を表示, to: cli-home }
-  - { id: tr-verify-tests-failed, from: verify-command, event: "結果を記入し verify-tests を実行 [不合格]", effect: ID の過不足や失敗などを表示, to: verify-error }
+  - { id: tr-verify-tests-failed, from: verify-command, event: "結果を記入し verify-tests を実行 [不合格]", effect: 結果の過不足や失敗とテスト仕様の不一致を表示, to: verify-error }
   - { id: tr-verify-tests-retry, from: verify-error, event: 原因を直して verify-tests を入力, effect: 突合する結果を再確認, to: verify-command }
 
 excluded_pairs:

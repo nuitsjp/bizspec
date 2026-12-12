@@ -1,5 +1,6 @@
+using BizSpec.Yaml.Loading;
 using System.Xml.Linq;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -7,7 +8,6 @@ namespace BizSpec.Tests;
 public sealed class BpmnLayoutTests : IDisposable
 {
     private readonly string _root = ManualProcessTests.CreateReviewModel();
-    private readonly ModelValidator _validator = new();
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
@@ -15,7 +15,7 @@ public sealed class BpmnLayoutTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_root, "layouts"));
         File.WriteAllText(Path.Combine(_root, "layouts", "bpmn.yaml"), yaml);
-        var result = _validator.LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Diagnostics));
         return result;
     }
@@ -23,7 +23,7 @@ public sealed class BpmnLayoutTests : IDisposable
     [Fact]
     public void ParentAndManualProcessShareCoordinatesWithTheirHtmlAndHighlightedViews()
     {
-        var automatic = _validator.LoadAndValidate(_root).Model!;
+        var automatic = YamlModelValidator.LoadAndValidate(_root).Model!;
         var renderer = new BpmnSvgRenderer();
         var original = renderer.Render(automatic, automatic.BusinessUseCases[0]);
         var result = Load("""

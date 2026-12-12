@@ -14,6 +14,7 @@
     "business/use-cases/cancel-order.yaml",
     "business/use-cases/order-fulfillment.yaml",
     "layouts/bpmn.yaml",
+    "layouts/screens.yaml",
     "systems/inventory-sys/system.yaml",
     "systems/inventory-sys/use-cases/allocate-stock.yaml",
     "systems/inventory-sys/use-cases/release-stock.yaml",

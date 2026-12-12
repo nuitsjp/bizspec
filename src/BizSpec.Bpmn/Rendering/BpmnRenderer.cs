@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using static BizSpec.Drawing.SvgHelper;
 
 namespace BizSpec.Bpmn;
@@ -121,7 +122,9 @@ public sealed partial class BpmnRenderer
             var coverage = uncovered ? "uncovered" : line.Style?.Key is null ? null : "covered";
             var edge = line.Edge;
             var flow = line.Flow;
-            sb.Append($"<g data-bpmn-id=\"{Esc(flow.Id)}\">");
+            var keys = line.Style?.RelatedKeys ?? (line.Style?.Key is { } key ? [key] : null);
+            var keyAttribute = keys is null ? "" : $" data-flow-keys=\"{Esc(JsonSerializer.Serialize(keys))}\"";
+            sb.Append($"<g data-bpmn-id=\"{Esc(flow.Id)}\"{keyAttribute}>");
             if (flow.Documentation is { Length: > 0 } doc) sb.Append($"<title>{Esc(doc)}</title>");
             if (flow.Kind == BpmnFlowKind.Sequence)
             {
@@ -134,11 +137,17 @@ public sealed partial class BpmnRenderer
                     sb.Append($"<path transform=\"{At(edge.Points[0], edge.Points[1])}\" class=\"fg\" d=\"M-14 -6 L-9 6\"/>");
                 else if (line.Conditional)
                     sb.Append($"<path transform=\"{At(edge.Points[0], edge.Points[1])}\" fill=\"white\" stroke=\"#1e293b\" stroke-width=\"1.5\" d=\"M0 0 L-7 -5 L-14 0 L-7 5 Z\"/>");
-                if (uncovered && !hi) DrawBadge(labels, edge, dim);
+                if (uncovered && !hi)
+                {
+                    labels.Append($"<g{keyAttribute}>");
+                    DrawBadge(labels, edge, dim);
+                    labels.Append("</g>");
+                }
             }
             else DrawConnector(sb, line);
             sb.Append("</g>");
             if (line.Label.Length == 0) continue;
+            labels.Append($"<g{keyAttribute}>");
             var pos = edge.Label ?? EdgeLabel(edge, line.Label);
             var labelClass = (edge.IsLoop ? "ft ft-loop" : "ft") + (hi ? " ft-hi" : dim ? " is-dimmed" : "");
             if (line.Label.Contains('\n') || EstimateTextWidth(line.Label, 11.5) > pos.Width)
@@ -149,6 +158,7 @@ public sealed partial class BpmnRenderer
                 labels.Append("</g>");
             }
             else labels.Append(LabelPill(pos.Cx, pos.Cy, line.Label, labelClass, coverage));
+            labels.Append("</g>");
         }
         return sb.Append(_shapes).Append(labels).Append("</svg>").ToString();
     }

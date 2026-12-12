@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { dll, withViewer } from "./viewer-session.mjs";
+
+const source = "examples/order-management";
+
+async function mobile(page, base) {
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + "/#/");
+  await page.locator("[data-dev-status][data-state=live]").waitFor({ state: "attached" });
+  check(await page.locator(".metric").count() === 4, "Dashboard metrics");
+  const tools = page.locator("[data-tools]");
+  await tools.click();
+  check(await page.locator(".dev-tools").isVisible(), "Mobile edit and export controls");
+  await page.keyboard.press("Escape");
+  check(await tools.evaluate(b => b === document.activeElement && b.ariaExpanded === "false"), "Controls did not close");
+  await page.locator("[data-menu]").click();
+  await page.locator('.sidebar [data-nav-route="/review"]').click();
+  const main = page.locator(".view.is-active");
+  await main.locator(".suggestion").first().waitFor();
+  check(await main.locator(".suggestion pre").first().textContent().then(v => v.includes("t-cancelled")),
+    "Suggested path does not address the missing transition");
+  await main.locator(".suggestion a").first().click();
+  await main.locator('[data-tid="t-cancelled"].diagram-linked-transition').first().waitFor({ state: "attached" });
+  check(!await page.locator(".sidebar").isVisible(), "Mobile menu did not close");
+  const bad = await page.evaluate(async () => {
+    const broken = [];
+    for (const view of document.querySelectorAll(".view")) {
+      const route = view.dataset.route;
+      if (location.hash !== "#" + route) {
+        const changed = new Promise(resolve => window.addEventListener("hashchange", resolve, {once:true}));
+        location.hash = "#" + route;
+        await changed;
+      }
+      if (document.documentElement.scrollWidth > innerWidth + 1) broken.push(route);
+      for (const node of view.querySelectorAll(".diagram-status,.diagram-frame-bar")) {
+        if (node.clientWidth && node.clientWidth + 1 < node.scrollWidth) broken.push(route + " " + node.className);
+      }
+    }
+    return broken;
+  });
+  check(bad.length === 0, "Mobile overflow " + JSON.stringify(bad.slice(0, 10)));
+  return true;
+}
+
+async function distribution(page, url) {
+  const network = [], errors = [];
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  page.on("pageerror", err => errors.push(err.message));
+  page.on("request", req => { if (/^https?:/.test(req.url())) network.push(req.url()); });
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.goto(url + "#/");
+  const view = page.locator(".view.is-active");
+  await view.locator(".change-link").click();
+  await view.locator('[data-anchor="changes"]:focus').waitFor();
+  const change = view.locator(".rule-change").first();
+  check(await change.locator("td:first-child mark").innerText() === "合計金額=90万円未満", "Previous condition");
+  check(await change.locator("td:last-child mark").innerText() === "合計金額=100万円未満", "Current condition");
+  check((await view.innerText()).includes("対象外・省略理由の変更"), "Missing change to the exclusion reason");
+  check((await view.innerText()).includes("未実行"), "Execution status missing");
+  await change.locator('a[href*="?anchor=rule-"]').first().click();
+  await view.locator('[data-anchor="rule-credit-check/r1"]:focus').waitFor();
+
+  await page.keyboard.press("Control+k");
+  const input = page.locator("[data-nav-search]");
+  await input.fill("Ｐ－１００２");
+  const result = page.locator('[data-results] [href="#/tests/systems/order-sys/register-order?case=register-validation-recovery"]');
+  check(await result.locator("mark").textContent() === "P-1002", "Input value not highlighted");
+  await result.click();
+  await view.locator('[data-case="register-validation-recovery"]:focus').waitFor();
+  check(!await page.locator("[data-results]").isVisible(), "Results did not close after navigation");
+
+  await page.keyboard.press("Control+k");
+  await input.fill("受注登録　配送先住所");
+  const item = page.locator('[data-results] a[href$="?anchor=item-shipping-address"]');
+  check((await item.locator("small").textContent()).includes("画面項目 / 受注登録"), "Screen item context");
+  await item.click();
+  await view.locator('[data-anchor="item-shipping-address"]:focus').waitFor();
+  await view.locator(".screen-image img").evaluate(image => image.decode());
+  check(await view.locator(".screen-items").evaluate(table => {
+    const title = table.querySelector("th").getBoundingClientRect();
+    const row = table.querySelector(".is-screen-item-selected").getBoundingClientRect();
+    return title.top >= document.querySelector(".topbar").getBoundingClientRect().bottom &&
+      title.bottom <= row.top && row.bottom <= innerHeight;
+  }), "Opening a screen item obscured the column headings or the selected row");
+
+  await page.goto(url + "#/business/objects/order");
+  await view.locator('a[href$="?anchor=item-shipping-address"]').first().click();
+  await view.locator('[data-anchor="item-shipping-address"]:focus').waitFor();
+  await view.locator('[data-anchor="item-shipping-address"] a[href*="anchor=attribute-"]').first().click();
+  await view.locator('[data-anchor="attribute-配送先住所"]:focus').waitFor();
+  await page.goto(url + "#/tests?anchor=executions");
+  await view.locator('[data-anchor="executions"]:focus').waitFor();
+  await view.locator('a[href$="?case=stock-shortage-terminate"]').first().click();
+  await view.locator('[data-case="stock-shortage-terminate"]:focus .execution.bad').waitFor();
+  check(!await view.locator(".editable").count(), "Offline view contains editing controls");
+  check(!errors.length && !network.length, JSON.stringify({ errors, network }));
+  return true;
+}
+
+await withViewer(source, ({ base, run, work }) => {
+  assert.equal(run(mobile, base), true);
+  console.log("Mobile navigation, review suggestions, linked paths and all narrow pages passed.");
+  const out = path.join(work, "offline.html");
+  execFileSync("dotnet", [dll, "export", source, "--baseline", path.join(work, "model"),
+    "--results", "examples/results/order-management-mixed.csv", "-o", out], { windowsHide: true });
+  assert.equal(run(distribution, pathToFileURL(out).href), true);
+  console.log("Offline comparison, linked rules, full-text search, test results and object references passed.");
+}, model => {
+  const flow = path.join(model, "business/use-cases/order-fulfillment.yaml");
+  const text = readFileSync(flow, "utf8");
+  const index = text.indexOf("  - id: register-cancelled");
+  assert.ok(index > 0);
+  writeFileSync(flow, text.slice(0, index));
+  const rules = path.join(model, "business/tasks/credit-check.yaml");
+  writeFileSync(rules, readFileSync(rules, "utf8").replace("100万円未満", "90万円未満")
+    .replace("この受注は自動与信審査に進まない。", "審査前に受付を終了する。"));
+});

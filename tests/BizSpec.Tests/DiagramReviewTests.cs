@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Tests;

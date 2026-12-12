@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <ViewerRoot>$(MSBuildThisFileDirectory)</ViewerRoot>
+    <RepositoryRoot>$(ViewerRoot)../../</RepositoryRoot>
+    <ViewerOutput>$([System.IO.Path]::GetFullPath('$(BaseIntermediateOutputPath)$(Configuration)/viewer', '$(MSBuildProjectDirectory)'))</ViewerOutput>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ViewerSources Include="$(ViewerRoot)src/**/*.ts;$(ViewerRoot)src/**/*.css;$(ViewerRoot)build.mjs;$(RepositoryRoot)package-lock.json" />
+    <ViewerBundles Include="spec-dev.js;spec-viewer.js;spec-dev.css;spec-viewer.css"/>
+    <EmbeddedResource Include="@(ViewerBundles->'$(ViewerOutput)/%(Identity)')" LogicalName="BizSpec.Document.Assets.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="RestoreViewer" Inputs="$(RepositoryRoot)package-lock.json" Outputs="$(RepositoryRoot)node_modules/.package-lock.json">
+    <Exec WorkingDirectory="$(RepositoryRoot)" Command="npm ci --no-audit --no-fund" />
+  </Target>
+  <Target Name="BuildViewer" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreViewer"
+          Inputs="@(ViewerSources)" Outputs="@(ViewerBundles->'$(ViewerOutput)/%(Identity)')">
+    <Exec WorkingDirectory="$(RepositoryRoot)" Command="npm run build:viewer -- &quot;$(ViewerOutput)&quot;" />
+  </Target>
+</Project>

@@ -3,20 +3,20 @@ kind: user
 refines: verify-test-results
 ui: bizspec-cli
 name: 実テスト結果を突き合わせる
-summary: 結果テンプレートを生成して実テスト結果を入力し、verify-tests でモデルのテストケース ID と突き合わせる。
+summary: 実テスト結果のひな形を作って結果を記録し、verify-tests でテストケース ID と fingerprint をモデルと突き合わせる。
 trigger: モデルに対応する実テスト結果を確認する。
 preconditions:
   - 対象モデルの抽象テストケースを生成できる
   - CLI を実行できる
 objects:
   - object: logical-model
-    usage: 突合対象のモデルとテストケース ID を提供する。
+    usage: 突合対象のモデルからテストケース ID と fingerprint を求める。
   - object: test-cases
-    usage: 結果テンプレートに並べるテストケース ID を提供する。
+    usage: 実テスト結果のひな形にテストケース ID と fingerprint を書き出す。
   - object: test-results
-    usage: export-results-template で全行を skipped に初期化し、実テストの結果を入力する JSON または CSV。
+    usage: export-results-template は結果を skipped で初期化し、テストケース ID と fingerprint を JSON または CSV に書き出す。実行した結果をここに記録する。
   - object: verification-report
-    usage: verify-tests を実行した端末で、ID の過不足や重複、失敗、未実行を確認する。
+    usage: verify-tests を実行した端末で、ID の過不足や重複、失敗、未実行、テスト仕様の不一致を確認する。
 
 scope: [tr-open-verify, tr-results-template, tr-results-template-failed, tr-results-template-retry, tr-verify-tests, tr-verify-tests-failed, tr-verify-tests-retry]
 entry: tr-open-verify
@@ -29,13 +29,13 @@ excluded_pairs:
 scenarios:
   - id: verify-cli-happy
     name: 実テスト結果を突き合わせる
-    purpose: 結果テンプレートを生成して実テスト結果を入力し、モデルのテストケース ID と一致することを確かめる。
+    purpose: ひな形に実テスト結果を記録し、テストケース ID と fingerprint がモデルと一致することを確かめる。
     preconditions:
       - 対象モデルの抽象テストケースを生成できる
       - CLI を実行できる
     outcome: completed
     path: [tr-open-verify, tr-results-template, tr-verify-tests]
-    expected: 全テストケースを skipped で初期化したテンプレートに実結果を入力し、全件が合格して作業結果「突合完了」で終わる。
+    expected: JSON と CSV のひな形にテストケース ID と fingerprint が含まれる。ひな形に実テスト結果を記録すると、全件が合格して作業結果「突合完了」で終わる。
 
   - id: verify-template-failed
     name: 結果テンプレート生成の失敗を確認する
@@ -79,13 +79,13 @@ scenarios:
 
   - id: verify-results-failed
     name: 実テスト結果の不一致を確認する
-    purpose: 未対応 ID、孤立 ID、失敗、スキップ、重複のいずれかを検出したとき、突合失敗で終わることを確かめる。
+    purpose: 結果の過不足、失敗、未実行、ID の重複、またはテスト仕様の不一致を検出したとき、突合に失敗することを確かめる。
     preconditions:
       - 対象モデルの抽象テストケースを生成できる
       - CLI を実行できる
     outcome: failed
     path: [tr-open-verify, tr-results-template, tr-verify-tests-failed]
-    expected: 不一致の内容を確認し、作業結果「突合失敗」で終わる。
+    expected: 不一致の内容を確認し、作業結果「突合失敗」で終わる。ID が同じでも fingerprint が異なる結果は再確認の対象になる。
 
   - id: verify-results-retry
     name: 実テスト結果を直して突合を再実行する

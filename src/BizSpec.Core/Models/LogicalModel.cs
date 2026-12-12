@@ -1,7 +1,6 @@
 using BizSpec.Bpmn;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
-using YamlDotNet.Serialization;
 
 namespace BizSpec.Core.Models;
 
@@ -20,6 +19,7 @@ public sealed class BizSpecModel
     public IReadOnlyList<BpmnModel> BpmnModels { get; init; } = [];
     public ClassDiagramLayout? ClassDiagramLayout { get; init; }
     public BpmnLayout? BpmnLayout { get; init; }
+    public ScreenLayout? ScreenLayout { get; init; }
 
     public IReadOnlyList<UserInterface> UserInterfaces =>
         _userInterfaces ??= Systems.SelectMany(s => s.UserInterfaces).ToArray();
@@ -41,6 +41,7 @@ public sealed class BizSpecModel
             BpmnModels = BpmnModels,
             ClassDiagramLayout = layout,
             BpmnLayout = BpmnLayout,
+            ScreenLayout = ScreenLayout,
         };
 }
 
@@ -115,9 +116,9 @@ public sealed class SystemDefinition
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Summary { get; set; } = "";
-    [YamlIgnore, JsonIgnore] public List<UserInterface> UserInterfaces { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public List<SystemUseCase> SystemUseCases { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public List<UserInterface> UserInterfaces { get; set; } = [];
+    [JsonIgnore] public List<SystemUseCase> SystemUseCases { get; set; } = [];
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class Manifest
@@ -125,7 +126,7 @@ public sealed class Manifest
     public string SchemaVersion { get; set; } = "";
     public string Name { get; set; } = "";
     public string Summary { get; set; } = "";
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class ActorsFile
@@ -138,7 +139,7 @@ public sealed class Actor
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Role { get; set; } = "";
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class ObjectsFile
@@ -156,7 +157,7 @@ public sealed class BusinessObject
     public List<ObjectAttribute> Attributes { get; set; } = [];
     public string? Extends { get; set; }
     public List<ObjectRelation> Relations { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class ObjectAttribute
@@ -187,7 +188,7 @@ public sealed class BusinessTask
     public DecisionTable? DecisionTable { get; set; }
     /// <summary>マニュアル作業の内部手順（独立 BPMN プロセス）（ADR-18、ADR-26、ADR-69）。</summary>
     public ManualProcess? Process { get; set; }
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class ManualProcess
@@ -249,7 +250,7 @@ public sealed class BusinessUseCase
     public List<BusinessTransition> Transitions { get; set; } = [];
     public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     public List<BusinessScenario> Scenarios { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class BusinessNode
@@ -301,9 +302,9 @@ public sealed class UserInterface
     public List<Screen> Screens { get; set; } = [];
     public List<ScreenTransition> Transitions { get; set; } = [];
     public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public List<ScreenSpec> ScreenSpecs { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public string SystemId { get; set; } = "";
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public List<ScreenSpec> ScreenSpecs { get; set; } = [];
+    [JsonIgnore] public string SystemId { get; set; } = "";
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 /// <summary>画面仕様（systems/&lt;system-id&gt;/ui/&lt;ui-id&gt;/&lt;screen-id&gt;.yaml）。</summary>
@@ -313,8 +314,8 @@ public sealed class ScreenSpec
     public string? Image { get; set; }
     public List<ScreenItem> Items { get; set; } = [];
     public List<ScreenMessage> Messages { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public ScreenImage? ImageData { get; set; }
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public ScreenImage? ImageData { get; set; }
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 /// <summary>画面イメージの内容。配布モードではデータ URI として埋め込み、開発モードではローカルサーバーから配信する（ADR-44、ADR-55）。</summary>
@@ -323,7 +324,7 @@ public sealed record ScreenImage(string MediaType, byte[] Content)
     private string? _contentHash;
     private string? _dataUri;
 
-    [YamlIgnore, JsonIgnore]
+    [JsonIgnore]
     public string ContentHash => _contentHash ??= Convert.ToHexString(SHA256.HashData(Content))[..16].ToLowerInvariant();
 
     public string ToDataUri() => _dataUri ??= $"data:{MediaType};base64,{Convert.ToBase64String(Content)}";
@@ -382,7 +383,7 @@ public sealed class ScreenTransition
     /// <summary>この画面遷移を起こす操作の画面項目を持たない理由（ADR-60）。</summary>
     public string? NoOperationItem { get; set; }
 
-    [YamlIgnore, JsonIgnore]
+    [JsonIgnore]
     public bool IsConcreteInterScreen =>
         !string.Equals(From, "*", StringComparison.Ordinal)
         && !string.Equals(To, "*", StringComparison.Ordinal)
@@ -414,8 +415,8 @@ public sealed class SystemUseCase
 
     public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     public List<SystemScenario> Scenarios { get; set; } = [];
-    [YamlIgnore, JsonIgnore] public string SystemId { get; set; } = "";
-    [YamlIgnore, JsonIgnore] public string SourceFile { get; set; } = "";
+    [JsonIgnore] public string SystemId { get; set; } = "";
+    [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
 public sealed class SystemObjectUsage

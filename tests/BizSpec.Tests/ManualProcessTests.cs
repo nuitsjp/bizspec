@@ -1,6 +1,6 @@
 using System.Text;
-using BizSpec.Core.Generation;
-using BizSpec.Core.Loading;
+using BizSpec.Document;
+using BizSpec.Yaml.Loading;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -95,7 +95,7 @@ public sealed class ManualProcessTests
         var root = CreateReviewModel();
         try
         {
-            var result = new ModelValidator().LoadAndValidate(root, loadImages: false);
+            var result = YamlModelValidator.LoadAndValidate(root, loadImages: false);
             Assert.True(result.IsValid, string.Join("\n", result.Diagnostics));
             Assert.Empty(result.Errors);
             Assert.Empty(result.Warnings);
@@ -181,7 +181,7 @@ public sealed class ManualProcessTests
         var root = CreateTempModel(taskYaml);
         try
         {
-            var result = new ModelValidator().LoadAndValidate(root, loadImages: false);
+            var result = YamlModelValidator.LoadAndValidate(root, loadImages: false);
             Assert.False(result.IsValid);
             Assert.Contains(result.Errors, e => e.Message.Contains("rejected") && e.Message.Contains("終了節点"));
         }

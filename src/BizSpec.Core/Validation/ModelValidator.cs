@@ -1,5 +1,4 @@
 using BizSpec.Bpmn;
-using BizSpec.Core.Loading;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Core.Validation;
@@ -13,27 +12,11 @@ public sealed partial class ModelValidator
     private static readonly HashSet<string> ValidServiceNodeKinds = ["start", "end", "action", "decision", "merge"];
     private static readonly HashSet<string> ValidSucKinds = ["service", "user"];
 
-    private readonly ModelLoader _loader = new();
-
-    public ValidationResult LoadAndValidate(
-        string rootDir,
-        IReadOnlyDictionary<string, string>? overrides = null,
-        bool rethrowIoErrors = false,
-        bool loadImages = true)
+    public ValidationResult Validate(BizSpecModel? model, IEnumerable<Diagnostic>? loadDiagnostics = null)
     {
-        var (model, diagnostics) = _loader.Load(rootDir, overrides, rethrowIoErrors, loadImages);
-        if (model is null)
-        {
-            return new ValidationResult(null, diagnostics);
-        }
+        var diagnostics = loadDiagnostics?.ToList() ?? [];
+        if (model is null) return new ValidationResult(null, diagnostics);
 
-        var context = ValidateModel(model, diagnostics, out var hasErrors);
-        return new ValidationResult(hasErrors ? null : model, diagnostics, hasErrors ? null : context);
-    }
-
-    public ValidationResult Validate(BizSpecModel model)
-    {
-        var diagnostics = new List<Diagnostic>();
         var context = ValidateModel(model, diagnostics, out var hasErrors);
         return new ValidationResult(hasErrors ? null : model, diagnostics, hasErrors ? null : context);
     }
@@ -440,13 +423,15 @@ public sealed partial class ModelValidator
                     $"task:{task.Id}",
                     $"対応するシステムユースケースが未定義の{kindLabel}です。",
                     UiMessage: $"{kindLabel}「{task.Name}」に対応するシステムユースケースが未定義です。",
-                    TargetRoute: "/",
+                    TargetRoute: "/business",
                     TargetLabel: "ビジネス（作業一覧）",
                     TargetAnchor: $"task-{task.Id}"));
             }
         }
 
         // 8. 任意レイアウト定義の参照先検査（不正参照は警告として扱う）
+        ValidateScreenLayout(model, diagnostics);
+
         if (model.ClassDiagramLayout is not null)
         {
             ValidateClassDiagramLayout(model.ClassDiagramLayout, model.Objects, objectsById, diagnostics);
@@ -1572,7 +1557,7 @@ public sealed partial class ModelValidator
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, file, $"views.{key}",
                     $"配置を指定した BPMN 図 '{key}' がありません。",
                     UiMessage: "配置を指定した BPMN 図がありません。",
-                    TargetRoute: "/", TargetLabel: "ビジネス"));
+                    TargetRoute: "/business", TargetLabel: "業務"));
             }
 
             void Check(string name, string group, IEnumerable<string> keys, IEnumerable<string> valid, string kind)

@@ -1,8 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using BizSpec.Cli;
-using BizSpec.Core.Editing;
-using BizSpec.Core.Loading;
+using BizSpec.Yaml.Editing;
+using BizSpec.Yaml.Loading;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -176,14 +176,13 @@ public sealed class SaveSafetyTests : IDisposable
         var initial = await http.GetStringAsync("/");
         Assert.Contains("data-file-versions", initial);
         Assert.Contains("warning-banner", initial);
-        Assert.Contains("pendingReload", initial);
-        Assert.Contains("refreshConflictState", initial);
+        Assert.Contains("data-resume", initial);
+        Assert.Contains("data-retry", initial);
         Assert.Contains("conflict-note", initial);
         Assert.Contains("aria-busy", initial);
         Assert.Contains("role=\"status\"", initial);
         Assert.Contains("aria-live=\"polite\"", initial);
-        Assert.Contains("expectedVersion: expectedVersion", initial);
-        Assert.Contains("expectedVersion: layoutVersion", initial);
+        Assert.Contains("data-revision=", initial);
         var path = Path.Combine(_root, "bizspec.yaml");
         var version = FileRevision.Read(path);
         File.AppendAllText(path, "# IDE changed\n");
@@ -451,8 +450,7 @@ public sealed class SaveSafetyTests : IDisposable
             summary: *shared
             """);
 
-        var validator = new ModelValidator();
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
 
         var patcher = new YamlTextPatcher();
 
@@ -460,7 +458,7 @@ public sealed class SaveSafetyTests : IDisposable
         var resAlias = patcher.ApplyEdit(_root, new YamlEditRequest(
             "bizspec.yaml", ["summary"], "新しい概要", FileRevision.Read(manifestPath)));
         Assert.True(resAlias.Success, resAlias.ErrorMessage);
-        var afterAlias = validator.LoadAndValidate(_root);
+        var afterAlias = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(afterAlias.IsValid, string.Join(Environment.NewLine, afterAlias.Errors));
         Assert.Equal("共通名", afterAlias.Model!.Manifest.Name);
         Assert.Equal("新しい概要", afterAlias.Model.Manifest.Summary);
@@ -475,7 +473,7 @@ public sealed class SaveSafetyTests : IDisposable
         var resAnchor = patcher.ApplyEdit(_root, new YamlEditRequest(
             "bizspec.yaml", ["name"], "変更後の名前", FileRevision.Read(manifestPath)));
         Assert.True(resAnchor.Success, resAnchor.ErrorMessage);
-        var afterAnchor = validator.LoadAndValidate(_root);
+        var afterAnchor = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(afterAnchor.IsValid, string.Join(Environment.NewLine, afterAnchor.Errors));
         Assert.Equal("変更後の名前", afterAnchor.Model!.Manifest.Name);
         Assert.Equal("共通名", afterAnchor.Model.Manifest.Summary);
@@ -488,7 +486,7 @@ public sealed class SaveSafetyTests : IDisposable
               1行目
               2行目
             """);
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
         var resTag = patcher.ApplyEdit(_root, new YamlEditRequest(
             "bizspec.yaml", ["name"], "タグ付き更新", FileRevision.Read(manifestPath)));
         Assert.True(resTag.Success, resTag.ErrorMessage);
@@ -497,7 +495,7 @@ public sealed class SaveSafetyTests : IDisposable
         Assert.True(resBlock.Success, resBlock.ErrorMessage);
         var textAfterBlock = File.ReadAllText(manifestPath);
         Assert.Contains("# 説明コメント", textAfterBlock);
-        var afterBlock = validator.LoadAndValidate(_root);
+        var afterBlock = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(afterBlock.IsValid, string.Join(Environment.NewLine, afterBlock.Errors));
         Assert.Equal("タグ付き更新", afterBlock.Model!.Manifest.Name);
         Assert.Equal("更新1行目\n更新2行目\n", afterBlock.Model.Manifest.Summary.Replace("\r\n", "\n"));
@@ -572,8 +570,7 @@ public sealed class SaveSafetyTests : IDisposable
                 path: [t1, t2]
             """);
 
-        var validator = new ModelValidator();
-        var before = validator.LoadAndValidate(_root);
+        var before = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(before.IsValid, string.Join(Environment.NewLine, before.Errors));
         var patcher = new YamlTextPatcher();
 
@@ -600,7 +597,7 @@ public sealed class SaveSafetyTests : IDisposable
             resMapEdit.NewVersion));
         Assert.True(resMapInsert.Success, resMapInsert.ErrorMessage);
 
-        var after = validator.LoadAndValidate(_root);
+        var after = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(after.IsValid, string.Join(Environment.NewLine, after.Errors));
         var buc = Assert.Single(after.Model!.BusinessUseCases);
         Assert.Equal("共通前提1", buc.Preconditions[0]);
@@ -691,41 +688,40 @@ public sealed class SaveSafetyTests : IDisposable
     public void YamlTextPatcherHandlesNextLineAnchorTagCommentsEmptyTaggedScalarsAndShadowedAnchors()
     {
         var manifestPath = Path.Combine(_root, "bizspec.yaml");
-        var validator = new ModelValidator();
         var patcher = new YamlTextPatcher();
 
         // 1. 改行後に値があるアンカー定義 (name: &a\n  old) + コメント保持
         File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: &a # 名前コメント\n  元の名前\nsummary: *a\n");
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
         var r1 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "新しい名前", FileRevision.Read(manifestPath)));
         Assert.True(r1.Success, r1.ErrorMessage);
         var t1 = File.ReadAllText(manifestPath);
         Assert.Contains("# 名前コメント", t1);
-        var v1 = validator.LoadAndValidate(_root);
+        var v1 = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(v1.IsValid, string.Join(Environment.NewLine, v1.Errors));
         Assert.Equal("新しい名前", v1.Model!.Manifest.Name);
         Assert.Equal("元の名前", v1.Model.Manifest.Summary);
 
         // 2. 改行後に値がある明示タグ (name: !!str\n  123) と空タグスカラー (summary: !!str)
         File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: !!str # タグコメント\n  123\nsummary: !!str\n");
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
         var r2 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "更新名", FileRevision.Read(manifestPath)));
         Assert.True(r2.Success, r2.ErrorMessage);
         var r3 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["summary"], "追記概要", r2.NewVersion));
         Assert.True(r3.Success, r3.ErrorMessage);
         var t3 = File.ReadAllText(manifestPath);
         Assert.Contains("# タグコメント", t3);
-        var v3 = validator.LoadAndValidate(_root);
+        var v3 = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(v3.IsValid, string.Join(Environment.NewLine, v3.Errors));
         Assert.Equal("更新名", v3.Model!.Manifest.Name);
         Assert.Equal("追記概要", v3.Model.Manifest.Summary);
 
         // 3. 改行後にブロックスカラーがあるアンカー定義 (name: &a\n  |\n    old)
         File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: &a\n  |\n    元の名前\nsummary: *a\n");
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
         var r4 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "変更後\n", FileRevision.Read(manifestPath)));
         Assert.True(r4.Success, r4.ErrorMessage);
-        var v4 = validator.LoadAndValidate(_root);
+        var v4 = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(v4.IsValid, string.Join(Environment.NewLine, v4.Errors));
         Assert.Equal("変更後\n", v4.Model!.Manifest.Name.Replace("\r\n", "\n"));
         Assert.Equal("元の名前\n", v4.Model.Manifest.Summary.Replace("\r\n", "\n"));
@@ -741,13 +737,13 @@ public sealed class SaveSafetyTests : IDisposable
                 name: &n 名前2
                 role: *n
             """);
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
         var r5 = patcher.ApplyEdit(_root, new YamlEditRequest("business/actors.yaml", ["actors", "id=a2", "name"], "変更2", FileRevision.Read(actorsPath)));
         Assert.True(r5.Success, r5.ErrorMessage);
         var actorsText = File.ReadAllText(actorsPath);
         Assert.Contains("name: &n 名前1", actorsText);
         Assert.Contains("role: *n", actorsText);
-        var v5 = validator.LoadAndValidate(_root);
+        var v5 = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(v5.IsValid, string.Join(Environment.NewLine, v5.Errors));
         Assert.Equal("名前1", v5.Model!.Actors[0].Name);
         Assert.Equal("名前1", v5.Model.Actors[0].Role);
@@ -759,17 +755,16 @@ public sealed class SaveSafetyTests : IDisposable
     public void YamlTextPatcherHandlesBlockScalarTrailingBlankLinesAndSpaceOnlyLines()
     {
         var manifestPath = Path.Combine(_root, "bizspec.yaml");
-        var validator = new ModelValidator();
         var patcher = new YamlTextPatcher();
 
         // 空行とコメントが続くブロックスカラーで末尾改行2つ以上を正確に往復しコメントも保持すること
         File.WriteAllText(manifestPath, "schema_version: \"0.1\"\nname: |+\n  元の名前\n\n# 保持コメント\nsummary: 概要\n");
-        Assert.True(validator.LoadAndValidate(_root).IsValid);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
 
         var r1 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "新しい名前\n\n", FileRevision.Read(manifestPath)));
         Assert.True(r1.Success, r1.ErrorMessage);
         Assert.Contains("# 保持コメント", File.ReadAllText(manifestPath));
-        var v1 = validator.LoadAndValidate(_root);
+        var v1 = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(v1.IsValid, string.Join(Environment.NewLine, v1.Errors));
         Assert.Equal("新しい名前\n\n", v1.Model!.Manifest.Name.Replace("\r\n", "\n"));
         Assert.Equal("概要", v1.Model.Manifest.Summary);
@@ -777,7 +772,7 @@ public sealed class SaveSafetyTests : IDisposable
         // 先頭行がスペースのみの複数行値も安全に往復できること
         var r2 = patcher.ApplyEdit(_root, new YamlEditRequest("bizspec.yaml", ["name"], "   \n2行目\n", r1.NewVersion));
         Assert.True(r2.Success, r2.ErrorMessage);
-        var v2 = validator.LoadAndValidate(_root);
+        var v2 = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(v2.IsValid, string.Join(Environment.NewLine, v2.Errors));
         Assert.Equal("   \n2行目\n", v2.Model!.Manifest.Name.Replace("\r\n", "\n"));
     }

@@ -3,7 +3,11 @@ using BizSpec.Core.Models;
 namespace BizSpec.Core.Validation;
 
 internal sealed record PrimePath(string Target, string[] Path, bool Covered);
-internal sealed record PathSuggestion(string Target, string SourceFile, List<string> Path, string? Outcome);
+internal sealed record PathSuggestion(string Target, string SourceFile, List<string> Path, string? Outcome)
+{
+    internal required TestSuite Suite { get; init; }
+    internal required List<string[]> Covered { get; init; }
+}
 internal sealed record MissingPath(string Target, string[] Path);
 
 /// <summary>通常の網羅判定から独立した、明示的に要求されたときだけ行う経路分析。</summary>

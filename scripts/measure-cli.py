@@ -6,8 +6,12 @@ import subprocess
 import sys
 from time import perf_counter
 
+command = (
+    [os.path.splitext(sys.argv[1])[0] + ".exe", *sys.argv[2:]]
+    if os.name == "nt" else ["dotnet", *sys.argv[1:]]
+)
 start = perf_counter()
-with subprocess.Popen(["dotnet", *sys.argv[1:]], stdout=subprocess.DEVNULL) as child:
+with subprocess.Popen(command, stdout=subprocess.DEVNULL) as child:
     if child.wait() != 0:
         raise SystemExit(child.returncode)
     elapsed = perf_counter() - start

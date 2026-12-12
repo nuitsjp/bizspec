@@ -1,6 +1,7 @@
+using BizSpec.Yaml.Loading;
 using System.Globalization;
 using System.Xml.Linq;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -20,7 +21,7 @@ public sealed class ClassDiagramLabelTests
         var checkedViews = 0;
         foreach (var modelCase in models)
         {
-            var validation = new ModelValidator().LoadAndValidate(modelCase.Directory);
+            var validation = YamlModelValidator.LoadAndValidate(modelCase.Directory);
             Assert.True(validation.IsValid, $"{modelCase.Name}: {string.Join(Environment.NewLine, validation.Errors)}");
             var model = validation.Model!;
             var renderer = new ClassDiagramSvgRenderer();

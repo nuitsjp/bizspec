@@ -44,9 +44,19 @@ def smoke(executable, work):
     results = work / "results.json"
     sample = json.loads(results.read_text(encoding="utf-8"))
     for case in sample["results"]:
+        if not re.fullmatch(r"[0-9a-f]{64}", case["fingerprint"]):
+            raise RuntimeError(f"Invalid test fingerprint: {case['id']}")
         case["status"] = "passed"
     results.write_text(json.dumps(sample), encoding="utf-8")
     run(executable, "verify-tests", model, "--results", results, cwd=work)
+    run(executable, "export", model, "--results", results, "--baseline", model,
+        "-o", "compared.html", cwd=work)
+    sample["results"][0]["fingerprint"] = "0" * 64
+    results.write_text(json.dumps(sample), encoding="utf-8")
+    stale = subprocess.run([executable, "verify-tests", model, "--results", results],
+                           cwd=work, capture_output=True)
+    if stale.returncode != 1 or sample["results"][0]["id"].encode("ascii") not in stale.stderr:
+        raise RuntimeError("A result with a stale fingerprint was not reported")
 
 
 def build(version, rid, pack, temp, output):

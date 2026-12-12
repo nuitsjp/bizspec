@@ -30,9 +30,9 @@ internal sealed partial class PathEvaluation
                 {
                     var flow = analyze(state.Path);
                     if (flow.Errors.Count != 0 || flow.CausalPairs.Any(excluded.Contains)) continue;
-                    Suggestions.Add(new(suite.Name, suite.SourceFile, state.Path, flow.Outcome == "" ? null : flow.Outcome));
                     var traces = ui is null ? [new Trace(state.Path)] : UiTraces(ui, state.Path).ToList();
-                    required.RemoveAll(p => p.Length == 1 ? state.Path.Contains(p[0]) : traces.Any(t => t.Contains(p)));
+                    AddSuggestion(suite, state.Path, flow.Outcome == "" ? null : flow.Outcome, required,
+                        p => p.Length == 1 ? state.Path.Contains(p[0]) : traces.Any(t => t.Contains(p)));
                     break;
                 }
                 var successors = ui is null ? next[last.To]
@@ -70,8 +70,7 @@ internal sealed partial class PathEvaluation
             if (result.Errors.Count == 0)
             {
                 var trace = new Trace(path, causes);
-                if (required.RemoveAll(trace.Contains) > 0)
-                    Suggestions.Add(new(suite.Name, suite.SourceFile, path, null));
+                AddSuggestion(suite, path, null, required, trace.Contains);
                 continue;
             }
             foreach (var id in enabled)
@@ -80,5 +79,19 @@ internal sealed partial class PathEvaluation
                 queue.Enqueue([.. path, id]);
             }
         }
+    }
+
+    private void AddSuggestion(TestSuite suite, List<string> path, string? outcome, List<string[]> required,
+        Predicate<string[]> covers)
+    {
+        List<string[]> covered = [];
+        required.RemoveAll(part =>
+        {
+            if (!covers(part)) return false;
+            covered.Add(part);
+            return true;
+        });
+        if (covered.Count != 0)
+            Suggestions.Add(new(suite.Name, suite.SourceFile, path, outcome) { Suite = suite, Covered = covered });
     }
 }

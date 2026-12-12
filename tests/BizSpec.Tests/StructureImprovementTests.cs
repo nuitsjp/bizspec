@@ -1,3 +1,4 @@
+using BizSpec.Yaml.Loading;
 using System.Text.Json;
 using BizSpec.Cli;
 using BizSpec.Core.Models;
@@ -31,7 +32,7 @@ public sealed class StructureImprovementTests : IDisposable
         File.WriteAllText(Path.Combine(root, "business", "tasks", fileName),
             "id: t1\nname: Task\nkind: manual\nactor: missing\noutcomes: [{ id: ok, name: OK }]\n");
 
-        var result = new ModelValidator().LoadAndValidate(root);
+        var result = YamlModelValidator.LoadAndValidate(root);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, d => d.FilePath == $"business/tasks/{fileName}"
@@ -47,7 +48,7 @@ public sealed class StructureImprovementTests : IDisposable
         File.WriteAllText(Path.Combine(root, "business", "actors.yaml"), "actors: []\n");
         File.WriteAllText(Path.Combine(root, "business", "objects.yaml"), "objects: []\n");
 
-        var result = new ModelValidator().LoadAndValidate(root);
+        var result = YamlModelValidator.LoadAndValidate(root);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, d => d.FilePath == "bizspec.YAML"

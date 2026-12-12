@@ -1,4 +1,5 @@
-using BizSpec.Core.Generation;
+using BizSpec.Yaml.Loading;
+using BizSpec.Document;
 using BizSpec.Core.Validation;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -11,7 +12,7 @@ public sealed class StateLabelPlacementTests
     public void BizspecCliTransitionLabelsDoNotOverlapScreensOrEachOther()
     {
         var root = FindRepoRoot();
-        var result = new ModelValidator().LoadAndValidate(Path.Combine(root, "spec"), loadImages: false);
+        var result = YamlModelValidator.LoadAndValidate(Path.Combine(root, "spec"), loadImages: false);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Diagnostics));
 
         var system = result.Model!.Systems.Single(s => s.Id == "bizspec-cli");

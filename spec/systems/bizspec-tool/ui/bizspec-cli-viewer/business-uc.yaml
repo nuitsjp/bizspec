@@ -5,7 +5,7 @@ items:
     name: パンくず
     kind: display
     control: リンク列
-    initial: ビジネス / ビジネスユースケース
+    initial: 業務 / ビジネスユースケース
   - id: use-case-name
     name: ビジネスユースケース名
     kind: display
@@ -42,12 +42,49 @@ items:
         object: end-node
         attribute: 事後条件
         description: 終点ごとに名前と事後条件を表示する。
+  - id: content-tabs
+    name: フロー・シナリオ・判断規則・関連システム・テスト
+    kind: action
+    control: タブ
+    description: フローを初めに表示し、選んだタブの内容へ切り替える。
+    transitions: [tr-flow-tab]
   - id: bpmn-diagram
     name: BPMN 図
     kind: display
     control: 図
     object: business-use-case
-    description: 作業をレーンに置き、確認済みの経路を色で示す。網羅状況のバッジと、拡大・縮小・リセット・全画面の操作を持つ。
+    description: 作業を担当者のレーンに置き、経路の確認状況を示す。
+    items:
+      - id: scenario-select
+        name: シナリオ
+        kind: action
+        control: 選択欄
+        description: 選んだシナリオの経路と手順を表示する。
+        transitions: [tr-flow-scenario]
+      - id: comparison-select
+        name: 比較対象
+        kind: action
+        control: 選択欄
+        description: 2つ目のシナリオを選ぶと、共通する経路と各シナリオだけが通る経路を図で区別する。
+        transitions: [tr-flow-compare]
+      - id: step-select
+        name: 作業・手順
+        kind: action
+        control: 図形とボタン
+        description: 図の作業と手順の選択を連動させ、選んだ作業の条件や結果を表示する。
+        transitions: [tr-flow-step]
+      - id: minimap
+        name: ミニマップ
+        kind: action
+        control: 図
+        description: 図全体の中で表示している範囲を示す。図の別の場所を選ぶと表示位置を移動する。
+        transitions: [tr-flow-minimap]
+      - id: next-uncovered
+        name: 次の未確認
+        kind: action
+        control: ボタン
+        description: シナリオで確かめていない遷移を順に表示する。
+        transitions: [tr-flow-uncovered]
   - id: scenario-list
     name: シナリオ一覧
     kind: display
@@ -121,3 +158,23 @@ items:
     control: 折りたたみ
     initial: 閉じた状態
     description: このビジネスユースケースに登場するアクターと、作業が扱うビジネスオブジェクトの説明を表示する。
+  - id: decision-rules
+    name: 判断規則
+    kind: display
+    control: 表
+    object: decision-table
+    description: 条件と作業結果の組み合わせ、確認するシナリオ、対象外の理由を表示する。
+  - id: related-system-use-case
+    name: 関連システム
+    kind: action
+    control: リンク付き一覧
+    object: system-use-case
+    description: 作業を詳細化するシステムユースケースを開ける。
+    transitions: [tr-nav-suc]
+  - id: related-tests
+    name: テスト
+    kind: action
+    control: リンク付き一覧
+    object: test-cases
+    description: 業務全体のテスト仕様やシナリオごとのテストケースを開ける。
+    transitions: [tr-nav-test-detail]

@@ -11,6 +11,7 @@
     "./schemas/system-use-case.schema.json": ["**/systems/*/use-cases/*.yaml"],
     "./schemas/class-diagram.schema.json": ["**/layouts/class-diagram.yaml"],
     "./schemas/bpmn.schema.json": ["**/layouts/bpmn.yaml"],
+    "./schemas/screens-layout.schema.json": ["**/layouts/screens.yaml"],
     "./schemas/bpmn-model.schema.json": ["**/business/bpmn/*.yaml"]
   }
 }

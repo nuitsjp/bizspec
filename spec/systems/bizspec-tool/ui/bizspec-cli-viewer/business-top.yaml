@@ -6,7 +6,7 @@ items:
     kind: display
     control: 見出し
     type: 文字列
-    initial: ビジネス
+    initial: 業務
   - id: use-case-diagram
     name: ビジネスユースケース図
     kind: display
@@ -110,4 +110,4 @@ items:
     control: 折りたたみ表
     object: coverage-report
     initial: 閉じた状態
-    description: ビジネスとシステムを統合した全体の網羅状況と、ビジネス・システムそれぞれの内訳を表示する。
+    description: ビジネスとシステムの全体と、各レイヤーの網羅状況を表示する。

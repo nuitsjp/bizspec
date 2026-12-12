@@ -1,0 +1,39 @@
+id: review
+image: review.png
+items:
+  - id: diagnostics
+    name: 構造検証の指摘
+    kind: display
+    control: 表
+    description: 警告と情報を種類、対象、内容で示す。対象を選ぶと該当する仕様の箇所を開く。
+  - id: uncovered
+    name: シナリオで未確認の項目
+    kind: display
+    control: 表
+    object: coverage-report
+    description: 確認していない遷移、連続する2遷移、作業結果、入力チェック、判断規則を示す。対象を選ぶと該当箇所を開く。
+  - id: path-suggestions
+    name: シナリオ経路の候補
+    kind: display
+    control: 表
+    object: coverage-report
+    description: 未確認の項目を確かめる経路を示す。候補がない項目については、ユースケースの範囲と対象外理由を見直す。
+  - id: exclusions
+    name: 対象外・省略理由
+    kind: display
+    control: 表
+    object: coverage-report
+    description: 網羅率の対象から外した理由と、操作項目や画面遷移を省いた理由を示す。
+  - id: result-issues
+    name: 確認が必要な実テスト
+    kind: action
+    control: リンク付き一覧
+    object: verification-report
+    description: 結果を取り込んだ場合に、失敗、未実行、結果の過不足、重複、テスト仕様の変更による再確認を示す。
+    transitions: [tr-nav-test-detail]
+  - id: comparison
+    name: 前版からの変更
+    kind: display
+    control: 表
+    object: test-cases
+    description: 比較する前版を指定した場合に、判断規則とテスト仕様の変更箇所や影響を示す。

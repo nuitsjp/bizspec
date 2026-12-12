@@ -1,0 +1,10 @@
+items:
+  - {system: order-sys, ui: order-portal, screen: order-form, item: customer-code, x: 83.11, y: 36.06}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: order-items, x: 7.2, y: 46.5}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: item-product-code, x: 40.26, y: 54.41}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: item-quantity, x: 63.48, y: 54.41}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: item-unit-price, x: 88.94, y: 54.41}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: shipping-address, x: 51.53, y: 74.77}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: total-amount, x: 89.47, y: 72.76}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: cancel-button, x: 82.83, y: 89.39}
+  - {system: order-sys, ui: order-portal, screen: order-form, item: submit-button, x: 92.54, y: 89.39}

@@ -1,5 +1,5 @@
 using BizSpec.Bpmn;
-using BizSpec.Core.Loading;
+using BizSpec.Yaml.Loading;
 
 namespace BizSpec.Tests;
 

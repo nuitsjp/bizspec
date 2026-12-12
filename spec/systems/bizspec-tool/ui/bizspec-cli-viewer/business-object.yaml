@@ -5,7 +5,7 @@ items:
     name: パンくず
     kind: display
     control: リンク列
-    initial: ビジネス / ビジネスオブジェクト
+    initial: 概要 / 業務データ
     items:
       - id: breadcrumb-objects
         name: ビジネスオブジェクトへのリンク
@@ -110,8 +110,43 @@ items:
         control: リンク
         object: screen
         attribute: 名前
-        description: 「画面名「画面項目名」（区分）」の形で表示する。画面名を選ぶと、その画面の画面仕様を開く。
+        description: 画面名、画面項目名、区分を表示する。リンクを選ぶと対応する画面項目の仕様を開く。
         transitions: [tr-open-spec-from-object]
+  - id: business-references
+    name: 業務での利用箇所
+    kind: action
+    control: リンク付き一覧
+    object: business-use-case
+    description: このデータを扱う作業と業務を確認し、ビジネスユースケースを開ける。
+    transitions: [tr-nav-buc]
+  - id: system-references
+    name: システムでの利用箇所
+    kind: action
+    control: リンク付き一覧
+    object: system-use-case
+    description: このデータを使うシステムユースケースを開ける。
+    transitions: [tr-nav-suc]
+  - id: check-references
+    name: 入力チェック
+    kind: action
+    control: リンク付き一覧
+    object: item-validation
+    description: このデータを受け付ける画面項目の入力チェックを開ける。
+    transitions: [tr-open-spec-from-object]
+  - id: scenario-references
+    name: 確認シナリオ
+    kind: action
+    control: リンク付き一覧
+    object: system-use-case-scenario
+    description: 利用箇所を確かめる業務とシステムのシナリオを開ける。
+    transitions: [tr-nav-bsc, tr-nav-ssc]
+  - id: test-references
+    name: テストケース
+    kind: action
+    control: リンク付き一覧
+    object: test-cases
+    description: データを扱う作業とシナリオに対応するテストケースを開ける。
+    transitions: [tr-nav-test-detail]
 messages:
   - id: no-attribute
     text: 属性はまだ定義されていません。

@@ -16,19 +16,22 @@ public sealed record ExpectedTestCase(
     string Layer,
     string TargetName,
     string UseCaseName,
-    string ScenarioName);
+    string ScenarioName,
+    string Fingerprint);
 
 public sealed record TestResultEntry(
     string Id,
     TestExecutionStatus Status,
     string? Note,
-    int LineOrIndex);
+    int LineOrIndex,
+    string Fingerprint);
 
 public sealed record TestVerificationReport(
     IReadOnlyList<ExpectedTestCase> Expected,
     IReadOnlyList<TestResultEntry> Passed,
     IReadOnlyList<TestResultEntry> Failed,
     IReadOnlyList<TestResultEntry> Skipped,
+    IReadOnlyList<TestResultEntry> Stale,
     IReadOnlyList<ExpectedTestCase> Missing,
     IReadOnlyList<TestResultEntry> Unexpected,
     IReadOnlyList<string> DuplicateIds)
@@ -37,6 +40,7 @@ public sealed record TestVerificationReport(
         Expected.Count > 0
         && Failed.Count == 0
         && Skipped.Count == 0
+        && Stale.Count == 0
         && Missing.Count == 0
         && Unexpected.Count == 0
         && DuplicateIds.Count == 0;
@@ -48,7 +52,7 @@ public sealed record TestVerificationReport(
 public static class TestResultVerifier
 {
     public static IReadOnlyList<ExpectedTestCase> CollectExpectedTestCases(BizSpecModel model) =>
-        new TestCatalog(model).Cases.ToArray();
+        new ModelAnalysisContext(model).Tests.Cases.ToArray();
 
     public static IReadOnlyList<TestResultEntry> LoadResultsFile(string filePath)
     {
@@ -101,7 +105,11 @@ public static class TestResultVerifier
                 note = noteElem.GetString();
             }
 
-            entries.Add(new TestResultEntry(id, status, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), index));
+            var fingerprint = item.TryGetProperty("fingerprint", out var field) && field.ValueKind == JsonValueKind.String
+                ? field.GetString()
+                : null;
+            entries.Add(new TestResultEntry(id, status, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), index,
+                ParseFingerprint(fingerprint, $"results[{index - 1}]")));
         }
 
         return entries;
@@ -117,9 +125,13 @@ public static class TestResultVerifier
         var idCol = FindColumn(header, "id", "テストケースID");
         var statusCol = FindColumn(header, "status", "結果");
         var noteCol = FindColumn(header, "note", "備考");
+        var fingerprintCol = FindColumn(header, "fingerprint");
 
         if (idCol < 0 || statusCol < 0)
             throw new InvalidDataException("CSV のヘッダーには id（または テストケースID）と status（または 結果）の列が必要です。");
+
+        if (fingerprintCol < 0)
+            throw new InvalidDataException("CSV のヘッダーに fingerprint 列が必要です。結果のひな形を作り直してください。");
 
         var entries = new List<TestResultEntry>();
         for (var r = 1; r < rows.Count; r++)
@@ -136,33 +148,33 @@ public static class TestResultVerifier
                 throw new InvalidDataException($"CSV {lineNo} 行目の id が空です。");
 
             var status = ParseStatus(statusText, $"CSV {lineNo} 行目");
-            entries.Add(new TestResultEntry(id, status, string.IsNullOrWhiteSpace(note) ? null : note, lineNo));
+            var fingerprint = fingerprintCol < row.Count ? row[fingerprintCol] : null;
+            entries.Add(new TestResultEntry(id, status, string.IsNullOrWhiteSpace(note) ? null : note, lineNo,
+                ParseFingerprint(fingerprint, $"CSV {lineNo} 行目")));
         }
 
         return entries;
     }
 
     public static TestVerificationReport Verify(BizSpecModel model, IReadOnlyList<TestResultEntry> results) =>
-        Verify(new TestCatalog(model), results);
+        Verify(new ModelAnalysisContext(model).Tests, results);
 
     internal static TestVerificationReport Verify(TestCatalog tests, IReadOnlyList<TestResultEntry> results)
     {
         var expected = tests.Cases.ToArray();
         var expectedById = expected.ToDictionary(e => e.Id, StringComparer.Ordinal);
 
-        var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var duplicateIds = new SortedSet<string>(StringComparer.Ordinal);
         var firstEntriesById = new Dictionary<string, TestResultEntry>(StringComparer.Ordinal);
         var unexpected = new List<TestResultEntry>();
 
         foreach (var entry in results)
         {
-            if (!seenIds.Add(entry.Id))
+            if (!firstEntriesById.TryAdd(entry.Id, entry))
             {
                 duplicateIds.Add(entry.Id);
                 continue;
             }
-            firstEntriesById[entry.Id] = entry;
             if (!expectedById.ContainsKey(entry.Id))
             {
                 unexpected.Add(entry);
@@ -172,13 +184,22 @@ public static class TestResultVerifier
         var passed = new List<TestResultEntry>();
         var failed = new List<TestResultEntry>();
         var skipped = new List<TestResultEntry>();
+        var stale = new List<TestResultEntry>();
         var missing = new List<ExpectedTestCase>();
 
         foreach (var exp in expected)
         {
+            if (duplicateIds.Contains(exp.Id)) continue;
+
             if (!firstEntriesById.TryGetValue(exp.Id, out var entry))
             {
                 missing.Add(exp);
+                continue;
+            }
+
+            if (!string.Equals(entry.Fingerprint, exp.Fingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                stale.Add(entry);
                 continue;
             }
 
@@ -203,9 +224,18 @@ public static class TestResultVerifier
             Passed: passed,
             Failed: failed,
             Skipped: skipped,
+            Stale: stale,
             Missing: missing,
             Unexpected: unexpected,
             DuplicateIds: [.. duplicateIds]);
+    }
+
+    private static string ParseFingerprint(string? value, string location)
+    {
+        var fingerprint = value?.Trim();
+        if (fingerprint is null || fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit))
+            throw new InvalidDataException($"{location} の fingerprint に 64 桁の16進数が必要です。結果のひな形を確認してください。");
+        return fingerprint.ToLowerInvariant();
     }
 
     private static TestExecutionStatus ParseStatus(string raw, string location) =>

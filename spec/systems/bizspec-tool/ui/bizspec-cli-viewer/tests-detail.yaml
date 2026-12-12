@@ -23,3 +23,9 @@ items:
     control: カード一覧
     object: test-cases
     description: 業務、マニュアル作業、システムの各シナリオをテストケースとして示す。テストケース ID、目的、事前条件、判断規則、手順、期待結果、事後条件を確認できる。
+  - id: test-case-result
+    name: 実テストの結果
+    kind: display
+    control: 状態表示
+    object: test-results
+    description: 取り込んだ結果と備考をテストケースに表示する。実行時からテスト仕様が変わった場合は再確認が必要と示す。

@@ -1,21 +1,24 @@
 id: bizspec-cli-viewer
 name: bizspec ライブUI
-description: 業務や画面の仕様を編集すると、その内容をすぐ図と仕様書へ反映する開発者向けのライブ仕様ビューアー。画面ごとに、その画面が表示する仕様（ビジネスユースケース、ビジネスオブジェクト、画面遷移、画面仕様など）を編集して確かめる。全画面共通のサイドメニューから任意の画面へ直接移動でき、文言編集モード（ON/OFF）や、関係者向けの仕様書の書き出しも行える。ビジネスオブジェクト画面ではクラス図のレイアウト編集モード（ON/OFF）を備える。
-initial_screen: business-top
+description: 仕様を編集し、図とシナリオの網羅状況への反映を確かめるためのビューアー。全画面共通の目次と検索から仕様やテストを開ける。ライブ UI の上部には反映状態、再取得、文言編集、編集中の場所へ戻る操作、仕様書とテスト CSV の書き出しを表示する。
+initial_screen: overview
 
 screens:
+  - id: overview
+    name: 概要
+    description: 最初に表示する画面。構造検証、シナリオの網羅状況、実テストの結果を要約し、業務一覧と業務の全体像を表示する。
   - id: business-top
-    name: ビジネス
-    description: ライブ UI の初期画面。ビジネスユースケース図、ビジネスユースケース一覧、アクター一覧、作業一覧を表示する。
+    name: 業務
+    description: ビジネスユースケース図、ビジネスユースケース一覧、アクター一覧、作業一覧を表示する。
   - id: business-objects
-    name: ビジネスオブジェクト
+    name: 業務データ
     description: ビジネスオブジェクトの UML クラス図（全体・グループ別タブ、レイアウト編集機能付き）と、名前と説明だけのオブジェクト一覧を表示する画面。一覧から各ビジネスオブジェクトのページを開ける。
   - id: business-object
     name: 個別ビジネスオブジェクト
-    description: 選択したビジネスオブジェクトの説明・継承元・属性（型と説明）・関係のクラス図と、そのビジネスオブジェクトを使う画面項目を表示する画面。
+    description: ビジネスオブジェクトの説明、継承元、属性、関係のクラス図を表示する。利用箇所から業務、システム、画面項目、入力チェック、シナリオ、テストを開ける。
   - id: business-uc
     name: ビジネスユースケース
-    description: ビジネスユースケースの概要・前提・BPMN 図（シナリオで確かめた経路と作業の詳細へのリンク付き）・シナリオ一覧・作業一覧を表示する画面。
+    description: ビジネスユースケースのフロー、シナリオ、判断規則、関連システム、テストをタブで切り替える。図から作業を選び、シナリオの経路と手順や未確認の遷移を確かめられる。
   - id: business-scenario
     name: ビジネスシナリオ
     description: 選択したビジネスシナリオの目的・事前条件・シナリオがたどる経路を強調した BPMN 図・経路から導出した手順と期待結果を表示する画面。
@@ -30,7 +33,7 @@ screens:
     description: 対象システムの画面遷移ステートマシン図、内部遷移・ダイレクト遷移一覧、および画面一覧を表示する画面。画面一覧から各画面の画面仕様を開ける。
   - id: screen-spec
     name: 画面仕様
-    description: 選択した画面の画面イメージ・画面項目・操作・入ってくる画面遷移・メッセージ・その画面を使うユーザーユースケースを表示する画面。
+    description: 画面イメージ、画面項目、操作、入ってくる画面遷移、メッセージ、利用元のユーザーユースケースを表示する。画面イメージに位置が示された項目は、その位置から項目詳細へ移動できる。
   - id: system-uc
     name: システムユースケース
     description: 詳細化元の作業情報・判断規則・範囲付きステートマシン図（またはアクティビティ図）・シナリオ一覧を表示する画面。
@@ -39,10 +42,13 @@ screens:
     description: 選択したシステムシナリオの目的・事前条件・シナリオがたどる経路を強調した UML 図・経路から導出した手順表と期待結果を表示する画面。
   - id: tests-top
     name: テスト
-    description: 仕様の規模と構造検証の結果、網羅状況、未確認の項目と対象外の理由を表示する。業務、マニュアル作業、システムのテストを一覧から選べる。
+    description: 網羅状況と、取り込んだ実テスト結果を表示する。業務、マニュアル作業、システムのテスト仕様を一覧から選べる。
   - id: tests-detail
     name: ユースケーステスト
     description: 選択したユースケースやマニュアル作業のテストケースを表示する。事前条件、確認する項目、手順、期待結果、事後条件を確認できる。
+  - id: review
+    name: 確認事項
+    description: 構造検証の指摘、未確認の項目と経路候補、対象外・省略理由を表示する。実テスト結果を取り込んだ場合は確認が必要なテストを、前版と比較した場合は判断規則とテスト仕様の変更による影響を確認できる。
 
 transitions:
   # 複合状態の内部遷移（現在画面を維持）
@@ -55,6 +61,8 @@ transitions:
   - { id: tr-cancel-system-edit, from: systems-top,      event: システムの概要を書き換えて「取消」を押す, effect: 編集前の概要を表示する, to: systems-top }
   - { id: tr-export-html,       from: "*",              event: 仕様書を書き出す,                   effect: 関係者向けの仕様書をダウンロード, to: "*" }
   - { id: tr-export-tests,      from: "*",              event: テストCSVを書き出す,                effect: 抽象テストケースのCSVをダウンロード, to: "*" }
+  - { id: tr-search,            from: "*",              event: 検索欄に語句を入力,                  effect: 一致する仕様とテストを表示, to: "*" }
+  - { id: tr-reload,            from: "*",              event: 「再取得」を選択,                    effect: 最新の仕様を取得, to: "*" }
 
   # 画面ごとに書く仕様（その画面が表示する仕様を書いて保存すると、同じ画面で反映を確かめる）
   - { id: tr-edit-biz-top,      from: business-top,     event: アクター・作業・ビジネスUCを書いて保存, effect: ユースケース図と一覧に反映, to: business-top, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
@@ -70,19 +78,21 @@ transitions:
   - { id: tr-edit-ssc,          from: system-scenario,  event: シナリオの経路と入力値を直して保存, effect: たどる経路と画面と操作の表に反映, to: system-scenario, no_operation_item: エディターなど画面外で仕様を保存して反映するため、この画面上に操作項目を持たない。 }
 
   # 複合状態の内壁からのローカル遷移（サイドメニューから任意画面へ直接遷移）
-  - { id: tr-nav-biz-top,       from: "*",              event: メニュー「ビジネス」を選択,      effect: ビジネス画面を表示,             to: business-top }
-  - { id: tr-nav-objects,       from: "*",              event: メニュー「ビジネスオブジェクト」を選択, effect: オブジェクト画面を表示,      to: business-objects }
-  - { id: tr-nav-object,        from: "*",              event: メニューの「ビジネスオブジェクト」の下からビジネスオブジェクトを選択, effect: 個別ビジネスオブジェクトを表示, to: business-object }
-  - { id: tr-nav-buc,           from: "*",              event: メニューからビジネスUCを選択,       effect: ビジネスUC画面を表示,           to: business-uc }
-  - { id: tr-nav-bsc,           from: "*",              event: メニューからビジネスシナリオを選択, effect: ビジネスシナリオを表示,         to: business-scenario }
+  - { id: tr-nav-overview,      from: "*",              event: 目次の「概要」を選択,           effect: 概要を表示, to: overview }
+  - { id: tr-nav-biz-top,       from: "*",              event: 目次の「業務」を選択,           effect: 業務の図と一覧を表示, to: business-top }
+  - { id: tr-nav-objects,       from: "*",              event: 目次の「業務データ」を選択,     effect: オブジェクトの図と一覧を表示, to: business-objects }
+  - { id: tr-nav-object,        from: "*",              event: 目次の「業務データ」の下からビジネスオブジェクトを選択, effect: 個別ビジネスオブジェクトを表示, to: business-object }
+  - { id: tr-nav-buc,           from: "*",              event: ビジネスユースケースへのリンクを選択, effect: ビジネスユースケースを表示, to: business-uc }
+  - { id: tr-nav-bsc,           from: "*",              event: ビジネスシナリオへのリンクを選択, effect: ビジネスシナリオを表示, to: business-scenario }
   - { id: tr-nav-systems,       from: "*",              event: メニュー「システム」を選択,      effect: システム一覧を表示,             to: systems-top }
   - { id: tr-nav-sys-detail,    from: "*",              event: メニューからシステムを選択,         effect: 個別システムを表示,             to: system-detail }
   - { id: tr-nav-ui,            from: "*",              event: メニュー「画面遷移」を選択,         effect: 画面遷移を表示,                 to: ui-transitions }
   - { id: tr-nav-screen-spec,   from: "*",              event: メニューの画面遷移の下から画面を選択, effect: 画面仕様を表示,               to: screen-spec }
-  - { id: tr-nav-suc,           from: "*",              event: メニューからシステムUCを選択,       effect: システムUC画面を表示,           to: system-uc }
-  - { id: tr-nav-ssc,           from: "*",              event: メニューからシステムシナリオを選択, effect: システムシナリオを表示,         to: system-scenario }
-  - { id: tr-nav-tests,         from: "*",              event: メニュー「テスト」を選択,        effect: テスト一覧を表示,               to: tests-top }
-  - { id: tr-nav-test-detail,   from: "*",              event: メニューの「テスト」の下からユースケースを選択, effect: ユースケーステストを表示, to: tests-detail }
+  - { id: tr-nav-suc,           from: "*",              event: システムユースケースへのリンクを選択, effect: システムユースケースを表示, to: system-uc }
+  - { id: tr-nav-ssc,           from: "*",              event: システムシナリオへのリンクを選択, effect: システムシナリオを表示, to: system-scenario }
+  - { id: tr-nav-tests,         from: "*",              event: テスト一覧へのリンクを選択,      effect: テスト一覧を表示, to: tests-top }
+  - { id: tr-nav-test-detail,   from: "*",              event: 対象のテスト仕様へのリンクを選択, effect: ユースケーステストを表示, to: tests-detail }
+  - { id: tr-nav-review,        from: "*",              event: 確認事項へのリンクを選択,        effect: 確認事項を表示, to: review }
 
   # 画面内コンテンツからの文脈遷移・画面固有操作
   - { id: tr-layout-edit,       from: business-objects, event: クラスを動かして配置を保存,         effect: 配置を保存して図に反映,   to: business-objects }
@@ -95,6 +105,12 @@ transitions:
   - { id: tr-sibling-bsc,       from: business-scenario,event: 前のシナリオ・次のシナリオを選択,   effect: 同じビジネスUCの前後のシナリオを表示, to: business-scenario }
   - { id: tr-sibling-ssc,       from: system-scenario,  event: 前のシナリオ・次のシナリオを選択,   effect: 同じシステムUCの前後のシナリオを表示, to: system-scenario }
   - { id: tr-open-buc,          from: business-top,     event: 図・一覧からビジネスUCを選択,      effect: ビジネスUC画面を表示,           to: business-uc }
+  - { id: tr-flow-tab,          from: business-uc,      event: タブを選択,                        effect: フロー・シナリオ・判断規則・関連システム・テストの表示を切り替え, to: business-uc }
+  - { id: tr-flow-scenario,     from: business-uc,      event: フローでシナリオを選択,            effect: 選んだ経路と手順を表示, to: business-uc }
+  - { id: tr-flow-compare,      from: business-uc,      event: 比較するシナリオを選択,            effect: 2つの経路の共通部分と差を表示, to: business-uc }
+  - { id: tr-flow-step,         from: business-uc,      event: 図または手順から作業を選択,        effect: 図と手順を連動させて作業の詳細を表示, to: business-uc }
+  - { id: tr-flow-minimap,      from: business-uc,      event: ミニマップで位置を選択,            effect: 図の表示位置を移動, to: business-uc }
+  - { id: tr-flow-uncovered,    from: business-uc,      event: 未確認の遷移へ移動,                effect: 未確認の遷移を図に表示, to: business-uc }
   - { id: tr-open-bsc,          from: business-uc,      event: 一覧からシナリオを選択,             effect: ビジネスシナリオを表示,         to: business-scenario }
   - { id: tr-back-buc,          from: business-scenario,event: 戻るリンクを押す,                   effect: ビジネスUC画面を表示,           to: business-uc }
   - { id: tr-open-sys-detail,   from: systems-top,      event: 一覧からシステムを選択,             effect: 個別システムを表示,             to: system-detail }
@@ -106,6 +122,7 @@ transitions:
   - { id: tr-back-buc-from-suc, from: system-uc,        event: 使用元ビジネスUCリンクを押す,       effect: ビジネスUC画面を表示,           to: business-uc }
   - { id: tr-open-screen-spec,  from: ui-transitions,   event: 画面一覧から画面を選択,             effect: 画面仕様を表示,                 to: screen-spec }
   - { id: tr-open-other-screen, from: screen-spec,      event: 遷移先・遷移元の画面を選択,         effect: 選んだ画面の画面仕様を表示,     to: screen-spec }
+  - { id: tr-focus-screen-item, from: screen-spec,      event: 画面イメージから項目を選択,        effect: 対応する画面項目の詳細へ移動, to: screen-spec }
   - { id: tr-back-ui-from-spec, from: screen-spec,      event: パンくずから画面遷移を選択,         effect: 画面遷移を表示,                 to: ui-transitions }
   - { id: tr-open-suc-from-spec, from: screen-spec,     event: この画面を使うユーザーUCを選択,     effect: システムUC画面を表示,           to: system-uc }
   - { id: tr-open-ssc-from-spec, from: screen-spec,     event: 入力チェックの確認シナリオを選択,   effect: システムシナリオを表示,         to: system-scenario }
