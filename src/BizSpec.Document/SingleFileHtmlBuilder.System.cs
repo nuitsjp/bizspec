@@ -20,7 +20,7 @@ public sealed partial class SingleFileHtmlBuilder
         {
             foreach (var sc in suc.Scenarios)
             {
-                var steps = ScenarioInputAnalyzer.ScreenSteps(sc, uiGraph, ctx.Analysis.AnalyzeScenarioInputs(sc, ui));
+                var steps = ctx.Analysis.GetScreenSteps(sc, ui);
                 if (steps is null) continue;
                 var testLink = SystemTestCaseLink(sys, suc, sc);
                 var link = $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}\">{SvgHelper.Esc(sc.Name)}</a>";
@@ -41,7 +41,7 @@ public sealed partial class SingleFileHtmlBuilder
                     }
                     if (!links.Contains(link)) links.Add(link);
 
-                    foreach (var item in step.OperationItems.Concat(step.Inputs.Select(input => input.Item)))
+                    foreach (var item in step.OperationItems.Concat(step.Inputs.Select(input => input.Item)).Concat(step.MissingRequiredInputs))
                     {
                         var key = (screenId, item.Id);
                         if (!testCasesByItem.TryGetValue(key, out var cases))
@@ -684,6 +684,11 @@ public sealed partial class SingleFileHtmlBuilder
             var descCell = Field(item.Description, "description");
             if (item.Kind == "action")
             {
+                if (item.Submits is { } submits)
+                {
+                    var note = submits ? "必須入力を確認する操作" : "必須入力を確認しない操作";
+                    descCell = descCell == "—" ? note : $"{descCell}<br>{note}";
+                }
                 if (!string.IsNullOrWhiteSpace(item.NoTransition))
                 {
                     var note = $"<span class=\"note-inline\">画面遷移なし：{Editable(item.NoTransition, spec.SourceFile, [.. path, "no_transition"], isDevMode)}</span>";
@@ -987,8 +992,7 @@ public sealed partial class SingleFileHtmlBuilder
         bool isDevMode)
     {
         var uiGraph = ctx.Analysis.GetUiGraph(ui);
-        var inputAnalysis = ctx.Analysis.AnalyzeScenarioInputs(sc, ui);
-        var steps = ScenarioInputAnalyzer.ScreenSteps(sc, uiGraph, inputAnalysis);
+        var steps = ctx.Analysis.GetScreenSteps(sc, ui);
         if (steps is null) return "";
         var screensById = uiGraph.ScreensById;
 
@@ -997,7 +1001,7 @@ public sealed partial class SingleFileHtmlBuilder
 
         string InputCell(ScenarioScreenStep step)
         {
-            if (step.Inputs.Count == 0) return "—";
+            if (step.Inputs.Count == 0 && step.MissingRequiredInputs.Count == 0) return "—";
             var cellSb = new StringBuilder("<ul class=\"plain\">");
             foreach (var x in step.Inputs)
             {
@@ -1014,6 +1018,8 @@ public sealed partial class SingleFileHtmlBuilder
                 }
                 cellSb.Append("</li>");
             }
+            foreach (var missing in step.MissingRequiredInputs)
+                cellSb.Append($"<li class=\"badge-warn\">{SvgHelper.Esc(missing.Name)}：必須の入力例がありません</li>");
             cellSb.Append("</ul>");
             return cellSb.ToString();
         }

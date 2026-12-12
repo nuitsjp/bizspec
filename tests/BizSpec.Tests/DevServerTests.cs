@@ -451,6 +451,24 @@ public sealed class DevServerTests : IDisposable
     }
 
     [Fact]
+    public async Task BothExportsReadExternalEditsBeforeTheWatcherRuns()
+    {
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        var file = Path.Combine(modelDir, "business/use-cases/specification-agreement.yaml");
+        var original = File.ReadAllText(file);
+        var endpoints = new[] { "/api/export", "/api/export-tests" };
+        File.WriteAllText(file, "scenarios: [\n");
+        foreach (var result in await Task.WhenAll(endpoints.Select(url => http.GetAsync(url))))
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
+        File.WriteAllText(file, original.Replace("id: happy-path", "id: just-edited"));
+        foreach (var text in await Task.WhenAll(endpoints.Select(url => http.GetStringAsync(url))))
+            Assert.Contains("just-edited", text);
+    }
+
+    [Fact]
     public async Task DevServer_RejectsBothExportsOnStructuralErrorAndRecoversWithCsvBom()
     {
         var modelDir = CreateTempModelCopy();

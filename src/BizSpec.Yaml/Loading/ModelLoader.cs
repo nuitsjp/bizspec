@@ -167,6 +167,7 @@ public sealed class ModelLoader
                 ? DeserializeFile<ScreenLayout>(screenLayoutFile, screenLayoutPath ?? Path.Combine(fullRoot, screenLayoutFile), diagnostics)
                 : null;
 
+            ReportMisplacedFiles(fullRoot, diagnostics);
             if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) || manifest is null)
             {
                 return (null, diagnostics);
@@ -191,6 +192,29 @@ public sealed class ModelLoader
 
         private bool HasOverride(string relativePosixPath) =>
             _overrides is not null && _overrides.ContainsKey(relativePosixPath);
+
+        private void ReportMisplacedFiles(string root, List<Diagnostic> diagnostics)
+        {
+            var reported = diagnostics.Select(d => d.FilePath).ToHashSet(StringComparer.Ordinal);
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = false,
+            };
+            foreach (var folder in new[] { "business", "systems", "layouts" })
+            {
+                var dir = Path.Combine(root, folder);
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, "*", options)
+                    .Where(IsYamlModelFileName).Select(path => ToRelativePosix(root, path)).Order(StringComparer.Ordinal))
+                {
+                    if (_fileVersions.ContainsKey(file) || reported.Contains(file)) continue;
+                    diagnostics.Add(new(DiagnosticSeverity.Error, file, "",
+                        "モデルの配置規則に合わないため読み込めません。ファイル名とディレクトリーの階層を確認してください。"));
+                }
+            }
+        }
 
         private List<SystemDefinition> LoadSystems(string fullRoot, List<Diagnostic> diagnostics)
         {
