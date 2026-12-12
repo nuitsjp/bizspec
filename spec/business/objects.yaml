@@ -65,7 +65,7 @@ objects:
   - id: coverage-report
     name: 網羅状況
     group: モデル全体・成果物
-    description: 遷移、連続する2遷移、作業結果、入力チェック、判断規則の確認状況。未確認の項目と、確認の対象から外した理由を示す。
+    description: 遷移、連続する2遷移、作業結果、入力チェック、判断規則の確認状況。未確認の項目と、確認の対象から外した理由を示す。長い経路を検査した場合は、プライムパスの確認状況も示す。
     relations:
       - to: logical-model
         kind: dependency

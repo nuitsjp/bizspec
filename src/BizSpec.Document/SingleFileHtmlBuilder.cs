@@ -105,7 +105,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
         BuildPages(model, isDevMode).Markup();
 
     internal ViewerDocument BuildPages(BizSpecModel model, bool isDevMode, ModelAnalysisContext? analysis = null,
-        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null)
+        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null, ViewerDocument? previous = null)
     {
         var ctx = BuildRenderContext(model, isDevMode, analysis, results, baseline);
         var document = new ViewerDocument(RenderSidebar(ctx), RenderToolbar(isDevMode), isDevMode ? model.FileVersions : null);
@@ -120,7 +120,8 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
             document.Add(ObjectRoute(obj.Id), RenderBusinessObjectPage(ctx, obj), "/business/objects");
         }
 
-        // 1. Business -> Business use cases + dedicated scenario pages
+        // 業務の概要には複数の業務にまたがる判断規則の確認状況がある。個別のシナリオとテストだけを一緒に再利用する。
+        var unchanged = ctx.OrderedBucs.Count > 1 ? previous?.UnchangedBusinessIds(model) : null;
         foreach (var buc in ctx.OrderedBucs)
         {
             var bucRoute = $"/business/use-cases/{buc.Id}";
@@ -130,11 +131,15 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
 
             document.Add(bucRoute, RenderBusinessUseCase(ctx, buc, coverage, preparedBpmn, nodesById));
 
+            var reuse = unchanged?.Contains(buc.Id) == true;
             for (var i = 0; i < buc.Scenarios.Count; i++)
             {
                 var sc = buc.Scenarios[i];
                 var scRoute = $"{bucRoute}/scenarios/{sc.Id}";
-                document.Add(scRoute, RenderBusinessScenarioPage(ctx, buc, i, preparedBpmn, nodesById), bucRoute);
+                if (reuse)
+                    document.CopyPage(previous!, scRoute);
+                else
+                    document.Add(scRoute, RenderBusinessScenarioPage(ctx, buc, i, preparedBpmn, nodesById), bucRoute);
             }
         }
 
@@ -208,6 +213,11 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
         document.Add("/tests", RenderTestsOverview(ctx));
         foreach (var suite in ctx.Analysis.Tests.Suites)
         {
+            if (suite is BusinessTests business && unchanged?.Contains(business.UseCase.Id) == true)
+            {
+                document.CopyPage(previous!, suite.Route);
+                continue;
+            }
             var (header, cases) = RenderTestSuite(ctx, suite);
             document.Add(suite.Route, header, "/tests", cases);
         }

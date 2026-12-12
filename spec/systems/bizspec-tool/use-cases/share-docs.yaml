@@ -14,9 +14,9 @@ objects:
   - object: diagram-layout
     usage: 保存したクラス図の配置を、仕様書の図にも使う。
   - object: coverage-report
-    usage: シナリオで確かめた経路と網羅率を、仕様書に載せる。
+    usage: シナリオで確かめた経路と網羅率を仕様書に載せる。export に --prime-paths を指定すると、長い経路の検査結果も載せる。
   - object: spec-docs
-    usage: ネットワークにつながなくても読める HTML を書き出す。CLI の export に --results で実テスト結果の JSON または CSV を、--baseline で前版のモデルディレクトリーを任意で指定できる。実テストの結果と、判断規則やテスト仕様の変更による影響を HTML に載せる。
+    usage: ネットワークにつながなくても読める HTML を書き出す。export に --results で JSON または CSV を指定すると、実テストの結果を載せる。--baseline で前版のモデルディレクトリーを指定すると、前版との差分、関連する業務とシステム、実行内容が変わったテストを載せる。
   - object: test-cases
     usage: シナリオから作った抽象テストケースを ID と fingerprint が付いた CSV として書き出す。
   - object: test-results

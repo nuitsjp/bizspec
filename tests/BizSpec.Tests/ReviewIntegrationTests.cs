@@ -1,5 +1,9 @@
-using BizSpec.Cli;
+using System.Net.Http.Json;
 using System.Text.Json;
+using BizSpec.Cli;
+using BizSpec.Document;
+using BizSpec.Yaml.Editing;
+using BizSpec.Yaml.Loading;
 using static BizSpec.Tests.ViewerHtml;
 
 namespace BizSpec.Tests;
@@ -41,6 +45,46 @@ public sealed class ReviewIntegrationTests : IDisposable
         var yaml = File.ReadAllText(file);
         Assert.Contains(find, yaml);
         File.WriteAllText(file, yaml.Replace(find, text));
+    }
+
+    [Fact]
+    public async Task IncrementalUpdatesMatchCompleteRenderingAcrossRelatedBusinesses()
+    {
+        const string flow = "business/use-cases/order-fulfillment.yaml";
+        var original = File.ReadAllText(Path.Combine(_copy, flow));
+        File.WriteAllText(Path.Combine(_copy, "business/use-cases/other.yaml"),
+            original.Replace("id: order-fulfillment", "id: other").Replace("name: 受注から出荷まで", "name: 別の受注業務"));
+        await using var server = new BizSpecDevServer(_copy);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        var initial = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+        var revision = initial.GetProperty("revision").GetString();
+
+        async Task CheckEdit(string file, string[] path, string value)
+        {
+            using var edit = await http.PostAsJsonAsync("/api/edit", new
+            {
+                file, path, value, expectedVersion = FileRevision.Read(Path.Combine(_copy, file)),
+            });
+            edit.EnsureSuccessStatusCode();
+            using var response = await http.GetAsync($"/api/snapshot?since={revision}");
+            response.EnsureSuccessStatusCode();
+            var metrics = string.Join(", ", response.Headers.GetValues("Server-Timing"));
+            Assert.Matches(@"pages;dur=\d+\.\d+, snapshot;dur=\d+\.\d+", metrics);
+            var delta = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Contains(value, delta.GetProperty("appHtml").GetString());
+            revision = delta.GetProperty("revision").GetString();
+
+            var full = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+            var model = YamlModelValidator.LoadAndValidate(_copy).Model!;
+            var expected = new SingleFileHtmlBuilder().BuildAppMarkup(model, isDevMode: true);
+            Assert.Equal(expected, full.GetProperty("appHtml").GetString());
+        }
+
+        await CheckEdit(flow, ["name"], "変更した業務名");
+        await CheckEdit(flow, ["scenarios", "id=happy-auto-approved", "name"], "判断規則を確認するシナリオ");
+        await CheckEdit("business/tasks/register-order.yaml", ["name"], "共通の受注登録");
+        await CheckEdit("business/use-cases/other.yaml", ["summary"], "別の業務の説明を更新する");
     }
 
     [Fact]

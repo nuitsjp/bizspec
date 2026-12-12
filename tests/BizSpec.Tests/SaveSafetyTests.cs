@@ -40,6 +40,36 @@ public sealed class SaveSafetyTests : IDisposable
     }
 
     [Fact]
+    public void VerifiedEditResolvesTaggedKeysAndDoesNotReuseAnEarlierDocument()
+    {
+        const string file = "business/objects.yaml";
+        var path = Path.Combine(_root, file);
+        File.WriteAllText(path, """
+            objects:
+              - !!str id: parent
+                !!str name: 初期値
+              - id: child
+                name: 別の項目
+                extends: parent
+            """);
+        Assert.True(YamlModelValidator.LoadAndValidate(_root).IsValid);
+        var patcher = new YamlTextPatcher();
+        var first = patcher.ApplyEdit(_root,
+            new(file, ["objects", "id=parent", "name"], "変更: 親", FileRevision.Read(path)));
+        Assert.True(first.Success, first.ErrorMessage);
+        var second = patcher.ApplyEdit(_root, new(file, ["objects", "1", "name"], "変更: 子", first.NewVersion));
+        Assert.True(second.Success, second.ErrorMessage);
+        var updated = File.ReadAllText(path);
+        var invalid = patcher.ApplyEdit(_root, new(file, ["objects", "id=child", "extends"], "missing", second.NewVersion));
+        Assert.False(invalid.Success);
+        Assert.Contains("missing", invalid.ErrorMessage);
+        Assert.Equal(updated, File.ReadAllText(path));
+        var model = YamlModelValidator.LoadAndValidate(_root).Model!;
+        Assert.Equal("変更: 親", model.Objects.Single(o => o.Id == "parent").Name);
+        Assert.Equal("変更: 子", model.Objects.Single(o => o.Id == "child").Name);
+    }
+
+    [Fact]
     public void TextSaveRejectsBrokenModelReferencesBeforeWriting()
     {
         var path = Path.Combine(_root, "business/objects.yaml");

@@ -3,17 +3,21 @@ using BizSpec.Bpmn;
 using BizSpec.Yaml.Editing;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
+using YamlDotNet.RepresentationModel;
 
 namespace BizSpec.Yaml.Loading;
 
+internal sealed record PendingYaml(string File, string Text, YamlDocument Document);
+
 public sealed class ModelLoader
 {
+    internal PendingYaml? Edit { get; init; }
+
     public (BizSpecModel? Model, List<Diagnostic> Diagnostics) Load(
         string rootDir,
-        IReadOnlyDictionary<string, string>? overrides = null,
         bool rethrowIoErrors = false,
         bool loadImages = true) =>
-        new LoadContext(overrides, rethrowIoErrors, loadImages).LoadCore(rootDir);
+        new LoadContext(Edit, rethrowIoErrors, loadImages).LoadCore(rootDir);
 
     internal static (ClassDiagramLayout? Layout, List<Diagnostic> Diagnostics) ParseClassDiagramLayout(
         string text,
@@ -29,26 +33,9 @@ public sealed class ModelLoader
         }
     }
 
-    private sealed class LoadContext
+    private sealed class LoadContext(PendingYaml? edit, bool rethrowIoErrors, bool loadImages)
     {
-        private readonly Dictionary<string, string>? _overrides;
-        private readonly bool _rethrowIoErrors;
-        private readonly bool _loadImages;
         private readonly Dictionary<string, string> _fileVersions = new(StringComparer.Ordinal);
-
-        public LoadContext(IReadOnlyDictionary<string, string>? overrides, bool rethrowIoErrors, bool loadImages)
-        {
-            if (overrides is not null)
-            {
-                _overrides = new Dictionary<string, string>(overrides.Count, StringComparer.OrdinalIgnoreCase);
-                foreach (var (key, value) in overrides)
-                {
-                    _overrides[key.Replace('\\', '/')] = value;
-                }
-            }
-            _rethrowIoErrors = rethrowIoErrors;
-            _loadImages = loadImages;
-        }
 
         public (BizSpecModel? Model, List<Diagnostic> Diagnostics) LoadCore(string rootDir)
         {
@@ -191,7 +178,7 @@ public sealed class ModelLoader
         }
 
         private bool HasOverride(string relativePosixPath) =>
-            _overrides is not null && _overrides.ContainsKey(relativePosixPath);
+            edit is not null && string.Equals(edit.File, relativePosixPath, StringComparison.OrdinalIgnoreCase);
 
         private void ReportMisplacedFiles(string root, List<Diagnostic> diagnostics)
         {
@@ -348,7 +335,7 @@ public sealed class ModelLoader
             };
             try
             {
-                if (_loadImages)
+                if (loadImages)
                 {
                     spec.ImageData = new ScreenImage(mediaType, File.ReadAllBytes(path));
                 }
@@ -365,7 +352,7 @@ public sealed class ModelLoader
                     "image",
                     $"画面イメージ '{spec.Image}' が見つかりません。"));
             }
-            catch (IOException) when (_rethrowIoErrors)
+            catch (IOException) when (rethrowIoErrors)
             {
                 throw;
             }
@@ -450,9 +437,10 @@ public sealed class ModelLoader
         {
             try
             {
-                var text = _overrides?.GetValueOrDefault(rel) ?? FileRevision.ReadAllTextShared(filePath);
+                var pending = HasOverride(rel) ? edit : null;
+                var text = pending?.Text ?? FileRevision.ReadAllTextShared(filePath);
                 _fileVersions[rel] = FileRevision.Hash(text);
-                var (doc, schemaDiagnostics) = YamlSchemaValidator.ValidateAndParse(rel, text, errorSeverity);
+                var (doc, schemaDiagnostics) = YamlSchemaValidator.ValidateAndParse(rel, text, errorSeverity, pending?.Document);
                 diagnostics.AddRange(schemaDiagnostics);
                 if (doc is null) return null;
                 using (doc)
@@ -460,7 +448,7 @@ public sealed class ModelLoader
                     return JsonSerializer.Deserialize<T>(doc.RootElement, YamlSchemaValidator.ModelJsonOptions);
                 }
             }
-            catch (IOException) when (_rethrowIoErrors)
+            catch (IOException) when (rethrowIoErrors)
             {
                 throw;
             }
