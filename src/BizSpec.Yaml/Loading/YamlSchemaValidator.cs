@@ -79,7 +79,7 @@ public static partial class YamlSchemaValidator
         if (name is null)
             return (null, [new Diagnostic(severity, relativeFile, "", "このモデルファイルに対応するスキーマが定義されていません。")]);
 
-        JsonDocument? doc = null;
+        JsonDocument doc;
         try
         {
             var yaml = new YamlStream();
@@ -95,6 +95,22 @@ public static partial class YamlSchemaValidator
             }
 
             doc = JsonDocument.Parse(buffer.WrittenMemory);
+        }
+        catch (YamlException ex)
+        {
+            return (null, [new Diagnostic(severity, relativeFile, $"line {ex.Start.Line}", $"YAML 構文またはスキーマエラー: {ex.Message}")]);
+        }
+        catch (InvalidDataException ex)
+        {
+            return (null, [new Diagnostic(severity, relativeFile, "", ex.Message)]);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+        {
+            return (null, [new Diagnostic(severity, relativeFile, "", $"YAML を読み込めませんでした。{ex.Message}")]);
+        }
+
+        try
+        {
             var schema = Schemas.Value[name];
             var fastResult = schema.Evaluate(doc.RootElement, FlagOptions);
             if (fastResult.IsValid)
@@ -113,19 +129,9 @@ public static partial class YamlSchemaValidator
             doc.Dispose();
             return (null, diagnostics);
         }
-        catch (YamlException ex)
-        {
-            doc?.Dispose();
-            return (null, [new Diagnostic(severity, relativeFile, $"line {ex.Start.Line}", $"YAML 構文またはスキーマエラー: {ex.Message}")]);
-        }
-        catch (InvalidDataException ex)
-        {
-            doc?.Dispose();
-            return (null, [new Diagnostic(severity, relativeFile, "", ex.Message)]);
-        }
         catch
         {
-            doc?.Dispose();
+            doc.Dispose();
             throw;
         }
     }
