@@ -250,6 +250,63 @@ process:
 `);
 }
 
+function exportUml(folder, work) {
+  function execute(...args) {
+    const command = spawnSync("dotnet", [dll, ...args], { encoding: "utf8", windowsHide: true });
+    if (command.status !== 0) throw new Error(command.stderr || command.stdout || command.error);
+    return command.stdout;
+  }
+  const stem = path.basename(folder);
+  const file = path.join(work, stem + ".xmi");
+  const output = execute("export-uml", folder, "-o", file);
+  const ids = Array.from(output.matchAll(/^  (\S+)  /gm), match => match[1]);
+  if (!ids.includes("business") || !ids.includes("classes")) throw new Error(output);
+  return ids.map((id, index) => {
+    const svg = path.join(work, stem + index + ".svg");
+    execute("render-uml", file, "--diagram", id, "-o", svg);
+    return { id, url: pathToFileURL(svg).href };
+  });
+}
+
+async function checkUmlDiagrams(page, files) {
+  for (const { id, url } of files) {
+    await page.goto(url);
+    const source = await page.evaluate(() => document.documentElement.outerHTML);
+    await page.goto("about:blank");
+    await page.setContent("<body style='margin:0'>" + source + "</body>");
+    const issues = await page.evaluate(async id => {
+      const svg = document.querySelector("svg");
+      if (svg?.localName !== "svg" || !svg.querySelector("style") || !svg.getAttribute("aria-label"))
+        return ["Missing standalone SVG name or stylesheet"];
+      await document.fonts.ready;
+      const view = svg.viewBox.baseVal;
+      const issues = [];
+      const toDiagram = svg.getScreenCTM().inverse();
+      for (const text of svg.querySelectorAll("text")) {
+        const r = text.getBoundingClientRect();
+        const a = new DOMPoint(r.left, r.top).matrixTransform(toDiagram);
+        const b = new DOMPoint(r.right, r.bottom).matrixTransform(toDiagram);
+        if (a.x < view.x - 1 || a.y < view.y - 1 ||
+            b.x > view.x + view.width + 1 || b.y > view.y + view.height + 1)
+          issues.push("Clipped label " + text.textContent);
+      }
+      for (const edge of svg.querySelectorAll("[marker-end], [marker-start]")) {
+        for (const attr of ["marker-end", "marker-start"]) {
+          const marker = edge.getAttribute(attr)?.match(/^url\(#(.+)\)$/)?.[1];
+          if (marker && !document.getElementById(marker)) issues.push("Missing marker " + marker);
+        }
+      }
+      if (id.includes("/activities/")) {
+        const paths = Array.from(svg.querySelectorAll("path[data-tid]"), edge => edge.getAttribute("d"));
+        if (!paths.length || paths.length !== new Set(paths).size) issues.push("Missing or overlapping activity paths");
+      }
+      return issues;
+    }, id);
+    if (issues.length) throw new Error(id + "\n" + issues.join("\n"));
+  }
+  return files.length;
+}
+
 await withViewer(source, async ({ base, model, run, work }) => {
   console.log("Live:", run(checkBusinessDiagram, base, route));
   console.log("Service and UI transitions:", run(checkSystemTransitions, base));
@@ -260,4 +317,6 @@ await withViewer(source, async ({ base, model, run, work }) => {
   const url = pathToFileURL(file).href;
   console.log("Single HTML:", run(checkBusinessDiagram, url, route));
   console.log("Single HTML review links:", run(checkReviewLinks, url));
+  const diagrams = [source, "spec"].flatMap(folder => exportUml(folder, work));
+  console.log("Standalone UML diagrams:", run(checkUmlDiagrams, diagrams));
 }, incompleteModel);

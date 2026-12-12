@@ -4,10 +4,12 @@
     <Project Path="src/BizSpec.Cli/BizSpec.Cli.csproj" />
     <Project Path="src/BizSpec.Core/BizSpec.Core.csproj" />
     <Project Path="src/BizSpec.Document/BizSpec.Document.csproj" />
+    <Project Path="src/BizSpec.Uml/BizSpec.Uml.csproj" />
     <Project Path="src/BizSpec.Yaml/BizSpec.Yaml.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BizSpec.Bpmn.Tests/BizSpec.Bpmn.Tests.csproj" />
     <Project Path="tests/BizSpec.Tests/BizSpec.Tests.csproj" />
+    <Project Path="tests/BizSpec.Uml.Tests/BizSpec.Uml.Tests.csproj" />
   </Folder>
 </Solution>

@@ -16,29 +16,7 @@ public static partial class CliApp
             : "業務フローと独立プロセスを BPMN XML に書き出します。--definitions で business/bpmn の定義を選べます。";
         if (TryHandleHelp(args, stdout, usage, description)) return 0;
         var selector = render ? "--diagram" : "--definitions";
-        string? input = null, output = null, selection = null;
-        for (var i = 0; i < args.Length; i++)
-        {
-            var arg = args[i];
-            var parts = arg.Split('=', 2);
-            if (parts[0] == selector || parts[0] is "-o" or "--output")
-            {
-                var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
-                if (string.IsNullOrWhiteSpace(value) || value.StartsWith('-'))
-                {
-                    stderr.WriteLine($"オプション {parts[0]} の値を指定してください。");
-                    return 2;
-                }
-                if (parts[0] == selector) selection = value;
-                else output = value;
-            }
-            else if (!TryAcceptPositionalArg(arg, ref input, stderr)) return 2;
-        }
-        if (string.IsNullOrWhiteSpace(input))
-        {
-            stderr.WriteLine(usage);
-            return 2;
-        }
+        if (!TryParseDiagramArgs(args, selector, usage, stderr, out var input, out var output, out var selection)) return 2;
 
         try
         {

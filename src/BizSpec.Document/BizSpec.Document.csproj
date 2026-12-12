@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../BizSpec.Core/BizSpec.Core.csproj" />
     <ProjectReference Include="../BizSpec.Bpmn/BizSpec.Bpmn.csproj" />
+    <ProjectReference Include="../BizSpec.Uml/BizSpec.Uml.csproj" />
     <Compile Include="../Drawing/*.cs" Link="Drawing/%(Filename)%(Extension)" />
     <Using Include="BizSpec.Drawing" />
     <InternalsVisibleTo Include="bizspec" />

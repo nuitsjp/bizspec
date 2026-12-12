@@ -240,7 +240,7 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append(RenderDiagramCard(
                 $"class {model.Manifest.Name}",
-                _classDiagram.RenderCore(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode, useSharedMarkers: true, objectsById: objectsById),
+                _classDiagram.RenderCore(model, ctx.ClassDiagram, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode, useSharedMarkers: true),
                 "",
                 layoutViewKey: isDevMode ? ClassDiagramSvgRenderer.AllViewKey : null,
                 layoutViewLabel: "全体"));
@@ -259,7 +259,7 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("<div class=\"tab-panel is-active\" role=\"tabpanel\" id=\"panel-all\" aria-labelledby=\"tab-all\" data-tab-panel=\"all\">");
             sb.Append(RenderDiagramCard(
                 $"class {model.Manifest.Name}",
-                _classDiagram.RenderCore(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode, useSharedMarkers: true, objectsById: objectsById),
+                _classDiagram.RenderCore(model, ctx.ClassDiagram, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode, useSharedMarkers: true),
                 "",
                 layoutViewKey: isDevMode ? ClassDiagramSvgRenderer.AllViewKey : null,
                 layoutViewLabel: "全体"));
@@ -271,7 +271,7 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append($"<div class=\"tab-panel\" role=\"tabpanel\" id=\"panel-g{i}\" aria-labelledby=\"tab-g{i}\" data-tab-panel=\"g{i}\" hidden>");
                 sb.Append(RenderDiagramCard(
                     $"class {g}",
-                    _classDiagram.RenderCore(model, groupFilter: g, markerSuffix: $"g{i}", includeLayoutHandles: isDevMode, useSharedMarkers: true, objectsById: objectsById),
+                    _classDiagram.RenderCore(model, ctx.ClassDiagram, groupFilter: g, markerSuffix: $"g{i}", includeLayoutHandles: isDevMode, useSharedMarkers: true),
                     "",
                     layoutViewKey: isDevMode ? ClassDiagramSvgRenderer.GroupViewKey(g) : null,
                     layoutViewLabel: g));
@@ -354,7 +354,7 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("<h2>関係</h2>");
             sb.Append(RenderDiagramCard(
                 $"class {obj.Name}",
-                _classDiagram.RenderCore(model, markerSuffix: $"obj-{obj.Id}", focusObjectId: obj.Id, useSharedMarkers: true, objectsById: objectsById),
+                _classDiagram.RenderCore(model, ctx.ClassDiagram, markerSuffix: $"obj-{obj.Id}", focusObjectId: obj.Id, useSharedMarkers: true),
                 ""));
         }
 

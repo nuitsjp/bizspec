@@ -42,6 +42,8 @@ public static partial class CliApp
             "export-schemas" => RunExportSchemas(args[1..], stdout, stderr),
             "validate" => RunValidate(args[1..], stdout, stderr),
             "export" => RunExport(args[1..], stdout, stderr),
+            "export-uml" => RunUml(args[1..], stdout, stderr, render: false),
+            "render-uml" => RunUml(args[1..], stdout, stderr, render: true),
             "export-bpmn" => RunBpmn(args[1..], stdout, stderr, render: false),
             "render-bpmn" => RunBpmn(args[1..], stdout, stderr, render: true),
             "export-tests" => RunExportTests(args[1..], stdout, stderr),
@@ -490,6 +492,8 @@ public static partial class CliApp
         writer.WriteLine("  bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths]  構造と網羅状況を検証する");
         writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open]            ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
         writer.WriteLine("  bizspec export <model-dir> [-o <file.html>] [--results <file.json|.csv>] [--baseline <model-dir>]   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
+        writer.WriteLine("  bizspec export-uml <model-dir> [--diagram <id>] [-o <file.xmi>]  UML 2.5.1 のモデルと図の配置を XMI に書き出す");
+        writer.WriteLine("  bizspec render-uml <file.xmi> [--diagram <id>] [-o <file.svg>]  UML の XMI を検証して SVG に描画する");
         writer.WriteLine("  bizspec export-bpmn <model-dir> [--definitions <id>] [-o <file.bpmn>]  BPMN XML を座標付きで書き出す");
         writer.WriteLine("  bizspec render-bpmn <file.bpmn> [--diagram <id>] [-o <file.svg>]       BPMN XML を検証して SVG に描画する");
         writer.WriteLine("  bizspec export-tests <model-dir> [-o <file.csv>]              ビジネス・システムシナリオを抽象テストケースの CSV に書き出す（既定: out/test-cases.csv）");
