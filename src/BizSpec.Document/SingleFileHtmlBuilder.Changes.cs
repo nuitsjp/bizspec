@@ -8,7 +8,23 @@ namespace BizSpec.Document;
 public sealed partial class SingleFileHtmlBuilder
 {
     private static string ChangeSummary(ModelChanges changes) =>
-        $"判断規則 {changes.Rules.Count} 件、テストケース {changes.Tests.Count} 件、対象外・省略理由 {changes.Reasons.Count} 件";
+        $"判断規則 {changes.Rules.Count} 件、テストケース {changes.Tests.Count} 件、対象外・省略理由 {changes.Reasons.Count} 件" +
+        (changes.Impacts.Count > 0 ? $"、入力・条件・結果 {changes.Impacts.Count} 件" : "") +
+        (changes.Inventory.HasRemovals ? " · 前版からの削除あり" :
+            changes.Inventory.Groups.Any(g => g.Added.Length > 0) ? " · ファイルまたはIDの追加あり" : "");
+
+    private static string RenderInventory(InventoryChanges inventory)
+    {
+        static string Ids(string[] ids) => ids.Length == 0 ? "0" :
+            $"<details class=\"ref-fold\"><summary>{ids.Length} 件</summary><ul>" +
+            string.Concat(ids.Select(id => $"<li><code>{Esc(id)}</code></li>")) + "</ul></details>";
+        var sb = new StringBuilder("<h3>読み込んだファイルと検証対象</h3>");
+        if (inventory.HasRemovals)
+            sb.Append("<p class=\"note\">前版にあったファイルやIDが見つかりません。意図した削除や名前の変更か確認してください。</p>");
+        sb.Append(RenderTable(["種類", "前版", "今回", "削除", "追加"], inventory.Groups.Select(items =>
+            new[] { items.Kind, items.Previous.ToString(), items.Current.ToString(), Ids(items.Removed), Ids(items.Added) })));
+        return sb.ToString();
+    }
 
     private static string ScenarioRoute(TestSuite suite, TestCase test) => suite is ManualTests
         ? $"{suite.SpecRoute}?anchor=scenario-{test.Scenario.Id}"
@@ -22,8 +38,10 @@ public sealed partial class SingleFileHtmlBuilder
     {
         var sb = new StringBuilder("<section><h2 data-anchor=\"changes\">前版からの変更</h2>");
         sb.Append($"<p>{ChangeSummary(changes)}</p>");
-        if (changes.Rules.Count + changes.Tests.Count + changes.Reasons.Count == 0)
-            return sb.Append("<p class=\"note\">比較対象の判断規則、テストの実行内容、対象外・省略理由に変更はありません。</p></section>").ToString();
+        sb.Append(RenderInventory(changes.Inventory));
+        if (changes.Rules.Count + changes.Tests.Count + changes.Reasons.Count + changes.Impacts.Count == 0 &&
+            changes.Inventory.Groups.All(items => items.Added.Length + items.Removed.Length == 0))
+            return sb.Append("<p class=\"note\">比較した項目に変更はありません。</p></section>").ToString();
 
         static string Kind<T>(Change<T> change) where T : class =>
             change.Previous is null ? "追加" : change.Current is null ? "削除" : "変更";
@@ -65,6 +83,29 @@ public sealed partial class SingleFileHtmlBuilder
             }
         }
 
+        if (changes.Impacts.Count > 0)
+        {
+            sb.Append("<h3>入力項目・事前条件・結果の変更</h3>");
+            sb.Append("<p class=\"note\">関連する業務とシステムの仕様を示します。テストは変更箇所を使い、実行内容が変わったものに絞っています。</p>");
+            foreach (var impact in changes.Impacts)
+            {
+                var change = impact.Difference;
+                var value = change.Current ?? change.Previous!;
+                var name = change.Current?.Route is { } route
+                    ? $"<a href=\"#{Esc(route)}\">{Esc(value.Name)}</a>" : Esc(value.Name);
+                sb.Append($"<article class=\"rule-change spec-change\"><h4>{Kind(change)} · {value.Kind} · {name}</h4>");
+                sb.Append(RenderTable(["前版", "今回"], [[Values(change.Previous, change.Current), Values(change.Current, change.Previous)]]));
+                var suites = value.Suites.Select(s => change.Current is null ? Esc(s.Name) :
+                    $"<a href=\"#{Esc(s.SpecRoute)}\">{Esc(s.Layer)} · {Esc(s.Name)}</a>");
+                sb.Append("<dl class=\"facts\">");
+                sb.Append($"<dt>関連する仕様</dt><dd>{string.Join("<br>", suites.DefaultIfEmpty("なし"))}</dd>");
+                var tests = impact.Tests.Select(t => t.Current is { } c
+                    ? ScenarioAndTest(c.Suite, c.Test) + " · " + (ctx.Executions.GetValueOrDefault(c.Test.Id)?.Badge ?? "結果未取込")
+                    : $"削除 · {Esc(t.Previous!.Test.Scenario.Name)}");
+                sb.Append($"<dt>変更のあるテスト</dt><dd>{string.Join("<br>", tests.DefaultIfEmpty("なし"))}</dd></dl></article>");
+            }
+        }
+
         if (changes.Tests.Count > 0)
         {
             sb.Append("<h3>実行内容が変わったテストケース</h3>");
@@ -90,5 +131,12 @@ public sealed partial class SingleFileHtmlBuilder
             })));
         }
         return sb.Append("</section>").ToString();
+    }
+
+    private static string Values(Specification? value, Specification? other)
+    {
+        if (value is null) return "—";
+        var unchanged = (other?.Values ?? []).ToHashSet(StringComparer.Ordinal);
+        return string.Join("<br>", value.Values.Select(v => unchanged.Contains(v) ? Esc(v) : $"<mark>{Esc(v)}</mark>"));
     }
 }

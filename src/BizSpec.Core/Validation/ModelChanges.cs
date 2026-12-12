@@ -9,20 +9,33 @@ internal sealed class ModelChanges
     internal sealed record CaseReference(TestSuite Suite, TestCase Test);
     internal sealed record RuleReference(DecisionRuleEntry Entry, IReadOnlyList<TestSuite> Suites,
         IReadOnlyList<CaseReference> Cases);
+    internal sealed record Specification(string Kind, string Name, string? Route, string[] Values,
+        IReadOnlyList<TestSuite> Suites, IReadOnlyList<CaseReference> Cases);
+    internal sealed record Impact(Change<Specification> Difference, IReadOnlyList<Change<CaseReference>> Tests);
 
     public IReadOnlyList<Change<RuleReference>> Rules { get; }
     public IReadOnlyList<Change<CaseReference>> Tests { get; }
     public IReadOnlyList<Change<ReviewItem>> Reasons { get; }
+    public InventoryChanges Inventory { get; }
+    public IReadOnlyList<Impact> Impacts { get; }
 
     public ModelChanges(ModelAnalysisContext previous, ModelAnalysisContext current)
     {
+        Inventory = new(previous, current);
         static IEnumerable<(string, string)> Conditions(DecisionRuleEntry entry) =>
             entry.Table.Conditions.Zip(entry.Rule.When).OrderBy(c => c.First, StringComparer.Ordinal);
-        Rules = Compare(RuleIndex(previous), RuleIndex(current), (a, b) =>
+        var before = new SpecificationIndex(previous);
+        var after = new SpecificationIndex(current);
+        Rules = Compare(before.Rules, after.Rules, (a, b) =>
             Conditions(a.Entry).SequenceEqual(Conditions(b.Entry)) &&
             a.Entry.Rule.Outcome == b.Entry.Rule.Outcome && a.Entry.OutcomeName == b.Entry.OutcomeName);
         Tests = Compare(CaseIndex(previous), CaseIndex(current), (a, b) =>
             a.Test.Definition.Fingerprint == b.Test.Definition.Fingerprint);
+        var changed = Tests.ToDictionary(c => (c.Current ?? c.Previous!).Test.Id, StringComparer.Ordinal);
+        Impacts = Compare(before.Entries, after.Entries, (a, b) => a.Values.SequenceEqual(b.Values))
+            .Select(diff => new Impact(diff, (diff.Current?.Cases ?? []).Concat(diff.Previous?.Cases ?? [])
+                .Select(c => c.Test.Id).Distinct(StringComparer.Ordinal).Where(changed.ContainsKey)
+                .Select(id => changed[id]).ToList())).ToArray();
         Reasons = Compare(ReasonIndex(previous.GetCoverageReview()), ReasonIndex(current.GetCoverageReview()),
             (a, b) => a.Reason == b.Reason);
     }
@@ -48,44 +61,4 @@ internal sealed class ModelChanges
     private static Dictionary<string, ReviewItem> ReasonIndex(CoverageReview review) =>
         review.Excluded.Concat(review.LocalExclusions).Concat(review.Omissions)
             .ToDictionary(e => $"{e.Kind}:{e.Route}/{e.Id}", StringComparer.Ordinal);
-
-    private static Dictionary<string, RuleReference> RuleIndex(ModelAnalysisContext context)
-    {
-        var suites = new Dictionary<string, List<TestSuite>>(StringComparer.Ordinal);
-        var references = new Dictionary<(string Task, string Rule), List<CaseReference>>();
-        foreach (var suite in context.Tests.Suites)
-        {
-            IEnumerable<string> tasks = suite switch
-            {
-                BusinessTests business => business.UseCase.Nodes.Where(n => n.Task != null).Select(n => n.Task!).Distinct(),
-                ManualTests manual => [manual.Task.Id],
-                SystemTests system => [system.UseCase.Refines],
-                _ => []
-            };
-            foreach (var task in tasks)
-            {
-                if (!suites.TryGetValue(task, out var entries)) suites[task] = entries = [];
-                entries.Add(suite);
-            }
-
-            foreach (var test in suite.Cases)
-            {
-                IEnumerable<(string, string)> rules = test.Scenario switch
-                {
-                    BusinessScenario business => business.Rules.Select(r => (r.Task, r.Rule)),
-                    SystemScenario other => other.Rules.Select(id =>
-                        (suite is ManualTests manual ? manual.Task.Id : ((SystemTests)suite).UseCase.Refines, id)),
-                    _ => []
-                };
-                foreach (var key in rules.Distinct())
-                {
-                    if (!references.TryGetValue(key, out var cases)) references[key] = cases = [];
-                    cases.Add(new(suite, test));
-                }
-            }
-        }
-        return context.GetDecisionRuleCoverage().Entries.ToDictionary(e => $"{e.Task.Id}/{e.Rule.Id}",
-            e => new RuleReference(e, suites.GetValueOrDefault(e.Task.Id) ?? [],
-                references.GetValueOrDefault((e.Task.Id, e.Rule.Id)) ?? []), StringComparer.Ordinal);
-    }
 }

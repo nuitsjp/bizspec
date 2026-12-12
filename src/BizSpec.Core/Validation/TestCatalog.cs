@@ -6,6 +6,7 @@ namespace BizSpec.Core.Validation;
 internal sealed class TestCatalog
 {
     public IReadOnlyList<TestSuite> Suites { get; }
+    public IEnumerable<string> CaseIds => Suites.SelectMany(s => s.Cases).Select(c => c.Id);
     public IEnumerable<ExpectedTestCase> Cases =>
         Suites.SelectMany(s => s.Cases).Select(c => c.Metadata);
 

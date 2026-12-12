@@ -43,4 +43,4 @@ items:
     kind: display
     control: 表
     object: test-cases
-    description: 比較する前版を指定した場合に、判断規則とテスト仕様の変更箇所や影響を示す。
+    description: 比較する前版を指定した場合に、ファイルとIDの増減、判断規則、入力項目、事前条件、結果の変更を示す。関連する仕様と実行内容が変わったテストを開ける。

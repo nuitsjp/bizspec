@@ -1,4 +1,5 @@
 using BizSpec.Cli;
+using System.Text.Json;
 using static BizSpec.Tests.ViewerHtml;
 
 namespace BizSpec.Tests;
@@ -40,6 +41,66 @@ public sealed class ReviewIntegrationTests : IDisposable
         var yaml = File.ReadAllText(file);
         Assert.Contains(find, yaml);
         File.WriteAllText(file, yaml.Replace(find, text));
+    }
+
+    [Fact]
+    public void ComparingInventoriesCatchesAWholeUseCaseMissingFromAnOtherwiseCompleteModel()
+    {
+        File.Delete(Path.Combine(_copy, "business/use-cases/cancel-order.yaml"));
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(0, CliApp.Run(["validate", _copy, "--strict"], TextWriter.Null, error));
+        Assert.Equal(0, CliApp.Run(["validate", _copy, "--baseline", _original], output, error));
+        Assert.Contains("テストケース 20 → 19", output.ToString());
+        Assert.Contains("遷移 38 → 36", output.ToString());
+        var ids = new[] { "business/use-cases/cancel-order.yaml", "business/use-cases/cancel-order/t-released", "business/cancel-order/cancel-before-shipment" };
+        var html = Export(_copy, _original);
+        Assert.Contains("前版からの削除あり", PageHtml(html, "/"));
+        var review = PageHtml(html, "/review");
+        foreach (var id in ids)
+        {
+            Assert.Contains("[削除] " + id, output.ToString());
+            Assert.Contains($"<code>{id}</code>", review);
+        }
+        Assert.DoesNotContain("href=\"#/business/use-cases/cancel-order", review);
+        using var json = new StringWriter();
+        Assert.Equal(1, CliApp.Run(["validate", _copy, "--baseline=" + _original, "--strict", "--json"], json, error));
+        using var document = JsonDocument.Parse(json.ToString());
+        var root = document.RootElement;
+        Assert.True(root.GetProperty("valid").GetBoolean());
+        Assert.False(root.GetProperty("success").GetBoolean());
+        var inventory = root.GetProperty("inventory");
+        Assert.True(inventory.GetProperty("hasRemovals").GetBoolean());
+        Assert.Equal(2, inventory.GetProperty("transitions").GetProperty("removed").GetArrayLength());
+        Assert.Equal(ids[2], inventory.GetProperty("testCases").GetProperty("removed")[0].GetString());
+        Assert.Equal("", error.ToString());
+    }
+
+    [Fact]
+    public void StrictComparisonChecksIdsEvenWhenTheCountDoesNotChange()
+    {
+        Replace("business/use-cases/cancel-order.yaml", "t-released", "t-new");
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(1, CliApp.Run(["validate", _copy, "--baseline", _original, "--strict"], output, error));
+        Assert.Contains("遷移 38 → 38 (追加=1, 削除=1)", output.ToString());
+        Assert.Contains("削除した項目", error.ToString());
+        Assert.DoesNotContain("網羅判定に合格しませんでした", error.ToString());
+        Assert.Equal(0, CliApp.Run(["validate", _copy, "--baseline", _copy, "--strict"], TextWriter.Null, error));
+    }
+
+    [Fact]
+    public void InvalidBaselineDoesNotYieldASuccessfulOrPartialComparison()
+    {
+        File.WriteAllText(Path.Combine(_copy, "bizspec.yaml"), "name: [");
+        using var json = new StringWriter();
+        Assert.Equal(1, CliApp.Run(["validate", _original, "--baseline", _copy, "--json"], json, TextWriter.Null));
+        using var document = JsonDocument.Parse(json.ToString());
+        var root = document.RootElement;
+        Assert.False(root.GetProperty("success").GetBoolean());
+        Assert.True(root.GetProperty("baselineErrors").GetArrayLength() > 0);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("inventory").ValueKind);
+        Assert.Equal(2, CliApp.Run(["validate", _original, "--baseline", "--strict"], TextWriter.Null, TextWriter.Null));
     }
 
     [Fact]
@@ -111,6 +172,57 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("承認コード：必須の入力例がありません", File.ReadAllText(csv));
         Assert.Equal(1, CliApp.Run(["validate", _copy, "--strict"], TextWriter.Null, TextWriter.Null));
         Assert.Equal(1, CliApp.Run(["verify-tests", _copy, "--results", passed], TextWriter.Null, TextWriter.Null));
+    }
+
+    [Fact]
+    public void ChangingAnInputLinksBusinessAndSystemButOnlyListsItsSubmittingCases()
+    {
+        const string screen = "systems/order-sys/ui/order-portal/order-form.yaml";
+        Replace(screen, "name: 顧客コード", "name: 顧客コード\n    required: true");
+        var passed = Path.GetFullPath(Path.Combine(_original, "..", "results", "order-management-passed.json"));
+        var review = PageHtml(Export(_copy, _original, "--results", passed), "/review");
+        var impact = review.Split("class=\"rule-change spec-change\"")[1].Split("</article>")[0];
+        Assert.Contains("<mark>任意</mark>", impact);
+        Assert.Contains("<mark>必須</mark>", impact);
+        Assert.Contains("#/systems/order-sys/ui/order-portal/screens/order-form?anchor=item-customer-code", impact);
+        Assert.Contains("#/business/use-cases/order-fulfillment", impact);
+        Assert.Contains("#/systems/order-sys/use-cases/register-order", impact);
+        Assert.Contains("#/tests/systems/order-sys/register-order?case=register-happy", impact);
+        Assert.DoesNotContain("#/tests/business/", impact);
+        Assert.DoesNotContain("?case=register-cancel", impact);
+        Assert.Equal(3, impact.Split("再確認が必要").Length - 1);
+    }
+
+    [Fact]
+    public void OutcomeChangeOnlyListsScenariosThatReachedItAndEscapesText()
+    {
+        Replace("business/tasks/register-order.yaml", "受注と受注明細が受注管理システムに保存されている", "受注と明細が<保存済み>になる");
+        var review = PageHtml(Export(_copy, _original), "/review");
+        Assert.Contains("作業結果 ·", review);
+        Assert.Contains("register-order?anchor=outcome-registered", review);
+        Assert.Contains("<mark>受注と受注明細が受注管理システムに保存されている</mark>", review);
+        Assert.Contains("&lt;保存済み&gt;", review);
+        Assert.DoesNotContain("<保存済み>", review);
+        Assert.Contains("?case=happy-manual-approved", review);
+        Assert.Contains("?case=register-validation-recovery", review);
+        Assert.DoesNotContain("?case=register-stopped-customer", review);
+        Assert.DoesNotContain("?case=register-cancel", review);
+    }
+
+    [Theory]
+    [InlineData("business/tasks/register-order.yaml", "顧客から注文依頼を受けている", true, true)]
+    [InlineData("business/use-cases/order-fulfillment.yaml", "顧客マスタと商品在庫が登録されている", true, false)]
+    [InlineData("systems/order-sys/use-cases/register-order.yaml", "営業担当が受注ポータルにログインしている", false, true)]
+    public void CommonPreconditionsShowOnlyChangedTestLayers(string file, string before, bool business, bool system)
+    {
+        Replace(file, before, "追加の条件を満たしている");
+        var review = PageHtml(Export(_copy, _original), "/review");
+        Assert.Contains("共通の事前条件", review);
+        Assert.Contains($"<mark>{before}</mark>", review);
+        Assert.Contains("<mark>追加の条件を満たしている</mark>", review);
+        Assert.Equal(business, review.Contains("?case=happy-auto-approved", StringComparison.Ordinal));
+        Assert.Equal(system, review.Contains("?case=register-happy", StringComparison.Ordinal));
+        Assert.DoesNotContain("?case=cancel-before-shipment", review);
     }
 
     [Fact]

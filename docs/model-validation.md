@@ -90,6 +90,7 @@ bizspec validate examples/order-management --prime-paths --suggest
 | `--json` | 診断、読み込んだファイル、遷移とテストケースのID、網羅状況を標準出力にJSONで返します。 |
 | `--suggest` | 未確認の遷移や連続する2遷移を通る経路の候補と、記述先のファイルを示します。モデルは変更しません。 |
 | `--prime-paths` | より長い経路も検査します。`--strict` と併用した場合は、その未確認も不合格になります。 |
+| `--baseline <前版のディレクトリー>` | 前版から増減したYAMLファイル、遷移、テストケースを一覧にします。`--strict` と併用すると、前版のファイルやIDが1件でも見つからない場合に不合格になります。 |
 
 | 指標 | 対象と数え方 |
 |---|---|
@@ -115,6 +116,8 @@ outcome: shortage
 | JSONの項目 | 内容 |
 |---|---|
 | `files`、`transitionIds`、`testCaseIds` | ファイルやIDの漏れを前回と比較できます。 |
+| `inventory` | `--baseline` で比較した `files`、`transitions`、`testCases` ごとに前後の件数（`previous`、`current`）と追加・削除した項目（`added`、`removed`）を示します。 |
+| `baselineErrors` | 前版の構造エラーを示します。前版にエラーがある場合、`inventory` は `null`、`success` は `false` になります。 |
 | `coverage.product` | 全体と各レイヤーの分子・分母、対象外の件数が分かります。連続2遷移の分母は `effectiveTotalPairs` です。 |
 | `coverage.uncovered`、`coverage.excluded` | 未確認の項目と、全体の集計から外した項目の理由を確認できます。 |
 | `coverage.localExclusions`、`coverage.omissions` | 各ユーザーユースケースだけで除外する組と、操作項目や画面遷移を設けない理由です。 |
@@ -193,7 +196,11 @@ CLIとライブ画面は、同じテストケースCSVをBOM付きUTF-8で書き
 
 突き合わせに問題がある場合も、読み取れた結果を載せた HTML を書き出せます。合否をコマンドの終了コードで判定するには `verify-tests` を使ってください。
 
-前版のモデルディレクトリーを `export --baseline` に指定すると、「確認事項」に前版からの変更を表示します。判断規則の変更から関連する仕様と確認シナリオをたどれます。実行内容が変わったテストケースと、対象外・省略理由の変更前後も確認できます。`--results` と `--baseline` はそれぞれ任意です。
+前版のモデルディレクトリーを `export --baseline` に指定すると、「確認事項」に前版からの変更を表示します。ファイルは相対パス、遷移とテストケースは所属先を含むIDで照合します。名前を変えると、以前のパスやIDの削除と新しいパスやIDの追加が両方とも表示されます。
+
+判断規則、入力項目、共通の事前条件、作業結果、業務終了時の事後条件を比較できます。たとえば受注例で顧客コードを必須にすると、関連する業務とシステムの仕様を開けます。実行内容が変わるのは顧客コードを入力する3件です。入力前に登録を中止するケースの結果は引き続き使えます。
+
+対象外・省略理由も変更前後を読み比べられます。`--results` と `--baseline` はそれぞれ任意です。
 
 ```bash
 bizspec export examples/order-management -o out/orders.html \

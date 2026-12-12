@@ -427,27 +427,6 @@ public static partial class CliApp
         return false;
     }
 
-    private static bool TryParseModelDirOnly(string[] args, string usage, TextWriter stderr, out string modelDir)
-    {
-        string? dir = null;
-        foreach (var arg in args)
-        {
-            if (!TryAcceptPositionalArg(arg, ref dir, stderr))
-            {
-                modelDir = "";
-                return false;
-            }
-        }
-        if (string.IsNullOrWhiteSpace(dir))
-        {
-            stderr.WriteLine(usage);
-            modelDir = "";
-            return false;
-        }
-        modelDir = dir;
-        return true;
-    }
-
     private static bool TryAcceptPositionalArg(string arg, ref string? modelDir, TextWriter stderr)
     {
         if (arg.StartsWith('-'))
@@ -496,7 +475,7 @@ public static partial class CliApp
         writer.WriteLine("使い方:");
         writer.WriteLine("  bizspec init [model-dir] [--schemas-dir <dir>] [--no-vscode]  最小モデル雛形・JSON Schema・VS Code設定を作成する");
         writer.WriteLine("  bizspec export-schemas [-o <output-dir>]                      埋め込み済みの JSON Schema 一式を書き出す（既定: schemas）");
-        writer.WriteLine("  bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths]  構造と網羅状況を検証する");
+        writer.WriteLine("  bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths] [--baseline <model-dir>]  構造と網羅状況を検証する");
         writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open] [--prime-paths]   ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
         writer.WriteLine("  bizspec export <model-dir> [-o <file.html>] [--results <file.json|.csv>] [--baseline <model-dir>] [--prime-paths]   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
         writer.WriteLine("  bizspec export-uml <model-dir> [--diagram <id>] [-o <file.xmi>]  UML 2.5.1 のモデルと図の配置を XMI に書き出す");
