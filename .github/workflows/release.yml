@@ -63,9 +63,36 @@ jobs:
           path: assets/*
           if-no-files-found: error
 
-  publish:
+  nuget:
     needs: [version, assemble]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    environment: nuget
+    permissions:
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bizspec-${{ needs.version.outputs.value }}
+          path: assets
+      - name: Verify artifacts
+        working-directory: assets
+        run: sha256sum --check SHA256SUMS
+      - name: Authenticate with NuGet Trusted Publishing
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: nuits.jp
+      - name: Publish BizSpec
+        env:
+          PACKAGE_VERSION: ${{ needs.version.outputs.value }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "assets/BizSpec.$PACKAGE_VERSION.nupkg" \
+            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  publish:
+    needs: [version, nuget]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -77,15 +104,6 @@ jobs:
       - name: Verify artifacts
         working-directory: assets
         run: sha256sum --check SHA256SUMS
-      - name: Push to NuGet when a key is configured
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: |
-          if [[ -n "$NUGET_API_KEY" ]]; then
-            dotnet nuget push assets/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
-          else
-            echo "::notice::NUGET_API_KEY is not configured. The .nupkg is available through GitHub Releases only."
-          fi
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
