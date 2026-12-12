@@ -1,3 +1,4 @@
+using BizSpec.Yaml.Loading;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -37,8 +38,7 @@ public sealed class ValidationTests : IDisposable
     [Fact]
     public void Validate_RepositorySpec_PassesWithFullRefinement()
     {
-        var validator = new ModelValidator();
-        var result = validator.LoadAndValidate(FindRepoSpecDir());
+        var result = YamlModelValidator.LoadAndValidate(FindRepoSpecDir());
 
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         var model = Assert.IsType<BizSpec.Core.Models.BizSpecModel>(result.Model);
@@ -89,7 +89,7 @@ public sealed class ValidationTests : IDisposable
         // YAML 構文エラー
         File.WriteAllText(Path.Combine(dir, "business", "tasks", "bad-yaml.yaml"), "id: [unclosed\n");
 
-        var result = new ModelValidator().LoadAndValidate(dir);
+        var result = YamlModelValidator.LoadAndValidate(dir);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.FilePath == "business/tasks/wrong-name.yaml" && e.Message.Contains("一致していません"));
@@ -175,9 +175,8 @@ public sealed class ValidationTests : IDisposable
                 expected: "完了"
             """);
 
-        var validator = new ModelValidator();
-        var r1 = validator.LoadAndValidate(dir);
-        var r2 = validator.LoadAndValidate(dir);
+        var r1 = YamlModelValidator.LoadAndValidate(dir);
+        var r2 = YamlModelValidator.LoadAndValidate(dir);
 
         Assert.False(r1.IsValid);
         Assert.Contains(r1.Errors, e => e.Message.Contains("作業結果 'ng'") && e.Message.Contains("ちょうど 1 本"));
@@ -239,7 +238,7 @@ public sealed class ValidationTests : IDisposable
                 expected: "完了"
             """);
 
-        var result = new ModelValidator().LoadAndValidate(dir);
+        var result = YamlModelValidator.LoadAndValidate(dir);
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.FilePath == "systems/sys-b/use-cases/uc-b.yaml" && e.Message.Contains("別システム 'sys-a'"));
     }
@@ -264,7 +263,7 @@ public sealed class ValidationTests : IDisposable
                 extends: a
             """);
 
-        var result = new ModelValidator().LoadAndValidate(dir);
+        var result = YamlModelValidator.LoadAndValidate(dir);
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Message.Contains("循環しています"));
         Assert.Contains(result.Errors, e => e.Message.Contains("未定義のビジネスオブジェクト 'missing-obj'"));
@@ -323,13 +322,13 @@ public sealed class ValidationTests : IDisposable
                 expected: "完了"
             """);
 
-        var valid = new ModelValidator().LoadAndValidate(dir);
+        var valid = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(valid.IsValid, string.Join(Environment.NewLine, valid.Errors));
 
         // from != "*" なのに to: "*" を指定した遷移はスキーマで拒否されること
         var uiPath = Path.Combine(dir, "systems", "sys-a", "ui", "ui-a.yaml");
         File.AppendAllText(uiPath, "\n  - { id: tr-bad, from: s1, event: 不正, to: \"*\" }\n");
-        var invalid = new ModelValidator().LoadAndValidate(dir);
+        var invalid = YamlModelValidator.LoadAndValidate(dir);
         Assert.False(invalid.IsValid);
         Assert.Contains(invalid.Errors, e => e.FilePath == "systems/sys-a/ui/ui-a.yaml" && e.Element == "/transitions/2/from");
     }
@@ -337,7 +336,7 @@ public sealed class ValidationTests : IDisposable
     [Fact]
     public void Coverage_RepositorySpec_ReachesFullTransitionAndPairCoverageWithExclusions()
     {
-        var result = new ModelValidator().LoadAndValidate(FindRepoSpecDir());
+        var result = YamlModelValidator.LoadAndValidate(FindRepoSpecDir());
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         var model = result.Model!;
 
@@ -396,12 +395,12 @@ public sealed class ValidationTests : IDisposable
             scenarios: []
             """);
 
-        var result = new ModelValidator().LoadAndValidate(dir);
+        var result = YamlModelValidator.LoadAndValidate(dir);
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Message.Contains("連続する遷移ではありません"));
         var file = Path.Combine(dir, "business", "use-cases", "b1.yaml");
         File.WriteAllText(file, File.ReadAllText(file).Replace("対象外の理由", ""));
-        var invalidShape = new ModelValidator().LoadAndValidate(dir);
+        var invalidShape = YamlModelValidator.LoadAndValidate(dir);
         Assert.Contains(invalidShape.Errors, e => e.Element == "/excluded_pairs/0/reason");
     }
 
@@ -463,7 +462,7 @@ public sealed class ValidationTests : IDisposable
                 expected: "完了"
             """);
 
-        var badRes = new ModelValidator().LoadAndValidate(dir);
+        var badRes = YamlModelValidator.LoadAndValidate(dir);
         Assert.False(badRes.IsValid);
         Assert.Contains(badRes.Errors, e => e.Message.Contains("並行合流 'join'") && e.Message.Contains("tr-credit-done"));
 
@@ -500,7 +499,7 @@ public sealed class ValidationTests : IDisposable
                 expected: "受注完了"
             """);
 
-        var goodRes = new ModelValidator().LoadAndValidate(dir);
+        var goodRes = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(goodRes.IsValid, string.Join(Environment.NewLine, goodRes.Errors));
         var cov = CoverageEvaluator.EvaluateBusinessUseCase(goodRes.Model!, goodRes.Model!.BusinessUseCases[0]);
         Assert.Equal(6, cov.TotalTransitions);
@@ -522,7 +521,7 @@ public sealed class ValidationTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects:\n  - { id: order, name: 注文 }\n");
         File.WriteAllText(Path.Combine(dir, "layouts", "class-diagram.yaml"), "views:\n  all:\n    edges:\n      - label: \"broken\nunclosed\n");
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
         Assert.NotNull(res.Model);
         Assert.Null(res.Model!.ClassDiagramLayout);
@@ -594,7 +593,7 @@ public sealed class ValidationTests : IDisposable
             scenarios: []
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
 
         var summary = CoverageEvaluator.EvaluateProductCoverage(res.Model!);
@@ -692,7 +691,7 @@ public sealed class ValidationTests : IDisposable
                 path: [t1, t2]
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.False(res.IsValid);
         // 1. terminate 後に別枝の遷移を続けたシナリオはエラー、terminate だけで終わる sc-term-ok はエラーなし
         Assert.Contains(res.Errors, e => e.Element == "scenario:sc-after-term-err" && e.Message.Contains("停止終点"));
@@ -748,7 +747,7 @@ public sealed class ValidationTests : IDisposable
                 path: [t1, t2]
             """);
 
-        var validRes = new ModelValidator().LoadAndValidate(dir);
+        var validRes = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(validRes.IsValid, string.Join(Environment.NewLine, validRes.Errors));
         // 3. excluded な r2 がビジネスシナリオ sc-term-ok で確認されたため冗長警告が出る
         Assert.Contains(validRes.Warnings, w => w.FilePath == "business/tasks/judge.yaml" && w.Message.Contains("r2") && w.Message.Contains("excluded"));
@@ -795,7 +794,7 @@ public sealed class ValidationTests : IDisposable
               - { id: t4, from: m1, to: e1 }
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.False(res.IsValid);
         Assert.Contains(res.Errors, e => e.Element == "node:a1" && e.Message.Contains("ちょうど 1 本"));
         Assert.Contains(res.Errors, e => e.Element == "node:m1" && e.Message.Contains("2 本以上"));
@@ -922,7 +921,7 @@ public sealed class ValidationTests : IDisposable
                 path: [s1, s2]
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
         Assert.Contains(res.Warnings, d => d.FilePath == "business/use-cases/flow.yaml"
             && d.Message.Contains("b1 -> b2")
@@ -1099,7 +1098,7 @@ public sealed class ValidationTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "business", "objects.yaml"), "objects: []\n");
         File.WriteAllText(Path.Combine(dir, "business", "tasks", "t1.YAML"), "id: t1\nname: 作業\nkind: manual\nactor: a1\noutcomes: [{ id: ok, name: 完了 }]\n");
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         if (OperatingSystem.IsWindows())
         {
             Assert.False(res.IsValid);

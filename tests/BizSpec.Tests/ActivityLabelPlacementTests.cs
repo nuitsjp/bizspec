@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Tests;

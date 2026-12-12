@@ -1,7 +1,8 @@
+using BizSpec.Yaml.Loading;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BizSpec.Cli;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 
@@ -162,7 +163,7 @@ public sealed class CoverageReviewTests : IDisposable
     public void TemplatesAndAllThreeConsumersAgreeAndResultsCannotBeOverwritten(string extension)
     {
         WriteManualProcess();
-        var model = new ModelValidator().LoadAndValidate(_dir.FullName).Model!;
+        var model = YamlModelValidator.LoadAndValidate(_dir.FullName).Model!;
         var expected = TestResultVerifier.CollectExpectedTestCases(model).Select(t => t.Id).ToList();
         Assert.Equal(["business/tasks/review/paper-ok", "business/tasks/review/digital-ng"], expected);
         var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, false);
@@ -191,9 +192,9 @@ public sealed class CoverageReviewTests : IDisposable
             Manifest = new(),
             Actors = [],
             Objects = [],
-            Tasks = [],
+            Tasks = [new() { Id = "same" }],
             BusinessUseCases = [new() { Id = "same", Scenarios = [new() { Id = "case" }] }],
-            Systems = [new() { Id = "business", SystemUseCases = [new() { Id = "same", Scenarios = [new() { Id = "case" }] }] }],
+            Systems = [new() { Id = "business", SystemUseCases = [new() { Id = "same", Kind = "service", Refines = "same", Scenarios = [new() { Id = "case" }] }] }],
         };
         Assert.Equal(["business/same/case", "systems/business/same/case"],
             TestResultVerifier.CollectExpectedTestCases(model).Select(t => t.Id));
@@ -208,7 +209,7 @@ public sealed class CoverageReviewTests : IDisposable
     public void SpreadsheetFormulaPrefixesInFreeTextAreEscaped(string value)
     {
         WriteManualProcess();
-        var model = new ModelValidator().LoadAndValidate(_dir.FullName).Model!;
+        var model = YamlModelValidator.LoadAndValidate(_dir.FullName).Model!;
         model.Tasks[0].Process!.Scenarios[0].Purpose = value;
         Assert.Contains(",'" + value + ",", TestCaseCsvBuilder.Build(model));
     }

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using BizSpec.Core.Editing;
+using BizSpec.Yaml.Editing;
 using BizSpec.Core.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;

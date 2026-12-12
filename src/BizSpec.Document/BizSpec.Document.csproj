@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../BizSpec.Core/BizSpec.Core.csproj" />
+    <ProjectReference Include="../BizSpec.Bpmn/BizSpec.Bpmn.csproj" />
+    <Compile Include="../Drawing/*.cs" Link="Drawing/%(Filename)%(Extension)" />
+    <Using Include="BizSpec.Drawing" />
+    <InternalsVisibleTo Include="bizspec" />
+  </ItemGroup>
+
+  <Import Project="../BizSpec.Viewer/Viewer.targets" />
+</Project>

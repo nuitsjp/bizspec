@@ -4,4 +4,5 @@ items:
     name: verify-tests
     kind: action
     control: コマンド
+    description: 入力する JSON または CSV には、テストケース ID、結果、実行時の fingerprint が必要。現在の仕様で求めた fingerprint と異なる場合は再確認が必要と判定する。
     transitions: [tr-verify-tests, tr-verify-tests-failed]

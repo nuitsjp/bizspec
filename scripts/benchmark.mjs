@@ -52,6 +52,7 @@ async function measureViewer(page, base) {
   await page.locator("[data-edit-toggle]").first().click();
   await heading.click();
   await page.locator(".inline-editor input").fill("申請を受け付ける");
+  const snapshot = page.waitForResponse(response => response.url().includes("/api/snapshot?since="));
   const saveMs = await page.evaluate(() => new Promise((resolve, reject) => {
     const before = performance.now();
     const original = document.querySelector(".view.is-active");
@@ -65,7 +66,13 @@ async function measureViewer(page, base) {
     observer.observe(document.getElementById("app"), { childList: true, subtree: true });
     document.querySelector(".inline-editor .save-btn").click();
   }));
-  return { ...initial, saveMs };
+  const response = await snapshot;
+  const text = await response.text();
+  const patch = JSON.parse(text);
+  return { ...initial, saveMs,
+    updatedPages: (patch.appHtml.match(/<article class="view"/g) ?? []).length,
+    snapshotKiB: Math.round((await response.body()).length / 1024),
+  };
 }
 
 try {

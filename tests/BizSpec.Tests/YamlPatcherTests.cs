@@ -1,4 +1,4 @@
-using BizSpec.Core.Editing;
+using BizSpec.Yaml.Editing;
 
 namespace BizSpec.Tests;
 
@@ -236,7 +236,7 @@ public sealed class YamlPatcherTests : IDisposable
 
         Assert.True(res.Success, res.ErrorMessage);
         var written = File.ReadAllText(layoutPath);
-        var diags = BizSpec.Core.Loading.YamlSchemaValidator.Validate("layouts/class-diagram.yaml", written);
+        var diags = BizSpec.Yaml.Loading.YamlSchemaValidator.Validate("layouts/class-diagram.yaml", written);
         Assert.Empty(diags);
     }
 

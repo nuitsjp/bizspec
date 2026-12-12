@@ -1,6 +1,8 @@
+using BizSpec.Yaml.Loading;
 using BizSpec.Cli;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Validation;
+using static BizSpec.Tests.ViewerHtml;
 
 namespace BizSpec.Tests;
 
@@ -39,7 +41,7 @@ public sealed class GenerationTests : IDisposable
     [Fact]
     public void Export_RepositorySpec_ProducesSingleSelfContainedHtmlWithAllViews()
     {
-        var validation = new ModelValidator().LoadAndValidate(FindRepoSpecDir());
+        var validation = YamlModelValidator.LoadAndValidate(FindRepoSpecDir());
         Assert.True(validation.IsValid, string.Join(Environment.NewLine, validation.Errors));
 
         var outFile = Path.Combine(CreateTempDir(), "spec.html");
@@ -51,7 +53,8 @@ public sealed class GenerationTests : IDisposable
         // 全モデル要素に対応するルートが 1 ファイルに含まれること
         var model = validation.Model!;
         Assert.Contains("data-route=\"/\"", html);
-        Assert.DoesNotContain("data-route=\"/business\"", html);
+        Assert.Contains("data-route=\"/business\"", html);
+        Assert.Contains("data-route=\"/review\"", html);
         Assert.Contains("data-route=\"/business/objects\"", html);
         foreach (var obj in model.Objects)
         {
@@ -85,7 +88,10 @@ public sealed class GenerationTests : IDisposable
                 }
             }
         }
-        Assert.Contains("data-nav-route=\"/\" href=\"#/\">ビジネス</a>", html);
+        Assert.Contains("data-nav-route=\"/\" href=\"#/\">概要</a>", html);
+        Assert.Contains("data-nav-route=\"/business\" href=\"#/business\">業務</a>", html);
+        Assert.Contains("data-nav-route=\"/business/objects\" href=\"#/business/objects\">業務データ</a>", html);
+        Assert.Contains("data-nav-route=\"/review\" href=\"#/review\">確認事項</a>", html);
         Assert.Contains("data-nav-route=\"/systems\" href=\"#/systems\">システム</a>", html);
         Assert.Contains("data-nav-route=\"/tests\" href=\"#/tests\">テスト</a>", html);
         Assert.Contains("data-route=\"/tests\"", html);
@@ -111,7 +117,7 @@ public sealed class GenerationTests : IDisposable
         var uiPage = PageHtml(html, "/systems/bizspec-tool/ui/bizspec-cli-viewer");
         Assert.Contains("<a href=\"#/systems/bizspec-tool/ui/bizspec-cli-viewer/screens/business-object\">個別ビジネスオブジェクト</a>", uiPage);
         Assert.Contains("<a href=\"#/systems/bizspec-tool/use-cases/design-business-layer/scenarios/design-business-happy\">", uiPage);
-        var bizTop = PageHtml(html, "/");
+        var bizTop = PageHtml(html, "/business");
         Assert.Contains("data-anchor=\"task-design-business-layer\"", bizTop);
         var testsTop = PageHtml(html, "/tests");
         Assert.Contains("対象外・省略理由の一覧", testsTop);
@@ -165,7 +171,7 @@ public sealed class GenerationTests : IDisposable
         // サイドメニューにビジネス・システムシナリオが含まれ、初期状態は2階層目まで展開（1階層目のみ is-open）であること
         Assert.Contains("class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"business\"", html);
         Assert.Contains("class=\"nav-group nav-tree is-open\" data-nav-group data-nav-tree=\"systems\"", html);
-        Assert.Contains("class=\"nav-tree\" data-nav-tree=\"objects\"", html);
+        Assert.Contains("class=\"nav-group nav-tree\" data-nav-group data-nav-tree=\"objects\"", html);
         Assert.Contains("class=\"nav-tree\" data-nav-tree=\"buc:specification-agreement\"", html);
         Assert.Contains("class=\"nav-subgroup nav-tree\" data-nav-subgroup data-nav-tree=\"sys:bizspec-tool\"", html);
         Assert.Contains("class=\"nav-tree\" data-nav-tree=\"suc:bizspec-tool:design-business-layer\"", html);
@@ -221,7 +227,8 @@ public sealed class GenerationTests : IDisposable
         Assert.DoesNotContain("data-layout-toggle", html);
         Assert.DoesNotContain("data-node-id=", html);
         Assert.DoesNotContain("[start-design", html);
-        Assert.DoesNotContain("path:", html);
+        // path:is(...) は配布 CSS の SVG セレクター。ここで調べるのは仕様本文に出た YAML だけ。
+        Assert.DoesNotContain("path:", html[html.IndexOf("<main ", StringComparison.Ordinal)..html.IndexOf("</main>", StringComparison.Ordinal)]);
     }
 
     [Fact]
@@ -271,7 +278,7 @@ public sealed class GenerationTests : IDisposable
                 expected: "完了"
             """);
 
-        var validation = new ModelValidator().LoadAndValidate(modelDir);
+        var validation = YamlModelValidator.LoadAndValidate(modelDir);
         Assert.True(validation.IsValid, string.Join(Environment.NewLine, validation.Errors));
 
         var outFile = Path.Combine(CreateTempDir(), "biz-only.html");
@@ -286,7 +293,7 @@ public sealed class GenerationTests : IDisposable
     [Fact]
     public void Export_IsDeterministic_ByteIdenticalAcrossRuns()
     {
-        var validation = new ModelValidator().LoadAndValidate(FindRepoSpecDir());
+        var validation = YamlModelValidator.LoadAndValidate(FindRepoSpecDir());
         Assert.True(validation.IsValid);
 
         var dir = CreateTempDir();
@@ -417,7 +424,7 @@ public sealed class GenerationTests : IDisposable
                 expected: 却下する
             """);
 
-        var val = new ModelValidator().LoadAndValidate(dir);
+        var val = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(val.IsValid, string.Join(Environment.NewLine, val.Errors));
         var html = new SingleFileHtmlBuilder().BuildDocument(val.Model!, isDevMode: false);
 
@@ -518,7 +525,7 @@ public sealed class GenerationTests : IDisposable
                 path: [tr-start, tr-to-judge, tr-retry, tr-to-judge, tr-valid]
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
 
         var svg = new ActivitySvgRenderer().Render(res.Model!, res.Model!.SystemUseCases[0]);
@@ -554,7 +561,7 @@ public sealed class GenerationTests : IDisposable
               - { id: o2, name: Obj2, group: other }
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
 
         var html = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: true);
@@ -625,7 +632,7 @@ public sealed class GenerationTests : IDisposable
               - { id: st3, from: d, guard: 無効, to: e2 }
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
 
         var devHtml = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: true);
@@ -644,12 +651,12 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-edit-path=\"[&quot;transitions&quot;,&quot;id=st2&quot;,&quot;guard&quot;]\"", devHtml);
 
         // 実際に YamlTextPatcher で全項目を書き戻せることを検証
-        var patcher = new BizSpec.Core.Editing.YamlTextPatcher();
+        var patcher = new BizSpec.Yaml.Editing.YamlTextPatcher();
         void AssertEdit(string file, string[] path, string newValue)
         {
             var full = Path.Combine(dir, file.Replace('/', Path.DirectorySeparatorChar));
-            var editRes = patcher.ApplyEdit(dir, new BizSpec.Core.Editing.YamlEditRequest(
-                file, path, newValue, BizSpec.Core.Editing.FileRevision.Read(full)));
+            var editRes = patcher.ApplyEdit(dir, new BizSpec.Yaml.Editing.YamlEditRequest(
+                file, path, newValue, BizSpec.Yaml.Editing.FileRevision.Read(full)));
             Assert.True(editRes.Success, $"{file} [{string.Join(",", path)}]: {editRes.ErrorMessage}");
         }
 
@@ -659,7 +666,7 @@ public sealed class GenerationTests : IDisposable
         AssertEdit("business/objects.yaml", ["objects", "id=order", "relations", "0", "label"], "商品明細を持つ");
         AssertEdit("systems/app/use-cases/t-svc.yaml", ["transitions", "id=st2", "guard"], "検査合格");
 
-        var after = new ModelValidator().LoadAndValidate(dir);
+        var after = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(after.IsValid, string.Join(Environment.NewLine, after.Errors));
     }
 
@@ -693,7 +700,7 @@ public sealed class GenerationTests : IDisposable
                 group: 受注
             """);
 
-        var res = new ModelValidator().LoadAndValidate(dir);
+        var res = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
         var html = new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: false);
 
@@ -713,7 +720,7 @@ public sealed class GenerationTests : IDisposable
 
         // ページには、継承元、属性の型と説明、状態軸を出す。書いていない値は「—」にする
         var page = PageHtml(html, "/business/objects/customer");
-        Assert.Contains("<a href=\"#/business/objects\">ビジネスオブジェクト</a>", page);
+        Assert.Contains("<a href=\"#/business/objects\">業務データ</a>", page);
         Assert.Contains("<h1>顧客</h1>", page);
         Assert.Contains("<p class=\"lead\">注文する取引先。</p>", page);
         Assert.Contains("<dt>グループ</dt><dd>取引</dd><dt>継承元</dt><dd><a href=\"#/business/objects/party\">取引先</a></dd>", page);
@@ -732,20 +739,13 @@ public sealed class GenerationTests : IDisposable
         var dev = PageHtml(new SingleFileHtmlBuilder().BuildDocument(res.Model!, isDevMode: true), "/business/objects/customer");
         Assert.Contains("data-edit-path=\"[&quot;objects&quot;,&quot;id=customer&quot;,&quot;attributes&quot;,&quot;1&quot;,&quot;description&quot;]\" data-empty=\"1\"", dev);
         var file = Path.Combine(dir, "business", "objects.yaml");
-        var save = new BizSpec.Core.Editing.YamlTextPatcher().ApplyEdit(dir, new BizSpec.Core.Editing.YamlEditRequest(
+        var save = new BizSpec.Yaml.Editing.YamlTextPatcher().ApplyEdit(dir, new BizSpec.Yaml.Editing.YamlEditRequest(
             "business/objects.yaml", ["objects", "id=customer", "attributes", "1", "description"], "月末時点の与信の上限額",
-            BizSpec.Core.Editing.FileRevision.Read(file)));
+            BizSpec.Yaml.Editing.FileRevision.Read(file)));
         Assert.True(save.Success, save.ErrorMessage);
-        var reloaded = new ModelValidator().LoadAndValidate(dir);
+        var reloaded = YamlModelValidator.LoadAndValidate(dir);
         Assert.True(reloaded.IsValid, string.Join(Environment.NewLine, reloaded.Errors));
         Assert.Equal("月末時点の与信の上限額", reloaded.Model!.Objects.Single(o => o.Id == "customer").Attributes[1].Description);
     }
 
-    private static string PageHtml(string html, string route)
-    {
-        var start = html.IndexOf($"data-route=\"{route}\"", StringComparison.Ordinal);
-        Assert.True(start >= 0, route);
-        var end = html.IndexOf("<article class=\"view\"", start, StringComparison.Ordinal);
-        return end < 0 ? html[start..] : html[start..end];
-    }
 }

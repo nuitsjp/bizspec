@@ -18,17 +18,12 @@ items:
     control: 表
     object: coverage-report
     description: 遷移、連続する2遷移、作業結果、入力チェック、判断規則の確認状況を示す。確認する項目がなければ「対象なし」と表示する。
-  - id: uncovered-table
-    name: 未確認の項目
+  - id: execution-results
+    name: 実テストの結果
     kind: display
     control: 表
-    object: coverage-report
-    description: 確認が必要な項目を種類と対象ごとに示す。対象の名前から該当する仕様を開ける。
-  - id: exclusions-table
-    name: 対象外の理由一覧
-    kind: display
-    control: 表
-    description: 連続する2遷移、入力チェック、判断規則を対象外にした理由を示す。操作項目や画面遷移を省いた理由も区別して示す。
+    object: test-results
+    description: 取り込んだ実テストの結果と備考をテストケースごとに示す。実行時から仕様が変わったケースには再確認が必要と表示する。
   - id: business-tests-list
     name: ビジネスユースケーステスト一覧
     kind: display

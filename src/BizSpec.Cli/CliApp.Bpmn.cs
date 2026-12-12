@@ -1,6 +1,6 @@
 using System.Xml;
 using BizSpec.Bpmn;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 
 namespace BizSpec.Cli;
 
@@ -58,11 +58,8 @@ public static partial class CliApp
                     return 2;
                 }
                 output ??= Path.Combine("out", Path.GetFileNameWithoutExtension(input) + ".svg");
-                if (string.Equals(Path.GetFullPath(input), Path.GetFullPath(output), StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException("入力と出力には別のファイルを指定してください。");
                 var svg = new BpmnRenderer(document.Model, diagram).Render();
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
-                File.WriteAllText(output, svg, Utf8NoBom);
+                WriteOutputFile(output, [input], file => File.WriteAllText(file, svg, Utf8NoBom));
             }
             else
             {
@@ -87,9 +84,7 @@ public static partial class CliApp
                     document = result.Analysis!.GetBpmnDocument(definitions);
                 }
                 output ??= Path.Combine("out", (selection ?? "business") + ".bpmn");
-                if (model.FileVersions.Keys.Contains(Path.GetRelativePath(input, output).Replace('\\', '/'), StringComparer.OrdinalIgnoreCase))
-                    throw new ArgumentException("出力先に入力モデルのファイルを指定できません。");
-                BpmnFile.Save(document, output);
+                WriteOutputFile(output, ModelInputFiles(input, model), file => BpmnFile.Save(document, file));
             }
             stdout.WriteLine($"書き出しました: {Path.GetFullPath(output)}");
             return 0;

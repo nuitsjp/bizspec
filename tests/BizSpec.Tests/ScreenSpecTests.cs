@@ -1,8 +1,9 @@
-using BizSpec.Core.Editing;
-using BizSpec.Core.Generation;
-using BizSpec.Core.Loading;
+using BizSpec.Yaml.Editing;
+using BizSpec.Document;
+using BizSpec.Yaml.Loading;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
+using static BizSpec.Tests.ViewerHtml;
 
 namespace BizSpec.Tests;
 
@@ -134,9 +135,43 @@ public sealed class ScreenSpecTests : IDisposable
     }
 
     [Fact]
+    public void ScreenLayoutLoadsNestedItemPositionsAndRendersLinks()
+    {
+        Write("layouts/screens.yaml", """
+            items:
+              - {system: oms, ui: portal, screen: form, item: product, x: 10.25, y: 90}
+              - {system: oms, ui: portal, screen: form, item: amount, x: 70, y: 35}
+            """);
+
+        var result = YamlModelValidator.LoadAndValidate(_root);
+        Assert.True(result.IsValid, string.Join("\n", result.Errors));
+        Assert.Contains("layouts/screens.yaml", result.Model!.FileVersions.Keys);
+        Assert.Equal(10.25, result.Model.ScreenLayout!.Items[0].X);
+
+        var html = new SingleFileHtmlBuilder().BuildDocument(result.Model, isDevMode: false);
+        Assert.Contains("data-screen-item=\"item-product\" style=\"left:10.25%;top:90%\"", html);
+        Assert.Contains("#/systems/oms/ui/portal/screens/form?anchor=item-product", html);
+        Assert.Contains("data-screen-item-detail=\"item-amount\"", html);
+        Assert.Contains("#/tests/systems/oms/enter-order?case=retry", html);
+    }
+
+    [Theory]
+    [InlineData("  - {system: oms, ui: portal, screen: form, item: none, x: 1, y: 1}")]
+    [InlineData("  - {system: oms, ui: portal, screen: form, item: amount, x: 101, y: 1}")]
+    [InlineData("  - {system: oms, ui: portal, screen: form, item: amount, x: 0, y: 100}\n" +
+                "  - {system: oms, ui: portal, screen: form, item: amount, x: 1, y: 1}")]
+    public void ScreenLayoutRejectsInvalidReferencesCoordinatesAndDuplicateItems(string entries)
+    {
+        Write("layouts/screens.yaml", "items:\n" + entries + "\n");
+
+        var result = YamlModelValidator.LoadAndValidate(_root);
+        Assert.Contains(result.Errors, error => error.FilePath == "layouts/screens.yaml");
+    }
+
+    [Fact]
     public void ValidScreenSpec_LoadsNestedItemsImageAndRendersPage()
     {
-        var result = new ModelValidator().LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         var ui = Assert.Single(result.Model!.UserInterfaces);
         var spec = Assert.Single(ui.ScreenSpecs);
@@ -156,7 +191,9 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains($"src=\"data:image/png;base64,{PngBase64}\"", html);
         var page = PageHtml(html, "/systems/oms/ui/portal/screens/form");
         Assert.Contains("<span class=\"nowrap\">3-1</span>", page);
-        Assert.Contains("<a href=\"#/business/objects/order\">受注</a> / 金額", page);
+        Assert.Contains("<a href=\"#/business/objects/order\">受注</a>", page);
+        Assert.Contains($"href=\"#/business/objects/order?anchor={Uri.EscapeDataString("attribute-金額")}\">金額</a>", page);
+        Assert.Contains($"href=\"#/business/objects/record?anchor={Uri.EscapeDataString("attribute-登録日")}\">登録日</a>", page);
         Assert.Contains("必須", page);
         Assert.Contains("1以上の整数であること", page);
         Assert.DoesNotContain("（range）", page);
@@ -173,7 +210,7 @@ public sealed class ScreenSpecTests : IDisposable
     [Fact]
     public void DevMode_EmitsEditPathsForNestedItemsAndPatcherSavesThem()
     {
-        var model = new ModelValidator().LoadAndValidate(_root).Model!;
+        var model = YamlModelValidator.LoadAndValidate(_root).Model!;
         var html = new SingleFileHtmlBuilder().BuildDocument(model, isDevMode: true);
         var nestedPath = "[&quot;items&quot;,&quot;id=lines&quot;,&quot;items&quot;,&quot;id=product&quot;,&quot;name&quot;]";
         Assert.Contains($"data-edit-file=\"systems/oms/ui/portal/form.yaml\" data-edit-path=\"{nestedPath}\"", html);
@@ -190,7 +227,7 @@ public sealed class ScreenSpecTests : IDisposable
             rename.NewVersion));
         Assert.True(insert.Success, insert.ErrorMessage);
 
-        var reloaded = new ModelValidator().LoadAndValidate(_root);
+        var reloaded = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(reloaded.IsValid, string.Join(Environment.NewLine, reloaded.Errors));
         var product = reloaded.Model!.UserInterfaces[0].ScreenSpecs[0].Items[2].Items[0];
         Assert.Equal("商品名", product.Name);
@@ -208,7 +245,7 @@ public sealed class ScreenSpecTests : IDisposable
             .Replace("  - id: submit", "  - id: amount\n    name: 重複\n    kind: display\n  - id: submit"));
         Write("systems/oms/ui/portal/detail.yaml", "id: detail\nitems: [{ id: x, name: X, kind: display }]\n");
 
-        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        var errors = YamlModelValidator.LoadAndValidate(_root).Errors;
         const string form = "systems/oms/ui/portal/form.yaml";
         Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:amount" && e.Message.Contains("属性 '単価'"));
         Assert.Contains(errors, e => e.FilePath == form && e.Element == "item:product" && e.Message.Contains("'customer'"));
@@ -226,18 +263,18 @@ public sealed class ScreenSpecTests : IDisposable
         Write("systems/oms/ui/kiosk/top.yaml", "id: top\nitems: [{ id: x, name: X, kind: display }]\n");
         Write("business/objects.yaml", "objects: [{ id: order, name: 受注, attributes: [{ name: 番号 }, { name: 番号 }] }]\n");
 
-        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        var errors = YamlModelValidator.LoadAndValidate(_root).Errors;
         Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/portal/form.yaml" && e.Element == "image" && e.Message.Contains("見つかりません"));
         Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/kiosk" && e.Message.Contains("kiosk.yaml"));
 
         File.WriteAllBytes(Path.Combine(_root, "systems/oms/ui/portal/form.png"), Convert.FromBase64String(PngBase64));
         Directory.Delete(Path.Combine(_root, "systems/oms/ui/kiosk"), recursive: true);
-        errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        errors = YamlModelValidator.LoadAndValidate(_root).Errors;
         Assert.Contains(errors, e => e.FilePath == "business/objects.yaml" && e.Message.Contains("属性名 '番号' が重複"));
 
         // ユーザーインターフェースのファイルがスキーマ違反のときは、画面仕様のディレクトリーの所有者がないとは言わない
         Write("systems/oms/ui/portal.yaml", "id: portal\nname: 受注ポータル\nunknown: x\n");
-        errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        errors = YamlModelValidator.LoadAndValidate(_root).Errors;
         Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/portal.yaml");
         Assert.DoesNotContain(errors, e => e.Message.Contains("に対応するユーザーインターフェース"));
     }
@@ -250,14 +287,14 @@ public sealed class ScreenSpecTests : IDisposable
         Directory.Move(Path.Combine(uiDir, "portal"), Path.Combine(uiDir, "portal-tmp"));
         Directory.Move(Path.Combine(uiDir, "portal-tmp"), Path.Combine(uiDir, "Portal"));
 
-        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        var errors = YamlModelValidator.LoadAndValidate(_root).Errors;
         Assert.Contains(errors, e => e.FilePath == "systems/oms/ui/Portal" && e.Message.Contains("'Portal.yaml'"));
     }
 
     [Fact]
     public void ScenarioInputs_AreResolvedToScreenItemsAndLinkedToValidations()
     {
-        var result = new ModelValidator().LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         var ui = result.Model!.UserInterfaces[0];
         var sc = result.Model.SystemUseCases[0].Scenarios[0];
@@ -287,9 +324,9 @@ public sealed class ScreenSpecTests : IDisposable
 
         // ビジネスオブジェクトのページに、属性ごとに画面項目を出す。継承元の属性は継承元のページに出す
         var orderPage = PageHtml(html, "/business/objects/order");
-        Assert.Contains("<td class=\"col-name\">金額</td><td><a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「金額」（入力）", orderPage);
+        Assert.Contains("<td class=\"col-name\">金額</td><td><a href=\"#/systems/oms/ui/portal/screens/form?anchor=item-amount\">受注入力画面</a>「金額」（入力）", orderPage);
         Assert.DoesNotContain("「商品」", orderPage);
-        Assert.Contains("<td class=\"col-name\">登録日</td><td><a href=\"#/systems/oms/ui/portal/screens/form\">受注入力画面</a>「商品」（表示）", PageHtml(html, "/business/objects/record"));
+        Assert.Contains("<td class=\"col-name\">登録日</td><td><a href=\"#/systems/oms/ui/portal/screens/form?anchor=item-product\">受注入力画面</a>「商品」（表示）", PageHtml(html, "/business/objects/record"));
 
         var dev = new SingleFileHtmlBuilder().BuildDocument(result.Model, isDevMode: true);
         var valuePath = "[&quot;scenarios&quot;,&quot;id=retry&quot;,&quot;inputs&quot;,&quot;1&quot;,&quot;values&quot;,&quot;0&quot;,&quot;value&quot;]";
@@ -299,7 +336,7 @@ public sealed class ScreenSpecTests : IDisposable
             "systems/oms/use-cases/enter-order.yaml", ["scenarios", "id=retry", "inputs", "1", "values", "0", "value"], "980",
             FileRevision.Hash(File.ReadAllText(file))));
         Assert.True(save.Success, save.ErrorMessage);
-        var reloaded = new ModelValidator().LoadAndValidate(_root);
+        var reloaded = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(reloaded.IsValid, string.Join(Environment.NewLine, reloaded.Errors));
         Assert.Equal("980", reloaded.Model!.SystemUseCases[0].Scenarios[0].Inputs[1].Values[0].Value);
     }
@@ -311,7 +348,7 @@ public sealed class ScreenSpecTests : IDisposable
             "message: amount-range\n",
             "message: amount-range\n      - id: max\n        rule: 999999999以下であること\n      - id: digits\n        rule: 数字だけであること\n        excluded: 数字しか入らない入力欄のため、画面から違反できない。\n"));
 
-        var result = new ModelValidator().LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         var report = CoverageEvaluator.EvaluateInputValidationCoverage(result.Model!);
         Assert.Equal(
@@ -344,7 +381,7 @@ public sealed class ScreenSpecTests : IDisposable
             "message: amount-range\n",
             "message: amount-range\n        excluded: 確かめない。\n"));
 
-        var result = new ModelValidator().LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         Assert.Contains(result.Warnings, d => d.FilePath == "systems/oms/ui/portal/form.yaml"
             && d.Element == "item:amount"
@@ -398,7 +435,7 @@ public sealed class ScreenSpecTests : IDisposable
         var bytes = File.ReadAllBytes(output);
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         var csv = File.ReadAllText(output);
-        Assert.StartsWith("テストケースID,種別,対象,ユースケース,シナリオ,目的,事前条件,確認する判断規則,手順,画面・担い手,入力値,操作の画面項目・作業,操作・イベント,期待する応答・事後条件,期待結果,終わり方\r\n", csv);
+        Assert.StartsWith("テストケースID,種別,対象,ユースケース,シナリオ,目的,事前条件,確認する判断規則,手順,画面・担い手,入力値,操作の画面項目・作業,操作・イベント,期待する応答・事後条件,期待結果,終わり方,fingerprint\r\n", csv);
         var rows = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries)[1..];
         Assert.Equal(6, rows.Length);
         Assert.StartsWith("systems/oms/enter-order/retry,システム,受注管理,受注入力操作,入力エラーから確定,", rows[0]);
@@ -406,12 +443,12 @@ public sealed class ScreenSpecTests : IDisposable
         // 違反する入力値には入力チェックを添え、期待する応答にメッセージを含める
         Assert.Contains(",2,受注入力画面,金額：0（入力チェック違反：1以上の整数であること）,確定ボタン,確定する [入力エラー],\"メッセージを表示\nメッセージ「金額は1以上で入力してください。」を表示する\n現在画面を維持\",", rows[1]);
         Assert.Contains(",3,受注入力画面,金額：1200,確定ボタン,確定する,\"受注を保存\n遷移先：一覧\",", rows[2]);
-        Assert.EndsWith(",作業結果「入力済」", rows[2]);
+        Assert.Matches(",作業結果「入力済」,[a-f0-9]{64}$", rows[2]);
         Assert.StartsWith("systems/oms/nightly/ok,システム,受注管理,夜間集計処理,集計成功,", rows[3]);
         Assert.Contains(",1,,,開始,開始,受注を集計する：当日の受注を集計する,", rows[3]);
         Assert.Contains(",2,,,受注を集計する,受注を集計する,集計結果,", rows[4]);
         Assert.Contains(",3,,,集計結果,集計結果 [集計成功],終了（集計済）,", rows[5]);
-        Assert.EndsWith(",作業結果「集計済」", rows[5]);
+        Assert.Matches(",作業結果「集計済」,[a-f0-9]{64}$", rows[5]);
     }
 
     [Fact]
@@ -421,7 +458,7 @@ public sealed class ScreenSpecTests : IDisposable
             .Replace("transitions: [confirm, refresh, reject]", "transitions: [confirm, refresh]")
             .Replace("  - id: submit", "  - id: cancel\n    name: 取消ボタン\n    kind: action\n  - id: submit"));
 
-        var result = new ModelValidator().LoadAndValidate(_root);
+        var result = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
         const string form = "systems/oms/ui/portal/form.yaml";
         Assert.Contains(result.Warnings, d => d.FilePath == form
@@ -458,7 +495,7 @@ public sealed class ScreenSpecTests : IDisposable
             .Replace("transitions: [confirm, refresh, reject]", "transitions: [confirm, refresh]")
             .Replace("  - id: submit", "  - id: cancel\n    name: 取消ボタン\n    kind: action\n    no_transition: 入力欄の初期化のみ行い画面遷移しない。\n  - id: submit"));
 
-        var resolved = new ModelValidator().LoadAndValidate(_root);
+        var resolved = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(resolved.IsValid, string.Join(Environment.NewLine, resolved.Errors));
         Assert.Empty(resolved.Warnings);
 
@@ -473,7 +510,7 @@ public sealed class ScreenSpecTests : IDisposable
         Write("systems/oms/ui/portal/form.yaml", FormSpec
             .Replace("  - id: submit", "  - id: cancel\n    name: 取消ボタン\n    kind: action\n    transitions: [confirm]\n    no_transition: 不要な理由\n  - id: submit"));
 
-        var stale = new ModelValidator().LoadAndValidate(_root);
+        var stale = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(stale.IsValid, string.Join(Environment.NewLine, stale.Errors));
         Assert.Contains(stale.Warnings, d => d.Element == "transition:reject" && d.Message.Contains("no_operation_item を削除できます"));
         Assert.Contains(stale.Warnings, d => d.Element == "item:cancel" && d.Message.Contains("no_transition を削除できます"));
@@ -511,7 +548,7 @@ public sealed class ScreenSpecTests : IDisposable
             "message: amount-range\n",
             "message: amount-range\n      - id: range\n        rule: 重複\n"));
 
-        var errors = new ModelValidator().LoadAndValidate(_root).Errors;
+        var errors = YamlModelValidator.LoadAndValidate(_root).Errors;
         const string uc = "systems/oms/use-cases/enter-order.yaml";
         Assert.Contains(errors, e => e.FilePath == uc && e.Element == "scenario:retry" && e.Message.Contains("2 回あるため、occurrence"));
         Assert.Contains(errors, e => e.FilePath == uc && e.Message.Contains("入力の画面項目 'order-no'"));
@@ -578,7 +615,7 @@ public sealed class ScreenSpecTests : IDisposable
               - { id: confirm, from: form, to: list, event: 確定する, effect: 受注を保存 }
               - { id: reject, from: form, to: form, event: "確定する [入力エラー]", effect: メッセージを表示 }
             """);
-        var res = new ModelValidator().LoadAndValidate(_root);
+        var res = YamlModelValidator.LoadAndValidate(_root);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
         Assert.Contains(res.Infos, d => d.Element == "screen:orphan"
             && d.DisplayMessage.Contains("孤立画面")
@@ -626,11 +663,4 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains(analysis.Errors, e => e.Contains($"occurrence: {occurrence}"));
     }
 
-    private static string PageHtml(string html, string route)
-    {
-        var start = html.IndexOf($"data-route=\"{route}\"", StringComparison.Ordinal);
-        Assert.True(start >= 0, route);
-        var end = html.IndexOf("<article class=\"view\"", start, StringComparison.Ordinal);
-        return end < 0 ? html[start..] : html[start..end];
-    }
 }

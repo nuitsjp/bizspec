@@ -50,7 +50,7 @@ internal sealed class ModelAnalysisContext
     public ModelAnalysisContext(BizSpecModel model)
     {
         Model = model;
-        Tests = new TestCatalog(model);
+        Tests = new TestCatalog(this);
         ActorsById = model.Actors.ToFirstById(a => a.Id);
         ObjectsById = model.Objects.ToFirstById(o => o.Id);
         TasksById = model.Tasks.ToFirstById(t => t.Id);

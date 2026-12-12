@@ -4,4 +4,5 @@ items:
     name: export-results-template
     kind: action
     control: コマンド
+    description: テストケース ID と fingerprint を持つ実テスト結果のひな形を JSON または CSV に書き出す。結果は全件 skipped で始まる。
     transitions: [tr-results-template, tr-results-template-failed]

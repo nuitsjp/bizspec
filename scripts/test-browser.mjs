@@ -17,9 +17,23 @@ async function desktop(page, base, model, width, height) {
   const routes = await page.evaluate(() => Array.from(document.querySelectorAll(".view"), el => el.dataset.route));
   check(routes.length > 0 && new Set(routes).size === routes.length, "Missing or duplicate view");
   const broken = await page.evaluate(() => {
-    const targets = new Set(Array.from(document.querySelectorAll(".view"), el => "#" + el.dataset.route));
-    return [...document.querySelectorAll('[href^="#/"],[data-nav]')]
-      .map(el => el.getAttribute("href") || el.dataset.nav).filter(route => !targets.has(route));
+    const targets = new Map(Array.from(document.querySelectorAll(".view"), el =>
+      ["#" + el.dataset.route, el.querySelector("template[data-body]")?.content ?? el]));
+    const roots = [document, ...[...document.querySelectorAll("template[data-body]")].map(t => t.content)];
+    const links = new Set(roots.flatMap(root => [...root.querySelectorAll('[href^="#/"],[data-nav]')])
+      .map(el => el.getAttribute("href") || el.dataset.nav));
+    const broken = [];
+    for (const link of links) {
+      const [route, query] = link.split("?");
+      const page = targets.get(route);
+      if (!page) { broken.push(link); continue; }
+      const params = new URLSearchParams(query);
+      for (const name of ["anchor", "case"]) {
+        const value = params.get(name);
+        if (value && !page.querySelector('[data-' + name + '="' + CSS.escape(value) + '"]')) broken.push(link);
+      }
+    }
+    return broken;
   });
   check(!broken.length, "Broken links: " + broken.join(", "));
 
@@ -34,9 +48,9 @@ async function desktop(page, base, model, width, height) {
   if (model === "spec") {
     const search = page.locator("[data-nav-search]");
     await search.fill("仕様の作成と合意");
-    const link = page.locator('[data-nav-route="/business/use-cases/specification-agreement"]');
+    const link = page.locator('[data-results] a[href="#/business/use-cases/specification-agreement"]');
     check(await link.isVisible(), "Matching item hidden");
-    check(!await page.locator('[data-nav-route="/systems"]').isVisible(), "Unrelated branch visible");
+    check(!await page.locator('[data-results] a[href="#/systems"]').count(), "Unrelated search result");
     await link.click();
     await page.waitForFunction(() => document.activeElement?.matches(".view.is-active h1"));
     await search.clear();
@@ -153,7 +167,7 @@ async function conflict(page, base) {
   });
   await page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("保持"));
   await heading.locator(".save-btn").click();
-  await heading.locator('.conflict-note[role="status"]').waitFor();
+  await heading.locator('.inline-editor[aria-busy="false"] .conflict-note[role="status"]').waitFor();
   const draft = await input.inputValue();
   const notice = await heading.locator(".conflict-note").textContent();
   await heading.locator(".save-btn").click();

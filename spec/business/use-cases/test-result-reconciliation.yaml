@@ -1,6 +1,6 @@
 id: test-result-reconciliation
 name: 実テスト結果を突き合わせる
-summary: 開発者が結果テンプレートを生成して実テスト結果を入力し、モデルから導出したテストケース ID と突き合わせて、未対応や失敗を確認する。
+summary: 開発者が実テスト結果のひな形を作って結果を記録し、モデルから求めたテストケース ID と fingerprint を突き合わせる。
 trigger: モデルに対応する実テストを実行し、結果をモデルと照合する必要が生じた。
 preconditions:
   - 対象モデルの抽象テストケースが生成できる
@@ -35,15 +35,15 @@ excluded_pairs:
 scenarios:
   - id: verify-results-happy
     name: 実テスト結果の突合に成功する
-    purpose: 結果テンプレートに入力した実テスト結果がモデルのテストケース ID と対応し、突合を完了できることを確かめる。
+    purpose: ひな形に記録した実テスト結果が現在のモデルのテストケース ID と fingerprint に対応することを確かめる。
     preconditions:
       - 対象モデルの抽象テストケースが生成できる
     path: [t-start, t-completed]
-    expected: 全テストケースに合格の記録が1件ずつあり、余分な結果がない。作業結果は「突合完了」となる。
+    expected: すべてのテストケースで fingerprint が一致し、合格の記録が1件ずつある。余分な結果がなく、作業結果「突合完了」で終わる。
 
   - id: verify-results-failed
     name: 実テスト結果の不一致を確認する
-    purpose: 未対応 ID、孤立 ID、失敗、スキップ、重複のいずれかがあるとき、突合失敗で終わることを確かめる。
+    purpose: 結果の過不足、失敗、未実行、ID の重複、テスト仕様の不一致があれば突合に失敗することを確かめる。
     preconditions:
       - 対象モデルの抽象テストケースが生成できる
     path: [t-start, t-failed]
@@ -55,4 +55,4 @@ scenarios:
     preconditions:
       - 対象モデルの抽象テストケースが生成できる
     path: [t-start, t-retry, t-completed]
-    expected: 不一致を直して再実行した結果、実テスト結果とモデルのテストケース ID が対応し、作業結果「突合完了」で終わる。
+    expected: 不一致を解消して再実行すると、実テスト結果と現在のテスト仕様が対応し、作業結果「突合完了」で終わる。

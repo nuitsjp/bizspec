@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -8,13 +8,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../BizSpec.Bpmn/BizSpec.Bpmn.csproj" />
-    <Compile Include="../Drawing/*.cs" Link="Drawing/%(Filename)%(Extension)" />
-    <Using Include="BizSpec.Drawing" />
+    <InternalsVisibleTo Include="BizSpec.Document" />
     <InternalsVisibleTo Include="bizspec" />
-    <EmbeddedResource Include="../../schemas/*.schema.json" Link="Schemas/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Generation/Assets/*" LogicalName="BizSpec.Core.Generation.Assets.%(Filename)%(Extension)" />
-    <PackageReference Include="JsonSchema.Net" Version="9.7.0" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
 
 </Project>

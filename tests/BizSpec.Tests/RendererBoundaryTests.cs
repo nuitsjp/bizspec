@@ -1,4 +1,4 @@
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Tests;

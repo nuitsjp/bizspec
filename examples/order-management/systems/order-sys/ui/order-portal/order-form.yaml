@@ -1,4 +1,5 @@
 id: order-form
+image: order-form.png
 items:
   - id: customer-code
     name: 顧客コード

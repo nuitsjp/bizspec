@@ -1,0 +1,92 @@
+{
+  "name": "bizspec-vscode",
+  "displayName": "BizSpec",
+  "description": "BizSpecの論理モデルとシナリオの記述を支援します。",
+  "version": "0.1.0",
+  "publisher": "bizspec",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:yaml",
+    "workspaceContains:**/bizspec.yaml"
+  ],
+  "main": "./src/extension.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "モデルの編集支援を利用できます。CLIの実行にはワークスペースの信頼が必要です。",
+      "restrictedConfigurations": [
+        "bizspec.cliPath"
+      ]
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "bizspec.validate",
+        "title": "BizSpec: モデルを検証"
+      },
+      {
+        "command": "bizspec.saveAndValidate",
+        "title": "BizSpec: 現在のモデルをすべて保存して検証"
+      },
+      {
+        "command": "bizspec.suggest",
+        "title": "BizSpec: シナリオ経路の候補を表示"
+      },
+      {
+        "command": "bizspec.draft",
+        "title": "BizSpec AI: 議事録からモデルの初稿を作成"
+      },
+      {
+        "command": "bizspec.extract",
+        "title": "BizSpec AI: 仕様書から業務フローを抽出"
+      },
+      {
+        "command": "bizspec.decisions",
+        "title": "BizSpec AI: 不足している判断規則を提案"
+      },
+      {
+        "command": "bizspec.testData",
+        "title": "BizSpec AI: 未確認経路のテストデータを提案"
+      },
+      {
+        "command": "bizspec.questions",
+        "title": "BizSpec AI: 業務担当者への質問を作成"
+      }
+    ],
+    "configuration": {
+      "title": "BizSpec",
+      "properties": {
+        "bizspec.cliPath": {
+          "type": "string",
+          "default": "bizspec",
+          "scope": "machine-overridable",
+          "description": "BizSpec CLIの実行ファイル名または絶対パス。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node --check src/extension.cjs && node --check src/model.cjs && node --check src/ai.cjs && node --check src/cli.cjs",
+    "test": "node --test test/*.test.cjs",
+    "package": "npm run build && node -e \"require('node:fs').mkdirSync('out', { recursive: true })\" && vsce package --allow-missing-repository --out out/"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.12"
+    }
+  }
+}

@@ -1,7 +1,8 @@
+using BizSpec.Yaml.Loading;
 using System.Text;
 using System.Text.Json;
 using BizSpec.Cli;
-using BizSpec.Core.Generation;
+using BizSpec.Document;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;
@@ -24,14 +25,14 @@ public sealed class TestResultVerificationTests
         Path.Combine(FindRepoRoot(), "examples", "order-management");
 
     [Theory]
-    [InlineData("spec", 93, 67, 12, 0, 0)]
+    [InlineData("spec", 104, 67, 12, 0, 0)]
     [InlineData("examples/order-management", 38, 34, 8, 7, 5)]
     public void ReviewedInventoryAndAllTestConsumersAgree(string target, int transitions, int pairs,
         int outcomes, int checks, int rules)
     {
         var root = FindRepoRoot();
         var modelDir = Path.Combine(root, target);
-        var result = new ModelValidator().LoadAndValidate(modelDir, loadImages: false);
+        var result = YamlModelValidator.LoadAndValidate(modelDir, loadImages: false);
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Diagnostics));
         Assert.Empty(result.Diagnostics);
         using var stdout = new StringWriter();
@@ -134,7 +135,7 @@ public sealed class TestResultVerificationTests
     public void VerifyTestsSucceedsWhenAllExpectedCasesPassInJson()
     {
         var modelDir = OrderManagementDir();
-        var model = new ModelValidator().LoadAndValidate(modelDir, loadImages: false).Model!;
+        var model = YamlModelValidator.LoadAndValidate(modelDir, loadImages: false).Model!;
         var expected = TestResultVerifier.CollectExpectedTestCases(model);
 
         var tempFile = Path.Combine(Path.GetTempPath(), $"bizspec-results-{Guid.NewGuid():N}.json");
@@ -142,7 +143,7 @@ public sealed class TestResultVerificationTests
         {
             var payload = new
             {
-                results = expected.Select(e => new { id = e.Id, status = "passed" }).ToArray(),
+                results = expected.Select(e => new { id = e.Id, status = "passed", fingerprint = e.Fingerprint }).ToArray(),
             };
             File.WriteAllText(tempFile, JsonSerializer.Serialize(payload), new UTF8Encoding(false));
 
@@ -165,17 +166,17 @@ public sealed class TestResultVerificationTests
     public void VerifyTestsSucceedsWithJapaneseCsvHeadersAndBom()
     {
         var modelDir = OrderManagementDir();
-        var model = new ModelValidator().LoadAndValidate(modelDir, loadImages: false).Model!;
+        var model = YamlModelValidator.LoadAndValidate(modelDir, loadImages: false).Model!;
         var expected = TestResultVerifier.CollectExpectedTestCases(model);
 
         var tempFile = Path.Combine(Path.GetTempPath(), $"bizspec-results-{Guid.NewGuid():N}.csv");
         try
         {
             var sb = new StringBuilder();
-            sb.AppendLine("テストケースID,結果,備考");
+            sb.AppendLine("テストケースID,結果,fingerprint,備考");
             foreach (var e in expected)
             {
-                sb.AppendLine($"{e.Id},PASSED,\"確認済み\"");
+                sb.AppendLine($"{e.Id},PASSED,{e.Fingerprint},\"確認済み\"");
             }
             File.WriteAllText(tempFile, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 
@@ -197,26 +198,30 @@ public sealed class TestResultVerificationTests
     public void VerifyTestsDetectsFailedSkippedMissingUnexpectedAndDuplicateIds()
     {
         var modelDir = OrderManagementDir();
-        var model = new ModelValidator().LoadAndValidate(modelDir, loadImages: false).Model!;
+        var model = YamlModelValidator.LoadAndValidate(modelDir, loadImages: false).Model!;
         var expected = TestResultVerifier.CollectExpectedTestCases(model);
-        Assert.True(expected.Count >= 4);
+        Assert.True(expected.Count >= 5);
 
         var failedId = expected[0].Id;
         var skippedId = expected[1].Id;
         var missingId = expected[2].Id;
         var duplicateId = expected[3].Id;
+        var staleId = expected[4].Id;
+        var previousFingerprint = new string('0', 64);
 
         var rows = new List<object>
         {
-            new { id = failedId, status = "failed", note = "与信判定の期待値不一致" },
-            new { id = skippedId, status = "skipped", note = "環境未準備" },
-            new { id = duplicateId, status = "passed" },
-            new { id = duplicateId, status = "passed" },
-            new { id = "order-sys/unknown-uc/removed-case", status = "passed", note = "旧シナリオ" },
+            new { id = failedId, status = "failed", fingerprint = expected[0].Fingerprint, note = "与信判定の期待値不一致" },
+            new { id = skippedId, status = "skipped", fingerprint = expected[1].Fingerprint, note = "環境未準備" },
+            new { id = duplicateId, status = "passed", fingerprint = expected[3].Fingerprint },
+            new { id = duplicateId, status = "passed", fingerprint = expected[3].Fingerprint },
+            new { id = staleId, status = "passed", fingerprint = previousFingerprint },
+            new { id = "order-sys/unknown-uc/removed-case", status = "passed", fingerprint = previousFingerprint, note = "旧シナリオ" },
+            new { id = "order-sys/unknown-uc/removed-case", status = "failed", fingerprint = previousFingerprint },
         };
-        foreach (var e in expected.Skip(4))
+        foreach (var e in expected.Skip(5))
         {
-            rows.Add(new { id = e.Id, status = "passed" });
+            rows.Add(new { id = e.Id, status = "passed", fingerprint = e.Fingerprint });
         }
 
         var tempFile = Path.Combine(Path.GetTempPath(), $"bizspec-results-{Guid.NewGuid():N}.json");
@@ -235,13 +240,17 @@ public sealed class TestResultVerificationTests
             Assert.Contains("スキップ=1", err);
             Assert.Contains("未対応=1", err);
             Assert.Contains("孤立=1", err);
-            Assert.Contains("重複=1", err);
+            Assert.Contains("重複=2", err);
+            Assert.Contains($"合格={expected.Count - 5}", err);
+            Assert.Contains("再確認が必要=1", err);
+            Assert.Contains($"[再確認が必要] {staleId}", err);
             Assert.Contains($"[失敗] {failedId}", err);
             Assert.Contains("与信判定の期待値不一致", err);
             Assert.Contains($"[スキップ] {skippedId}", err);
             Assert.Contains($"[未対応] {missingId}", err);
             Assert.Contains("[孤立ID] order-sys/unknown-uc/removed-case", err);
             Assert.Contains($"[重複ID] {duplicateId}", err);
+            Assert.Contains("[重複ID] order-sys/unknown-uc/removed-case", err);
         }
         finally
         {
@@ -249,9 +258,153 @@ public sealed class TestResultVerificationTests
         }
     }
 
+    [Fact]
+    public void GeneratedFilesCannotReplaceModelImagesResultsOrComparisonInputs()
+    {
+        var directory = Directory.CreateTempSubdirectory("bizspec-exports-");
+        try
+        {
+            var current = CopyModel("current");
+            var baseline = CopyModel("baseline");
+            var manifest = Path.Combine(current, "bizspec.yaml");
+            var baselineManifest = Path.Combine(baseline, "bizspec.yaml");
+            var image = Path.Combine(current, "systems", "order-sys", "ui", "order-portal", "order-form.png");
+            var results = Path.Combine(directory.FullName, "results.json");
+            Assert.Equal(0, Run("export-results-template", current, "-o", results).Exit);
+            Assert.Equal(0, Run("export", current, "--results", results, "--baseline", baseline,
+                "-o", Path.Combine(directory.FullName, "combined.html")).Exit);
+            AssertProtected(manifest, "export", current);
+            AssertProtected(manifest, "export-results-template", current);
+            AssertProtected(image, "export-tests", current);
+            AssertProtected(image, "export-bpmn", current);
+            AssertProtected(results, "export", current, "--results", results);
+            AssertProtected(baselineManifest, "export", current, "--baseline", baseline);
+            AssertProtected(Path.Combine(current, "layouts", "screens.yaml"), "export-tests", current);
+            AssertProtected(Path.Combine(baseline, "layouts", "screens.yaml"), "export", current, "--baseline", baseline);
+            AssertProtected(Path.Combine(baseline, Path.GetRelativePath(current, image)), "export", current, "--baseline", baseline);
+            var bpmn = Path.Combine(directory.FullName, "business.bpmn");
+            Assert.Equal(0, Run("export-bpmn", current, "--definitions", "shipping", "-o", bpmn).Exit);
+            AssertProtected(bpmn, "render-bpmn", bpmn);
+
+            string CopyModel(string name)
+            {
+                var source = OrderManagementDir();
+                var destination = Path.Combine(directory.FullName, name);
+                foreach (var from in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    var to = Path.Combine(destination, Path.GetRelativePath(source, from));
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    File.Copy(from, to);
+                }
+                return destination;
+            }
+
+            static (int Exit, string Error) Run(params string[] args)
+            {
+                using var stdout = new StringWriter();
+                using var stderr = new StringWriter();
+                return (CliApp.Run(args, stdout, stderr), stderr.ToString());
+            }
+
+            static void AssertProtected(string path, params string[] command)
+            {
+                var original = File.ReadAllBytes(path);
+                var result = Run([.. command, "-o", path]);
+                Assert.Equal(1, result.Exit);
+                Assert.Contains("出力先が入力ファイルと同じです", result.Error);
+                Assert.Equal(original, File.ReadAllBytes(path));
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FingerprintsTrackChangedTestBehaviorAndIgnoreScreenImages()
+    {
+        var model = YamlModelValidator.LoadAndValidate(OrderManagementDir(), loadImages: false).Model!;
+        var expected = TestResultVerifier.CollectExpectedTestCases(model).ToDictionary(test => test.Id);
+
+        var screen = model.UserInterfaces.SelectMany(ui => ui.ScreenSpecs).First();
+        screen.Image = "updated-layout.png";
+        Assert.Equal(expected.Values, TestResultVerifier.CollectExpectedTestCases(model));
+
+        var useCase = model.BusinessUseCases.First();
+        var scenario = useCase.Scenarios.First();
+        var changedId = $"business/{useCase.Id}/{scenario.Id}";
+        scenario.Preconditions.Add("追加の事前条件");
+        var changed = TestResultVerifier.CollectExpectedTestCases(model);
+        Assert.NotEqual(expected[changedId].Fingerprint, changed.Single(test => test.Id == changedId).Fingerprint);
+        Assert.All(changed.Where(test => test.Id != changedId), test => Assert.Equal(expected[test.Id], test));
+    }
+
+    [Fact]
+    public void FingerprintsTreatConditionAndItemOrderAsPresentation()
+    {
+        var model = YamlModelValidator.LoadAndValidate(OrderManagementDir(), loadImages: false).Model!;
+        var task = model.Tasks.First(task => task.DecisionTable is not null);
+        var outcome = task.Outcomes.First();
+        task.Preconditions.AddRange(["入力を確認済み", "担当を確認済み"]);
+        outcome.Postconditions.AddRange(["結果を保存", "処理を終了"]);
+        var before = TestResultVerifier.CollectExpectedTestCases(model);
+
+        task.Preconditions.Reverse();
+        outcome.Postconditions.Reverse();
+        task.DecisionTable!.Conditions.Reverse();
+        foreach (var rule in task.DecisionTable.Rules) rule.When.Reverse();
+        foreach (var ui in model.UserInterfaces)
+        {
+            ui.Transitions.Reverse();
+            foreach (var spec in ui.ScreenSpecs)
+            {
+                spec.Items.Reverse();
+                foreach (var item in ModelValidator.FlattenItems(spec.Items))
+                {
+                    item.Validations.Reverse();
+                    item.Items.Reverse();
+                }
+            }
+        }
+        Assert.Equal(before, TestResultVerifier.CollectExpectedTestCases(model));
+
+        task.DecisionTable.Conditions[0] += "（条件を変更）";
+        var results = before.Select((test, index) =>
+            new TestResultEntry(test.Id, TestExecutionStatus.Passed, null, index + 1, test.Fingerprint)).ToArray();
+        var changed = TestResultVerifier.Verify(model, results);
+        Assert.NotEmpty(changed.Stale);
+        Assert.False(changed.IsSuccess);
+        Assert.NotEmpty(changed.Passed);
+        Assert.Equal(before.Count, changed.Stale.Count + changed.Passed.Count);
+    }
+
+    [Fact]
+    public void FingerprintsDetectChangesToAnExercisedInputAndAnOutcome()
+    {
+        var model = YamlModelValidator.LoadAndValidate(OrderManagementDir(), loadImages: false).Model!;
+        const string testId = "systems/order-sys/register-order/register-happy";
+        string Fingerprint() => TestResultVerifier.CollectExpectedTestCases(model).Single(test => test.Id == testId).Fingerprint;
+
+        var original = Fingerprint();
+        var item = ModelValidator.FlattenItems(model.UserInterfaces.SelectMany(ui => ui.ScreenSpecs)
+            .Single(spec => spec.Id == "order-form").Items).Single(item => item.Id == "item-quantity");
+        item.Required = !item.Required;
+        var changedInput = Fingerprint();
+        Assert.NotEqual(original, changedInput);
+
+        var useCase = model.SystemUseCases.Single(useCase => useCase.Id == "register-order");
+        var outcomeId = useCase.Scenarios.Single(scenario => scenario.Id == "register-happy").Outcome;
+        model.Tasks.Single(task => task.Id == useCase.Refines).Outcomes.Single(outcome => outcome.Id == outcomeId)
+            .Postconditions.Add("登録済みの明細を表示する");
+        Assert.NotEqual(changedInput, Fingerprint());
+    }
+
     [Theory]
     [InlineData(".json", "{\"results\":[{\"id\":\"a/b/c\",\"status\":\"unknown\"}]}")]
     [InlineData(".json", "[]")]
+    [InlineData(".json", "{\"results\":[{\"id\":\"a/b/c\",\"status\":\"passed\"}]}")]
+    [InlineData(".csv", "id,status,fingerprint\na,passed,invalid\n")]
     [InlineData(".csv", "foo,bar\na,passed\n")]
     [InlineData(".txt", "a,passed\n")]
     public void VerifyTestsRejectsMalformedResultFiles(string ext, string content)

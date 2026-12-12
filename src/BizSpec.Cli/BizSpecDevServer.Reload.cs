@@ -1,4 +1,5 @@
-using BizSpec.Core.Editing;
+using BizSpec.Yaml.Loading;
+using BizSpec.Yaml.Editing;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Cli;
@@ -147,7 +148,7 @@ public sealed partial class BizSpecDevServer
         ValidationResult next;
         try
         {
-            next = _validator.LoadAndValidate(_modelDir, rethrowIoErrors: true);
+            next = YamlModelValidator.LoadAndValidate(_modelDir, rethrowIoErrors: true);
             _ioRetryCount = 0;
         }
         catch (IOException ex)

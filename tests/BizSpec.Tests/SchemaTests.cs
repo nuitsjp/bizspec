@@ -1,4 +1,4 @@
-using BizSpec.Core.Loading;
+using BizSpec.Yaml.Loading;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Tests;

@@ -90,7 +90,7 @@ internal sealed class CoverageReview
         {
             var route = context.SystemUseCaseByTaskId.TryGetValue(e.Task.Id, out var suc)
                 ? $"/systems/{suc.SystemId}/use-cases/{suc.Id}"
-                : e.Task.Process is null ? "/" : $"/business/tasks/{e.Task.Id}";
+                : e.Task.Process is null ? "/business" : $"/business/tasks/{e.Task.Id}";
             Add(e.Status, new("判断規則", e.Task.Name, route, e.Table.Describe(e.Rule, e.OutcomeName),
                 $"{e.Task.Id}/{e.Rule.Id}", e.Rule.Excluded));
         }

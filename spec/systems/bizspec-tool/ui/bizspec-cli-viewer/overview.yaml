@@ -1,0 +1,73 @@
+id: overview
+image: overview.png
+items:
+  - id: model-title
+    name: 対象名と概要
+    kind: display
+    control: 見出しと本文
+    object: logical-model
+    description: 仕様の対象名と概要を表示する。ライブ UI で文言編集を有効にすると画面上で直せる。
+  - id: search
+    name: 仕様・テストの検索
+    kind: action
+    control: 検索欄
+    type: 文字列
+    description: 画面上部から仕様やテストの本文を検索し、結果から該当箇所を開ける。
+    transitions: [tr-search]
+  - id: live-status
+    name: ライブ反映状態
+    kind: display
+    control: 状態表示
+    description: モデルの取得状況と編集中の状態を表示する。
+  - id: reload
+    name: 再取得
+    kind: action
+    control: ボタン
+    description: 取得に失敗したときに表示する。選ぶとモデルを再取得する。
+    transitions: [tr-reload]
+  - id: resume-edit
+    name: 編集中の場所
+    kind: action
+    control: ボタン
+    description: 入力中のまま別の画面へ移動したときに表示する。選ぶと編集していた欄へ戻る。
+    no_transition: 戻る画面は編集していた欄に応じて決まるため、固定の遷移先を持たない。
+  - id: edit-text
+    name: 文言を編集
+    kind: action
+    control: 切替ボタン
+    description: 画面上で文言を直せる状態と、仕様を読む状態を切り替える。
+    transitions: [tr-text-edit-on, tr-text-edit-off]
+  - id: export
+    name: 仕様書とテスト CSV の書き出し
+    kind: action
+    control: ダウンロードリンク
+    description: 配布用仕様書または抽象テストケースの CSV を保存する。
+    transitions: [tr-export-html, tr-export-tests]
+  - id: review-summary
+    name: 構造検証と未確認項目
+    kind: action
+    control: リンク付き集計
+    object: coverage-report
+    description: 構造検証の結果、シナリオで未確認の件数、対象外と省略の件数を示す。選ぶと確認事項を開く。
+    transitions: [tr-nav-review]
+  - id: test-summary
+    name: シナリオと実テスト
+    kind: action
+    control: リンク付き集計
+    object: test-results
+    description: シナリオ数と実テストの合格件数を表示する。結果の取り込み前は「結果未取込」と示す。
+    transitions: [tr-nav-tests]
+  - id: business-list
+    name: 業務一覧
+    kind: action
+    control: リンク付き一覧
+    object: business-use-case
+    description: 業務の名前、概要、シナリオ数を表示する。選ぶとビジネスユースケースを開く。
+    transitions: [tr-nav-buc]
+  - id: business-diagram
+    name: 業務の全体像
+    kind: action
+    control: 図形リンク
+    object: business-use-case
+    description: アクターと業務の関係を図で示し、ビジネスユースケースを開ける。
+    transitions: [tr-nav-buc]

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\BizSpec.Core\BizSpec.Core.csproj" />
+    <ProjectReference Include="..\..\src\BizSpec.Document\BizSpec.Document.csproj" />
+    <ProjectReference Include="..\..\src\BizSpec.Yaml\BizSpec.Yaml.csproj" />
     <ProjectReference Include="..\..\src\BizSpec.Cli\BizSpec.Cli.csproj" />
   </ItemGroup>
 

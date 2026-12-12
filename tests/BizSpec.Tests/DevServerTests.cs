@@ -1,7 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using BizSpec.Cli;
-using BizSpec.Core.Editing;
+using BizSpec.Yaml.Editing;
 
 namespace BizSpec.Tests;
 
@@ -58,8 +58,8 @@ public sealed class DevServerTests : IDisposable
         // 1. Initial dev HTML contains inline editing hooks
         var initialHtml = await http.GetStringAsync("/");
         Assert.Contains("data-edit-file=", initialHtml);
-        Assert.Contains("pendingReload", initialHtml);
-        Assert.Contains("refreshConflictState", initialHtml);
+        Assert.Contains("data-resume", initialHtml);
+        Assert.Contains("data-retry", initialHtml);
         Assert.Contains("conflict-note", initialHtml);
         Assert.Contains("aria-busy", initialHtml);
         Assert.Contains("role=\"status\"", initialHtml);

@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using BizSpec.Cli;
-using BizSpec.Core.Loading;
+using BizSpec.Yaml.Loading;
 
 namespace BizSpec.Tests;
 
@@ -65,6 +65,35 @@ public sealed class CliDistributionTests
     }
 
     [Fact]
+    public void ExportSchemasProtectsAnExistingResultsFileAndCanUpdateSchemas()
+    {
+        var directory = Directory.CreateTempSubdirectory("bizspec-schema-conflict-");
+        try
+        {
+            var target = Path.Combine(directory.FullName, "common.schema.json");
+            const string results = """
+                {"results": []}
+                """;
+            File.WriteAllText(target, results);
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            Assert.Equal(1, CliApp.Run(["export-schemas", "-o", directory.FullName], stdout, stderr));
+            Assert.Equal(results, File.ReadAllText(target));
+            Assert.Single(Directory.GetFiles(directory.FullName));
+
+            File.WriteAllText(target, """
+                {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","title":"previous schema"}
+                """);
+            Assert.Equal(0, CliApp.Run(["export-schemas", "-o", directory.FullName], stdout, stderr));
+            Assert.DoesNotContain("previous schema", File.ReadAllText(target));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void InitCreatesValidMinimalProjectAndPassesValidateExportAndTests()
     {
         var workspaceDir = Path.Combine(Path.GetTempPath(), "bizspec-init-" + Guid.NewGuid().ToString("N"));
@@ -92,6 +121,7 @@ public sealed class CliDistributionTests
             var yamlSchemas = settings["yaml.schemas"]!.AsObject();
             Assert.Equal("**/bizspec.yaml", yamlSchemas["./schemas/manifest.schema.json"]![0]!.GetValue<string>());
             Assert.Equal("**/layouts/class-diagram.yaml", yamlSchemas["./schemas/class-diagram.schema.json"]![0]!.GetValue<string>());
+            Assert.Equal("**/layouts/screens.yaml", yamlSchemas["./schemas/screens-layout.schema.json"]![0]!.GetValue<string>());
 
             using var valOut = new StringWriter();
             using var valErr = new StringWriter();

@@ -35,6 +35,13 @@ items:
     attribute: 画面イメージ
     type: PNG、JPEG、GIF、WebP、SVG
     description: 配布用 HTML にも埋め込み、HTML だけで表示できるようにする。画面イメージを指定していないときは表示しない。
+    items:
+      - id: image-item-link
+        name: 画面項目の位置
+        kind: action
+        control: 画像上のリンク
+        description: 画像上の位置が指定されている項目を選ぶと、対応する項目の詳細へ移動する。
+        transitions: [tr-focus-screen-item]
   - id: item-table
     name: 画面項目
     kind: display

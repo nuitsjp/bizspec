@@ -1,3 +1,4 @@
+using BizSpec.Yaml.Loading;
 using System.Text.Json;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
@@ -28,7 +29,7 @@ public static partial class CliApp
         var positional = args.Where(a => a is not ("--strict" or "--json" or "--suggest" or "--prime-paths")).ToArray();
         if (!TryParseModelDirOnly(positional, ValidateUsage, stderr, out var modelDir)) return 2;
 
-        var result = new ModelValidator().LoadAndValidate(modelDir, loadImages: false);
+        var result = YamlModelValidator.LoadAndValidate(modelDir, loadImages: false);
         var review = result.IsValid ? result.Analysis!.GetCoverageReview() : null;
         var paths = review is not null && (suggest || prime)
             ? PathEvaluation.Evaluate(result.Analysis!, prime, suggest)

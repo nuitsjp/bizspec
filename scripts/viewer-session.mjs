@@ -43,7 +43,9 @@ export async function withViewer(source, action, prepareModel) {
   try {
     cpSync(source, model, { recursive: true });
     if (prepareModel) prepareModel(model);
-    server = spawn("dotnet", [dll, "serve", model, "--no-open"], {
+    // Windows ではバージョン管理ツールのラッパーを経由せず、終了対象のプロセスを直接起動する。
+    const windows = process.platform === "win32";
+    server = spawn(windows ? dll.replace(/\.dll$/i, ".exe") : "dotnet", [...(windows ? [] : [dll]), "serve", model, "--no-open"], {
       stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
     });
     exited = new Promise(resolve => {

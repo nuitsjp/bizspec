@@ -1,8 +1,10 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\BizSpec.Core\BizSpec.Core.csproj" />
+    <ProjectReference Include="..\BizSpec.Document\BizSpec.Document.csproj" />
+    <ProjectReference Include="..\BizSpec.Yaml\BizSpec.Yaml.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

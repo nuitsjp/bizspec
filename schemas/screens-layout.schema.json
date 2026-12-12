@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["system", "ui", "screen", "item", "x", "y"],
+        "properties": {
+          "system": { "$ref": "common.schema.json#/$defs/id" },
+          "ui": { "$ref": "common.schema.json#/$defs/id" },
+          "screen": { "$ref": "common.schema.json#/$defs/id" },
+          "item": { "$ref": "common.schema.json#/$defs/id" },
+          "x": { "type": "number", "minimum": 0, "maximum": 100 },
+          "y": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      }
+    }
+  }
+}

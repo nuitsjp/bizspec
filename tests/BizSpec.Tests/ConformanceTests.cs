@@ -1,4 +1,5 @@
-using BizSpec.Core.Generation;
+using BizSpec.Yaml.Loading;
+using BizSpec.Document;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 using System.Text.RegularExpressions;
@@ -50,7 +51,7 @@ public sealed class ConformanceTests
                         path: [complete]
                     """);
             }
-            var result = new ModelValidator().LoadAndValidate(root);
+            var result = YamlModelValidator.LoadAndValidate(root);
             Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
             var model = result.Model!;
             Assert.Equal(2, model.Systems.Count);
@@ -290,7 +291,7 @@ public sealed class ConformanceTests
                     path: [begin, to-review, return-to-applicant, to-review, finish-approved]
                 """);
 
-            var result = new ModelValidator().LoadAndValidate(root);
+            var result = YamlModelValidator.LoadAndValidate(root);
             Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
             var model = result.Model!;
             var buc = Assert.Single(model.BusinessUseCases);
@@ -437,7 +438,7 @@ public sealed class ConformanceTests
                     path: [t1, t2, retry, t2, pass]
                 """);
 
-            var result = new ModelValidator().LoadAndValidate(root);
+            var result = YamlModelValidator.LoadAndValidate(root);
             Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
             var model = result.Model!;
             var product = CoverageEvaluator.EvaluateProductCoverage(model);
@@ -589,7 +590,7 @@ public sealed class ConformanceTests
         }
         Assert.NotNull(exampleDir);
 
-        var res = new ModelValidator().LoadAndValidate(exampleDir!);
+        var res = YamlModelValidator.LoadAndValidate(exampleDir!);
         Assert.True(res.IsValid, string.Join(Environment.NewLine, res.Errors));
         Assert.Empty(res.Warnings);
         Assert.Empty(res.Infos);

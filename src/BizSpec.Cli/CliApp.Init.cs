@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using BizSpec.Core.Loading;
+using BizSpec.Yaml.Loading;
 
 namespace BizSpec.Cli;
 
@@ -80,7 +80,10 @@ public static partial class CliApp
                 foreach (var conflict in conflicts.Distinct(StringComparer.Ordinal))
                     stderr.WriteLine($"競合: {conflict}");
                 if (schemaConflicts.Count > 0)
-                    stderr.WriteLine("既存スキーマを更新する場合は、明示的に export-schemas を実行してください。");
+                {
+                    stderr.WriteLine("既存の JSON Schema を更新する場合は export-schemas を実行してください。");
+                    stderr.WriteLine("別のファイルと競合している場合は --schemas-dir で出力先を変更してください。");
+                }
                 return 1;
             }
 
@@ -99,8 +102,7 @@ public static partial class CliApp
 
             if (settingsPath is not null && settingsContent is not null)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
-                File.WriteAllText(settingsPath, settingsContent, Utf8NoBom);
+                WriteOutputFile(settingsPath, [], file => File.WriteAllText(file, settingsContent, Utf8NoBom));
                 stdout.WriteLine($"VS Code設定を更新しました: {settingsPath}");
             }
 
