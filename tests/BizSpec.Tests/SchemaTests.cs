@@ -32,6 +32,18 @@ public sealed class SchemaTests
         Assert.NotEmpty(YamlSchemaValidator.Validate("layouts/bpmn.yaml", yaml));
 
     [Theory]
+    [InlineData("input", "true", false)]
+    [InlineData("display", "false", false)]
+    [InlineData("action", "'true'", false)]
+    [InlineData("action", "true", true)]
+    [InlineData("action", "false", true)]
+    public void OnlyActionsDeclareWhetherTheySubmitInputs(string kind, string value, bool valid)
+    {
+        var yaml = $"id: form\nitems: [{{id: button, name: Button, kind: {kind}, submits: {value}}}]";
+        Assert.Equal(valid, YamlSchemaValidator.Validate("systems/orders/ui/main/form.yaml", yaml).Count == 0);
+    }
+
+    [Theory]
     [MemberData(nameof(ValidDocuments))]
     public void EveryFileKindAcceptsMinimalDocument(string path, string yaml) =>
         Assert.Empty(YamlSchemaValidator.Validate(path, yaml));

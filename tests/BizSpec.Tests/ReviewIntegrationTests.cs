@@ -43,6 +43,77 @@ public sealed class ReviewIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void BothResultCommandsRejectAnExtraColumnAfterAnApparentPass()
+    {
+        var results = Path.Combine(_work.FullName, "shifted.csv");
+        File.WriteAllText(results, $"id,fingerprint,note,status\nx,{new string('a', 64)},前回,passed,failed\n");
+        var output = Path.Combine(_work.FullName, "bad.html");
+        foreach (var command in new[] { "verify-tests", "export" })
+        {
+            using var error = new StringWriter();
+            string[] options = command == "export" ? ["-o", output] : [];
+            Assert.Equal(1, CliApp.Run([command, _copy, "--results", results, .. options], TextWriter.Null, error));
+            Assert.Contains("2 行目", error.ToString());
+            Assert.Contains("4 列", error.ToString());
+            Assert.Contains("5 列", error.ToString());
+            Assert.False(File.Exists(output));
+        }
+    }
+
+    [Theory]
+    [InlineData("business/use-cases/order-fulfillment.yaml", "business/use-cases/sales/order-fulfillment.yaml")]
+    [InlineData("business/use-cases/order-fulfillment.yaml", "business/mistake/order-fulfillment.yaml")]
+    [InlineData("systems/order-sys/use-cases/register-order.yaml", "systems/order-sys/use-cases/sales/register-order.yaml")]
+    public void MisplacedModelFilesCannotSilentlyReduceCoverage(string source, string target)
+    {
+        var destination = Path.Combine(_copy, target);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Move(Path.Combine(_copy, source), destination);
+        using var error = new StringWriter();
+        Assert.Equal(1, CliApp.Run(["validate", _copy, "--strict", "--prime-paths"], TextWriter.Null, error));
+        Assert.Contains(target, error.ToString());
+        Assert.Contains("配置", error.ToString());
+        Assert.Equal(1, CliApp.Run(["export-tests", _copy, "-o", Path.Combine(_work.FullName, "bad.csv")], TextWriter.Null, error));
+    }
+
+    [Fact]
+    public void EvenAnEntirelyMissingInputExampleIsVisibleOnSubmit()
+    {
+        const string file = "systems/order-sys/use-cases/register-order.yaml";
+        var yaml = File.ReadAllText(Path.Combine(_copy, file));
+        var first = yaml.IndexOf("    inputs:", StringComparison.Ordinal);
+        Replace(file, yaml[first..yaml.IndexOf("    expected:", first, StringComparison.Ordinal)], "");
+        var html = Export(_copy, _original);
+        var scenario = PageHtml(html, "/systems/order-sys/use-cases/register-order/scenarios/register-happy");
+        Assert.Contains("商品コード：必須の入力例がありません", scenario);
+        Assert.Contains("数量：必須の入力例がありません", scenario);
+        Assert.Contains("単価：必須の入力例がありません", scenario);
+        Assert.DoesNotContain("必須の入力例がありません", PageHtml(html,
+            "/systems/order-sys/use-cases/register-order/scenarios/register-validation-recovery"));
+    }
+
+    [Fact]
+    public void RequiredInputChangesAffectSubmitButNotCancelOrOptionalFields()
+    {
+        const string screen = "systems/order-sys/ui/order-portal/order-form.yaml";
+        Replace(screen, "  - id: submit-button", "  - { id: approval-code, name: 承認コード, kind: input, required: false }\n  - id: submit-button");
+        var passed = Path.GetFullPath(Path.Combine(_original, "..", "results", "order-management-passed.json"));
+        Assert.Contains("20 / 20 件合格", PageHtml(Export(_copy, _original, "--results", passed), "/"));
+        Replace(screen, "required: false", "required: true");
+        var html = Export(_copy, _original, "--results", passed);
+        Assert.Contains("17 / 20 件合格", PageHtml(html, "/"));
+        var review = PageHtml(html, "/review");
+        Assert.Contains("承認コード", review);
+        Assert.Contains("?case=register-happy", review);
+        Assert.DoesNotContain("?case=register-cancel", review);
+        var csv = Path.Combine(_work.FullName, "tests.csv");
+        Assert.Equal(0, CliApp.Run(["export-tests", _copy, "-o", csv], TextWriter.Null, TextWriter.Null));
+        Assert.Contains("承認コード：必須の入力例がありません", File.ReadAllText(csv));
+        Assert.Equal(1, CliApp.Run(["validate", _copy, "--strict"], TextWriter.Null, TextWriter.Null));
+        Assert.Equal(1, CliApp.Run(["verify-tests", _copy, "--results", passed], TextWriter.Null, TextWriter.Null));
+    }
+
+    [Fact]
     public void RuleComparisonShowsOnlyReferencedCasesAndTheirStaleResults()
     {
         Replace("business/tasks/credit-check.yaml", "既存, 取引中, 100万円未満", "既存, 取引中, 90万円未満");

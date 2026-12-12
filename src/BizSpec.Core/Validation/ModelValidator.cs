@@ -1013,7 +1013,7 @@ public sealed partial class ModelValidator
                         }
                     }
 
-                    var screenSteps = ScenarioInputAnalyzer.ScreenSteps(sc, context.GetUiGraph(ui), inputAnalysis);
+                    var screenSteps = context.GetScreenSteps(sc, ui);
                     if (screenSteps is not null)
                     {
                         foreach (var step in screenSteps)

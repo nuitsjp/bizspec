@@ -83,6 +83,7 @@ items:
   - id: submit-button
     name: 登録
     kind: action
+    submits: true
     control: ボタン
     transitions: [tr-submit-ok, tr-submit-err]
   - id: cancel-button

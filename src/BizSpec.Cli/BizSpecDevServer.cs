@@ -160,9 +160,9 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             return Results.Bytes(jsonBytes, "application/json; charset=utf-8");
         });
 
-        app.MapGet("/api/export", () =>
+        app.MapGet("/api/export", async (CancellationToken ct) =>
         {
-            var (result, _, _, _) = GetState();
+            var result = await ReadForExportAsync(ct);
             if (!result.IsValid || result.Model is null)
             {
                 return Results.Problem("有効な論理モデルがないため単一 HTML を書き出せません。", statusCode: 400);
@@ -173,9 +173,9 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             return HtmlResponse(parts, $"{safeName}-spec.html");
         });
 
-        app.MapGet("/api/export-tests", () =>
+        app.MapGet("/api/export-tests", async (CancellationToken ct) =>
         {
-            var (result, _, _, _) = GetState();
+            var result = await ReadForExportAsync(ct);
             if (!result.IsValid || result.Model is null)
             {
                 return Results.Problem("有効な論理モデルがないためテストケース CSV を書き出せません。", statusCode: 400);
@@ -355,6 +355,15 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         if (!IsAllowedLoopbackHost(uri.Host)) return false;
         if (requestHost.Port.HasValue && uri.Port != requestHost.Port.Value) return false;
         return true;
+    }
+
+    // 外部編集直後はファイル監視の通知自体が届いていない場合がある。
+    // 画面を更新せず、保存と排他して取得した検証済みの内容から書き出す。
+    private async Task<ValidationResult> ReadForExportAsync(CancellationToken ct)
+    {
+        await _reloadLock.WaitAsync(ct);
+        try { return YamlModelValidator.LoadAndValidate(_modelDir); }
+        finally { _reloadLock.Release(); }
     }
 
     private (ValidationResult Result, BizSpecModel? LastValid, ModelAnalysisContext? LastValidAnalysis, string Revision) GetState()

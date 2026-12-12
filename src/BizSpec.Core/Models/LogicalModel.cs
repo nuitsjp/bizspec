@@ -341,6 +341,7 @@ public sealed class ScreenItem
     public string? Type { get; set; }
     public string? Length { get; set; }
     public bool? Required { get; set; }
+    public bool? Submits { get; set; }
     public string? Initial { get; set; }
     public List<ItemValidation> Validations { get; set; } = [];
     public List<string> Transitions { get; set; } = [];

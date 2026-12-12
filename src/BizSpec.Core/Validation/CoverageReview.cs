@@ -50,6 +50,14 @@ internal sealed class CoverageReview
             CoveredOutcomes += report.CoveredOutcomes;
             foreach (var outcome in report.Outcomes.Where(o => !o.Covered))
                 Uncovered.Add(new("作業結果", suite.Name, suite.SpecRoute, outcome.OutcomeName, outcome.OutcomeId));
+            if (suite is SystemTests system && context.ResolveUi(system.System, system.UseCase) is { } ui)
+            {
+                foreach (var scenario in system.UseCase.Scenarios)
+                    foreach (var step in context.GetScreenSteps(scenario, ui) ?? [])
+                        foreach (var item in step.MissingRequiredInputs)
+                            Uncovered.Add(new("必須入力", scenario.Name, $"{suite.SpecRoute}/scenarios/{scenario.Id}",
+                                $"手順 {step.Step + 1} の「{item.Name}」に入力例がありません。", $"{step.Step + 1}/{item.Id}"));
+            }
         }
 
         foreach (var sys in model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal))

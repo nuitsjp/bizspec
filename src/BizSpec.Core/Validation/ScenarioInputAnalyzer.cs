@@ -23,6 +23,7 @@ public sealed record ScenarioScreenStep(
 {
     /// <summary>遷移先が全画面共通（"*"）か、その時点の画面と同じなら true。</summary>
     public bool StaysOnScreen => Transition.To == "*" || string.Equals(Transition.To, ScreenId, StringComparison.Ordinal);
+    public IReadOnlyList<ScreenItem> MissingRequiredInputs { get; init; } = [];
 }
 
 public sealed record ScenarioInputAnalysis(IReadOnlyList<ResolvedScenarioInput> Inputs, IReadOnlyList<string> Errors);
@@ -189,16 +190,24 @@ public static class ScenarioInputAnalyzer
         {
             var id = scenario.Path[step];
             var screenId = screens[step];
-            IReadOnlyList<ScreenItem> operations = screenId is not null
-                && uiGraph.SpecIndexByScreenId.TryGetValue(screenId, out var specIndex)
-                && specIndex.OperationsByTransitionId.TryGetValue(id, out var ops)
-                ? ops
-                : [];
+            var spec = screenId is null ? null : uiGraph.SpecIndexByScreenId.GetValueOrDefault(screenId);
+            var operations = spec?.OperationsByTransitionId.GetValueOrDefault(id) ?? [];
             IReadOnlyList<ResolvedScenarioInput> stepInputs = inputsByStep is not null
                 && inputsByStep.TryGetValue(step, out var inps)
                 ? inps
                 : [];
-            steps[step] = new ScenarioScreenStep(step, uiGraph.TransitionsById[id], screenId, stepInputs, operations);
+            // 送信の指定がなければ、入力例のある操作で照合する。意図した空欄も入力例に含む。
+            var submits = operations.Any(item => item.Submits == true)
+                || stepInputs.Count > 0 && !operations.Any(item => item.Submits == false);
+            var missing = submits && spec is not null
+                ? spec.ItemsById.Values.Where(item => item.Required == true)
+                    .ExceptBy(stepInputs.Select(input => input.Item.Id), item => item.Id)
+                    .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray()
+                : [];
+            steps[step] = new ScenarioScreenStep(step, uiGraph.TransitionsById[id], screenId, stepInputs, operations)
+            {
+                MissingRequiredInputs = missing,
+            };
         }
         return steps;
     }

@@ -33,6 +33,7 @@ internal sealed class ModelAnalysisContext
     private readonly Dictionary<BusinessTask, ServiceFlowGraph> _manualProcessGraphs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemUseCase, ServiceFlowGraph> _serviceGraphs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UserInterface, UiFlowGraph> _uiGraphs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SystemScenario, IReadOnlyList<ScenarioScreenStep>?> _screenSteps = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, UserInterface> _uisById;
     private readonly Dictionary<BusinessScenario, ScenarioFlowAnalysis> _businessAnalyses = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemScenario, ScenarioFlowAnalysis> _systemAnalyses = new(ReferenceEqualityComparer.Instance);
@@ -242,6 +243,16 @@ internal sealed class ModelAnalysisContext
             _uiCoverage[ui] = result;
         }
         return result;
+    }
+
+    public IReadOnlyList<ScenarioScreenStep>? GetScreenSteps(SystemScenario scenario, UserInterface ui)
+    {
+        if (!_screenSteps.TryGetValue(scenario, out var steps))
+        {
+            steps = ScenarioInputAnalyzer.ScreenSteps(scenario, GetUiGraph(ui), AnalyzeScenarioInputs(scenario, ui));
+            _screenSteps.Add(scenario, steps);
+        }
+        return steps;
     }
 
     public CoverageReview GetCoverageReview() => _coverageReview ??= new CoverageReview(this);

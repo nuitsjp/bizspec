@@ -121,7 +121,7 @@ public static class TestResultVerifier
         if (rows.Count == 0)
             throw new InvalidDataException("CSV ファイルにヘッダー行がありません。");
 
-        var header = rows[0];
+        var header = rows[0].Fields;
         var idCol = FindColumn(header, "id", "テストケースID");
         var statusCol = FindColumn(header, "status", "結果");
         var noteCol = FindColumn(header, "note", "備考");
@@ -136,19 +136,19 @@ public static class TestResultVerifier
         var entries = new List<TestResultEntry>();
         for (var r = 1; r < rows.Count; r++)
         {
-            var row = rows[r];
-            if (row.All(string.IsNullOrWhiteSpace)) continue;
-
-            var lineNo = r + 1;
-            var id = idCol < row.Count ? row[idCol].Trim() : "";
-            var statusText = statusCol < row.Count ? row[statusCol].Trim() : "";
-            var note = noteCol >= 0 && noteCol < row.Count ? row[noteCol].Trim() : null;
+            var (lineNo, row) = rows[r];
+            if (row.Count == 1 && string.IsNullOrWhiteSpace(row[0])) continue;
+            if (row.Count != header.Count)
+                throw new InvalidDataException($"CSV {lineNo} 行目は {row.Count} 列です。見出しと同じ {header.Count} 列にしてください。");
+            var id = row[idCol].Trim();
+            var statusText = row[statusCol].Trim();
+            var note = noteCol >= 0 ? row[noteCol].Trim() : null;
 
             if (string.IsNullOrWhiteSpace(id))
                 throw new InvalidDataException($"CSV {lineNo} 行目の id が空です。");
 
             var status = ParseStatus(statusText, $"CSV {lineNo} 行目");
-            var fingerprint = fingerprintCol < row.Count ? row[fingerprintCol] : null;
+            var fingerprint = row[fingerprintCol];
             entries.Add(new TestResultEntry(id, status, string.IsNullOrWhiteSpace(note) ? null : note, lineNo,
                 ParseFingerprint(fingerprint, $"CSV {lineNo} 行目")));
         }
@@ -261,14 +261,16 @@ public static class TestResultVerifier
         return found;
     }
 
-    private static List<List<string>> ReadCsvRows(string text)
+    private static List<(int Line, List<string> Fields)> ReadCsvRows(string text)
     {
-        var rows = new List<List<string>>();
+        var rows = new List<(int, List<string>)>();
         var row = new List<string>();
         var field = new StringBuilder();
         var inQuotes = false;
+        var line = 1;
+        var start = line;
 
-        for (var i = 0; i < text.Length; i++)
+        for (var i = text.StartsWith('\uFEFF') ? 1 : 0; i < text.Length; i++)
         {
             var ch = text[i];
             if (inQuotes)
@@ -282,18 +284,23 @@ public static class TestResultVerifier
                     }
                     else
                     {
+                        if (i + 1 < text.Length && text[i + 1] is not (',' or '\r' or '\n'))
+                            throw new InvalidDataException($"CSV {line} 行目の閉じ引用符の後に余分な文字があります。");
                         inQuotes = false;
                     }
                 }
                 else
                 {
+                    if (ch == '\n' || ch == '\r' && (i + 1 == text.Length || text[i + 1] != '\n')) line++;
                     field.Append(ch);
                 }
                 continue;
             }
 
-            if (ch == '"' && field.Length == 0)
+            if (ch == '"')
             {
+                if (field.Length != 0)
+                    throw new InvalidDataException($"CSV {line} 行目の引用符はフィールドの先頭に置いてください。");
                 inQuotes = true;
             }
             else if (ch == ',')
@@ -306,7 +313,8 @@ public static class TestResultVerifier
                 if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
                 row.Add(field.ToString());
                 field.Clear();
-                rows.Add(row);
+                rows.Add((start, row));
+                start = ++line;
                 row = [];
             }
             else
@@ -316,12 +324,12 @@ public static class TestResultVerifier
         }
 
         if (inQuotes)
-            throw new InvalidDataException("CSV の引用符が閉じられていません。");
+            throw new InvalidDataException($"CSV {start} 行目の引用符が閉じられていません。");
 
         if (field.Length > 0 || row.Count > 0)
         {
             row.Add(field.ToString());
-            rows.Add(row);
+            rows.Add((start, row));
         }
 
         return rows;

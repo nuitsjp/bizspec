@@ -67,8 +67,7 @@ internal static class TestCaseDeriver
             if (ui is not null)
             {
                 var graph = context.GetUiGraph(ui);
-                var inputAnalysis = context.AnalyzeScenarioInputs(sc, ui);
-                var screenSteps = ScenarioInputAnalyzer.ScreenSteps(sc, graph, inputAnalysis);
+                var screenSteps = context.GetScreenSteps(sc, ui);
                 steps = DeriveUserSteps(graph, screenSteps).ToArray();
                 path = screenSteps?.Select(step => new
                 {
@@ -81,7 +80,7 @@ internal static class TestCaseDeriver
                         input.Value,
                         Violates = input.Violates?.Id,
                         input.ViolatedMessage,
-                    }),
+                    }).Concat<object>(step.MissingRequiredInputs.Select(item => new { Missing = Item(item) })),
                 }) ?? Enumerable.Empty<object>();
             }
             else
@@ -279,6 +278,8 @@ internal static class TestCaseDeriver
                     responses.Add($"メッセージ「{x.ViolatedMessage.Text}」を表示する");
                 }
             }
+            foreach (var missing in step.MissingRequiredInputs)
+                inputLines.Add($"{missing.Name}：必須の入力例がありません");
             responses.Add(step.StaysOnScreen ? "現在画面を維持" : $"遷移先：{ScreenName(step.Transition.To)}");
 
             yield return new DerivedTestStep(

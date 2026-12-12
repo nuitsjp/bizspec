@@ -101,6 +101,21 @@ public sealed class TestResultVerificationTests
     }
 
     [Fact]
+    public void CsvKeepsQuotedNewlinesAndReportsPhysicalLineOfBadRecord()
+    {
+        var hash = new string('a', 64);
+        var csv = $"id,fingerprint,note,status\r\na,{hash},\"前回,\r\n\"\"passed\"\"\",failed\r\n";
+        var row = Assert.Single(TestResultVerifier.ParseCsv(csv));
+        Assert.Equal("前回,\r\n\"passed\"", row.Note);
+        Assert.Equal(TestExecutionStatus.Failed, row.Status);
+        foreach (var tail in new[] { "前回,passed,failed", "passed", "前\"回,passed", "\"前回\"末尾,passed", "\"未完,passed" })
+        {
+            var error = Assert.Throws<InvalidDataException>(() => TestResultVerifier.ParseCsv(csv + $"b,{hash},{tail}"));
+            Assert.Contains("4 行目", error.Message);
+        }
+    }
+
+    [Fact]
     public void ResultJsonRejectsAnOverwrittenFailure()
     {
         var input = $$"""

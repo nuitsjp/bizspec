@@ -905,6 +905,9 @@
         "no_transition": {
           "$ref": "#/$defs/text"
         },
+        "submits": {
+          "type": "boolean"
+        },
         "description": {
           "type": "string"
         },
@@ -960,6 +963,7 @@
           "else": {
             "properties": {
               "transitions": false,
+              "submits": false,
               "no_transition": false
             }
           }
