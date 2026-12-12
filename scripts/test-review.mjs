@@ -7,6 +7,50 @@ import { dll, withViewer } from "./viewer-session.mjs";
 
 const source = "examples/order-management";
 
+async function searchFromMenu(page, url) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url + "#/");
+  await page.locator("[data-menu]").click();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.insertText("受注");
+  await page.keyboard.press("ArrowDown");
+  const first = page.locator("[data-results] a").first();
+  return first.evaluate(a => {
+    const rect = a.getBoundingClientRect();
+    return a === document.activeElement && document.querySelector("[data-menu]").ariaExpanded === "false" &&
+      a.contains(document.elementFromPoint(rect.left + 12, rect.top + 16));
+  });
+}
+
+async function primePaths(page, base, offline) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + "/#/");
+  await page.locator('.view.is-active .coverage-strip a', { hasText: "未評価" }).click();
+  const tab = page.context().waitForEvent("page");
+  await page.locator(".view.is-active .review-action").click();
+  const live = await tab;
+  try {
+    await live.locator('[data-dev-status][data-state=live]').waitFor({ state: "attached" });
+    const link = await live.locator(".export-btn.primary").getAttribute("href");
+    if (!link.includes("prime-paths=1")) throw new Error("Export would lose the selected path analysis");
+    await page.goto(offline + "#/review?anchor=prime-paths");
+    for (const view of [live, page]) {
+      const active = view.locator(".view.is-active");
+      await active.locator('[data-anchor="prime-paths"]:focus').waitFor();
+      if (!(await active.innerText()).includes("19 / 20")) throw new Error("Expected one missing prime path");
+      await active.locator(".prime-gap summary").click();
+      if (await view.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1))
+        throw new Error("Prime path overflow");
+      await active.locator(".prime-gap a").click();
+      for (const id of ["t-approval-approved", "t-stock-shortage"])
+        await active.locator('[data-tid="' + id + '"].diagram-linked-transition').first().waitFor({ state: "attached" });
+    }
+  } finally {
+    await live.close();
+  }
+  return true;
+}
+
 async function mobile(page, base) {
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   await page.setViewportSize({ width: 390, height: 844 });
@@ -118,6 +162,7 @@ await withViewer(source, ({ base, run, work }) => {
   execFileSync("dotnet", [dll, "export", source, "--baseline", path.join(work, "model"),
     "--results", "examples/results/order-management-mixed.csv", "-o", out], { windowsHide: true });
   assert.equal(run(distribution, pathToFileURL(out).href), true);
+  for (const url of [base, pathToFileURL(out).href]) assert.equal(run(searchFromMenu, url), true);
   console.log("Offline comparison, linked rules, full-text search, test results and object references passed.");
 }, model => {
   const flow = path.join(model, "business/use-cases/order-fulfillment.yaml");
@@ -128,4 +173,15 @@ await withViewer(source, ({ base, run, work }) => {
   const rules = path.join(model, "business/tasks/credit-check.yaml");
   writeFileSync(rules, readFileSync(rules, "utf8").replace("100万円未満", "90万円未満")
     .replace("この受注は自動与信審査に進まない。", "審査前に受付を終了する。"));
+});
+
+await withViewer(source, ({ base, run, work, model }) => {
+  const out = path.join(work, "extended.html");
+  execFileSync("dotnet", [dll, "export", model, "--prime-paths", "-o", out], { windowsHide: true });
+  assert.equal(run(primePaths, base, pathToFileURL(out).href), true);
+  console.log("Live and offline prime paths and keyboard search from the mobile menu passed.");
+}, model => {
+  const flow = path.join(model, "business/use-cases/order-fulfillment.yaml");
+  const text = readFileSync(flow, "utf8");
+  writeFileSync(flow, text.replace(/  - id: shortage-after-approval[\s\S]*?(?=  - id: register-cancelled)/, ""));
 });

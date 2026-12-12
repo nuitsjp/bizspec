@@ -185,6 +185,11 @@ public sealed class PathEvaluationTests
             using var errors = new StringWriter();
             Assert.Equal(1, CliApp.Run(["validate", root, "--prime-paths"], TextWriter.Null, errors));
             Assert.Contains("経路探索が上限", errors.ToString());
+            var html = Path.Combine(root, "report.html");
+            Assert.Equal(0, CliApp.Run(["export", root, "--prime-paths", "-o", html], TextWriter.Null, errors));
+            var review = ViewerHtml.PageHtml(File.ReadAllText(html), "/review");
+            Assert.Contains("探索上限に到達", review);
+            Assert.DoesNotContain("対象の長い経路はすべて", review);
         }
         finally
         {

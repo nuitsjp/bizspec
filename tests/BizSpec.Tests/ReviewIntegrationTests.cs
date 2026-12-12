@@ -138,6 +138,35 @@ public sealed class ReviewIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void PrimePathsIsOnlyAnHtmlFlagAndCannotReplaceAnOutputPath()
+    {
+        Assert.Equal(2, CliApp.Run(["export", _copy, "-o", "--prime-paths", "path.html"], TextWriter.Null, TextWriter.Null));
+        Assert.Equal(2, CliApp.Run(["export-tests", _copy, "--prime-paths"], TextWriter.Null, TextWriter.Null));
+    }
+
+    [Fact]
+    public void ExtendedReviewShowsAnUncoveredPathEvenWhenAllPairsPass()
+    {
+        const string file = "business/use-cases/order-fulfillment.yaml";
+        var yaml = File.ReadAllText(Path.Combine(_copy, file));
+        Replace(file, yaml[yaml.IndexOf("  - id: shortage-after-approval", StringComparison.Ordinal)..
+            yaml.IndexOf("  - id: register-cancelled", StringComparison.Ordinal)], "");
+        var regular = PageHtml(Export(_copy, _original), "/review");
+        Assert.Contains("長い経路（プライムパス） · 未評価", regular);
+        Assert.Contains("--prime-paths", regular);
+        var html = Export(_copy, _original, "--prime-paths");
+        Assert.Contains("19 / 20", PageHtml(html, "/"));
+        Assert.Contains("19 / 20", PageHtml(html, "/tests"));
+        var review = PageHtml(html, "/review");
+        Assert.Contains("通常検査で未確認の項目（0 件）", review);
+        Assert.Contains("未確認の経路は 1 件", review);
+        Assert.Contains("長い経路 1 件", review);
+        Assert.Contains("t-approval-approved", review);
+        Assert.Contains("t-stock-shortage", review);
+        Assert.DoesNotContain("class=\"review-action\"", review);
+    }
+
+    [Fact]
     public void LayoutOnlyChangeDoesNotRequireRunningTestsAgain()
     {
         Replace("layouts/screens.yaml", "x: 83.11", "x: 76.00");

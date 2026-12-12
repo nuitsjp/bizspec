@@ -7,11 +7,18 @@ items:
     control: 表
     description: 警告と情報を種類、対象、内容で示す。対象を選ぶと該当する仕様の箇所を開く。
   - id: uncovered
-    name: シナリオで未確認の項目
+    name: 通常検査で未確認の項目
     kind: display
     control: 表
     object: coverage-report
     description: 確認していない遷移、連続する2遷移、作業結果、入力チェック、判断規則を示す。対象を選ぶと該当箇所を開く。
+  - id: prime-paths
+    name: 長い経路の検査
+    kind: action
+    control: リンク
+    object: coverage-report
+    description: ライブ画面では別タブで検査できる。検査後は未確認の経路を展開して、通る順に遷移を確認できる。
+    transitions: [tr-nav-review]
   - id: path-suggestions
     name: シナリオ経路の候補
     kind: display

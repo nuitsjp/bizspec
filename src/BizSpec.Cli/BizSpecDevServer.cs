@@ -29,7 +29,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     private readonly record struct SseClient(Channel<string> Channel, string? ClientId);
 
     private readonly string _modelDir;
-    private readonly SingleFileHtmlBuilder _builder = new();
+    private readonly bool _primePaths;
     private readonly YamlTextPatcher _patcher = new();
     private readonly ClassDiagramLayoutPatcher _layoutPatcher = new();
 
@@ -46,8 +46,8 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     private readonly Lock _renderLock = new();
     private string _revision = Guid.NewGuid().ToString("N");
     private sealed record Rendered(string Revision, ViewerDocument Document);
-    private Rendered? _currentPages;
-    private Rendered? _previousPages;
+    private readonly PageCache _standard = new(false);
+    private readonly PageCache _extended = new(true);
 
     private WebApplication? _app;
     private FileSystemWatcher? _watcher;
@@ -59,8 +59,9 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     public string Url { get; private set; } = "";
 
-    public BizSpecDevServer(string modelDir)
+    public BizSpecDevServer(string modelDir, bool primePaths = false)
     {
+        _primePaths = primePaths;
         _modelDir = Path.GetFullPath(modelDir);
         _latest = YamlModelValidator.LoadAndValidate(_modelDir);
         if (_latest.IsValid)
@@ -120,7 +121,9 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             await next();
         });
 
-        app.MapGet("/", () => HtmlResponse(GetOrBuildDevDocument()));
+        PageCache Mode(HttpRequest request) =>
+            _primePaths || request.Query["prime-paths"] == "1" ? _extended : _standard;
+        app.MapGet("/", (HttpRequest request) => HtmlResponse(GetOrBuildDevDocument(Mode(request))));
 
         app.MapGet("/favicon.ico", () => Results.NoContent());
 
@@ -156,11 +159,11 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         app.MapGet("/api/snapshot", (HttpContext ctx) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
-            var jsonBytes = GetOrBuildSnapshotBytes(ctx.Request.Query["since"].FirstOrDefault());
+            var jsonBytes = GetOrBuildSnapshotBytes(Mode(ctx.Request), ctx.Request.Query["since"].FirstOrDefault());
             return Results.Bytes(jsonBytes, "application/json; charset=utf-8");
         });
 
-        app.MapGet("/api/export", async (CancellationToken ct) =>
+        app.MapGet("/api/export", async (HttpRequest request, CancellationToken ct) =>
         {
             var result = await ReadForExportAsync(ct);
             if (!result.IsValid || result.Model is null)
@@ -168,7 +171,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
                 return Results.Problem("有効な論理モデルがないため単一 HTML を書き出せません。", statusCode: 400);
             }
             var target = result.Model;
-            var parts = _builder.ExportParts(target, result.Analysis);
+            var parts = Mode(request).Builder.ExportParts(target, result.Analysis);
             var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
             return HtmlResponse(parts, $"{safeName}-spec.html");
         });
@@ -256,13 +259,24 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     // Keep the current and previous revision. A client that missed an update receives a complete
     // document, never a patch against a different set of pages.
-    private ViewerDocument Pages(BizSpecModel model, ModelAnalysisContext analysis, string revision)
+    private sealed class PageCache(bool primePaths)
     {
-        if (_currentPages?.Revision == revision) return _currentPages.Document;
-        var pages = _builder.BuildPages(model, isDevMode: true, analysis);
-        _previousPages = _currentPages;
-        _currentPages = new(revision, pages);
-        return pages;
+        public SingleFileHtmlBuilder Builder { get; } = new(primePaths);
+        private Rendered? _current;
+        private Rendered? _previous;
+
+        public ViewerDocument Pages(BizSpecModel model, ModelAnalysisContext analysis, string revision)
+        {
+            if (_current?.Revision == revision) return _current.Document;
+            var pages = Builder.BuildPages(model, isDevMode: true, analysis);
+            _previous = _current;
+            _current = new(revision, pages);
+            return pages;
+        }
+
+        public ViewerDocument? Find(string? revision) =>
+            revision == _current?.Revision ? _current?.Document :
+            revision == _previous?.Revision ? _previous?.Document : null;
     }
 
     private static IResult HtmlResponse(IEnumerable<string> parts, string? fileName = null) =>
@@ -272,24 +286,24 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             foreach (var part in parts) await writer.WriteAsync(part);
         }, "text/html; charset=utf-8", fileName);
 
-    private IEnumerable<string> GetOrBuildDevDocument()
+    private IEnumerable<string> GetOrBuildDevDocument(PageCache cache)
     {
         lock (_renderLock)
         {
             var (result, model, analysis, revision) = GetState();
             if (model is null) return [BuildErrorOnlyPage(result, revision)];
-            var pages = Pages(model, analysis!, revision);
+            var pages = cache.Pages(model, analysis!, revision);
             return SingleFileHtmlBuilder.WrapShell(model.Manifest.Name, pages, true, result, model, revision);
         }
     }
 
-    private byte[] GetOrBuildSnapshotBytes(string? since)
+    private byte[] GetOrBuildSnapshotBytes(PageCache cache, string? since)
     {
         lock (_renderLock)
         {
             var (result, model, analysis, revision) = GetState();
-            var pages = result.IsValid ? Pages(model!, analysis!, revision) : null;
-            var previous = since == revision ? pages : since == _previousPages?.Revision ? _previousPages?.Document : null;
+            var pages = result.IsValid ? cache.Pages(model!, analysis!, revision) : null;
+            var previous = cache.Find(since);
             var diagModel = result.Model ?? model;
             return JsonSerializer.SerializeToUtf8Bytes(new
             {

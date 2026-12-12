@@ -67,14 +67,14 @@ public static partial class CliApp
     private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr) =>
         RunExportCore(
             args, stdout, stderr,
-            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>] [--results <file.json|.csv>] [--baseline <model-dir>]",
+            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>] [--results <file.json|.csv>] [--baseline <model-dir>] [--prime-paths]",
             description: "論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。",
             defaultOutput: Path.Combine("out", "spec.html"),
             what: "単一 HTML 仕様書",
             loadImages: true,
             write: (model, analysis, file, results, baseline) =>
-                new SingleFileHtmlBuilder().ExportToFile(model, file, analysis, results, baseline),
-            allowComparison: true);
+                new SingleFileHtmlBuilder(args.Contains("--prime-paths")).ExportToFile(model, file, analysis, results, baseline),
+            allowReview: true);
 
     private static int RunExportTests(string[] args, TextWriter stdout, TextWriter stderr) =>
         RunExportCore(
@@ -228,7 +228,7 @@ public static partial class CliApp
         string what,
         bool loadImages,
         Action<BizSpecModel, ModelAnalysisContext, string, TestVerificationReport?, ModelAnalysisContext?> write,
-        bool allowComparison = false,
+        bool allowReview = false,
         bool overwrite = true)
     {
         if (TryHandleHelp(args, stdout, usage, description))
@@ -243,7 +243,9 @@ public static partial class CliApp
         {
             var parts = args[i].Split('=', 2);
             var option = parts[0];
-            if (option is "-o" or "--output" || (allowComparison && option is "--results" or "--baseline"))
+            if (allowReview && args[i] == "--prime-paths")
+                continue;
+            if (option is "-o" or "--output" || (allowReview && option is "--results" or "--baseline"))
             {
                 var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
                 if (string.IsNullOrWhiteSpace(value) || value.StartsWith('-'))
@@ -318,13 +320,14 @@ public static partial class CliApp
 
     private static async Task<int> RunServeAsync(string[] args, TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
-        const string usage = "使い方: bizspec serve <model-dir> [--port <port>] [--no-open]";
+        const string usage = "使い方: bizspec serve <model-dir> [--port <port>] [--no-open] [--prime-paths]";
         if (TryHandleHelp(args, stdout, usage, "ライブ開発モード（ローカル HTTP サーバー＋YAML 監視＋UI 直接編集）を起動します。"))
             return 0;
 
         string? modelDir = null;
         int port = 0;
         bool openBrowser = true;
+        bool primePaths = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -344,6 +347,10 @@ public static partial class CliApp
                     stderr.WriteLine("オプション --port には 0〜65535 のポート番号を指定してください。");
                     return 2;
                 }
+            }
+            else if (args[i] == "--prime-paths")
+            {
+                primePaths = true;
             }
             else if (args[i] == "--no-open")
             {
@@ -366,7 +373,7 @@ public static partial class CliApp
             return 1;
         }
 
-        await using var server = new BizSpecDevServer(modelDir);
+        await using var server = new BizSpecDevServer(modelDir, primePaths);
         try
         {
             await server.StartAsync(port, ct);
@@ -490,8 +497,8 @@ public static partial class CliApp
         writer.WriteLine("  bizspec init [model-dir] [--schemas-dir <dir>] [--no-vscode]  最小モデル雛形・JSON Schema・VS Code設定を作成する");
         writer.WriteLine("  bizspec export-schemas [-o <output-dir>]                      埋め込み済みの JSON Schema 一式を書き出す（既定: schemas）");
         writer.WriteLine("  bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths]  構造と網羅状況を検証する");
-        writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open]            ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
-        writer.WriteLine("  bizspec export <model-dir> [-o <file.html>] [--results <file.json|.csv>] [--baseline <model-dir>]   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
+        writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open] [--prime-paths]   ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
+        writer.WriteLine("  bizspec export <model-dir> [-o <file.html>] [--results <file.json|.csv>] [--baseline <model-dir>] [--prime-paths]   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
         writer.WriteLine("  bizspec export-uml <model-dir> [--diagram <id>] [-o <file.xmi>]  UML 2.5.1 のモデルと図の配置を XMI に書き出す");
         writer.WriteLine("  bizspec render-uml <file.xmi> [--diagram <id>] [-o <file.svg>]  UML の XMI を検証して SVG に描画する");
         writer.WriteLine("  bizspec export-bpmn <model-dir> [--definitions <id>] [-o <file.bpmn>]  BPMN XML を座標付きで書き出す");

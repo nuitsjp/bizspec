@@ -2,7 +2,11 @@ using BizSpec.Core.Models;
 
 namespace BizSpec.Core.Validation;
 
-internal sealed record PrimePath(string Target, string[] Path, bool Covered);
+internal sealed record PrimePath(string Target, string[] Path, bool Covered)
+{
+    internal required string Route { get; init; }
+    internal required IReadOnlyDictionary<string, string> Labels { get; init; }
+}
 internal sealed record PathSuggestion(string Target, string SourceFile, List<string> Path, string? Outcome)
 {
     internal required TestSuite Suite { get; init; }
@@ -16,6 +20,7 @@ internal sealed partial class PathEvaluation
     private sealed record Edge(string Id, string From, string To);
 
     public List<PrimePath> PrimePaths { get; } = [];
+    internal bool IncludesPrimePaths { get; private init; }
     public int UncoveredPrimePaths => PrimePaths.Count(p => !p.Covered);
     public List<PathSuggestion> Suggestions { get; } = [];
     public List<MissingPath> Unresolved { get; } = [];
@@ -27,7 +32,7 @@ internal sealed partial class PathEvaluation
 
     public static PathEvaluation Evaluate(ModelAnalysisContext context, bool prime, bool suggest)
     {
-        var result = new PathEvaluation();
+        var result = new PathEvaluation { IncludesPrimePaths = prime };
         foreach (var suite in context.Tests.Suites)
         {
             if (result.LimitReached) return result;
@@ -47,7 +52,7 @@ internal sealed partial class PathEvaluation
             var traces = suite.Scenarios.Select(sc => parallel
                 ? Trace.Business(business!, (BusinessScenario)sc)
                 : new Trace(sc.Path)).ToList();
-            var required = result.Requirements(suite.Name, edges, report, traces, prime);
+            var required = result.Requirements(suite.Name, suite.SpecRoute, edges, report, traces);
             if (!suggest || required.Count == 0 || result.LimitReached) continue;
             if (parallel)
                 result.SuggestParallel(suite, business!, required, Exclusions(report));
@@ -78,7 +83,7 @@ internal sealed partial class PathEvaluation
                 var report = context.GetUiCoverage(sys, ui).Report.Coverage;
                 var traces = suites.SelectMany(s => s.Scenarios).SelectMany(sc => UiTraces(graph, sc.Path)).ToList();
                 var edges = ui.Transitions.Where(t => t.IsConcreteInterScreen).Select(t => new Edge(t.Id, t.From, t.To));
-                var required = result.Requirements(ui.Name, edges, report, traces, prime);
+                var required = result.Requirements(ui.Name, $"/systems/{sys.Id}/ui/{ui.Id}", edges, report, traces);
                 if (!suggest || required.Count == 0 || result.LimitReached) continue;
                 foreach (var suite in suites)
                 {
@@ -117,13 +122,19 @@ internal sealed partial class PathEvaluation
     private static HashSet<(string, string)> Exclusions(UseCaseCoverageReport report) =>
         report.Pairs.Where(p => p.Status == PairCoverageStatus.Excluded).Select(p => (p.FirstId, p.SecondId)).ToHashSet();
 
-    private List<string[]> Requirements(string target, IEnumerable<Edge> edges, UseCaseCoverageReport report,
-        List<Trace> traces, bool prime)
+    private List<string[]> Requirements(string target, string route, IEnumerable<Edge> edges, UseCaseCoverageReport report,
+        List<Trace> traces)
     {
         List<string[]> missing = report.UncoveredTransitions.Keys.Select(id => new[] { id }).ToList();
         foreach (var pair in report.Pairs.Where(p => p.Status == PairCoverageStatus.Uncovered))
             missing.Add([pair.FirstId, pair.SecondId]);
-        if (!prime) return missing;
+        if (!IncludesPrimePaths) return missing;
+        var labels = new Dictionary<string, string>(report.UncoveredTransitions, StringComparer.Ordinal);
+        foreach (var pair in report.Pairs)
+        {
+            labels.TryAdd(pair.FirstId, pair.FirstLabel);
+            labels.TryAdd(pair.SecondId, pair.SecondLabel);
+        }
         var excluded = Exclusions(report);
         var outgoing = edges.ToLookup(e => e.From);
         var incoming = edges.ToLookup(e => e.To);
@@ -154,7 +165,7 @@ internal sealed partial class PathEvaluation
                 if (!Spend(path.Length)) return missing;
                 var ids = path.Select(e => e.Id).ToArray();
                 var covered = traces.Any(t => t.Contains(ids));
-                PrimePaths.Add(new(target, ids, covered));
+                PrimePaths.Add(new(target, ids, covered) { Route = route, Labels = labels });
                 if (!covered && ids.Length > 2) missing.Add(ids);
             }
         }

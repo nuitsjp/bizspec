@@ -125,6 +125,12 @@ public sealed class CoverageReviewTests : IDisposable
         Assert.Empty(paths.GetProperty("unresolved").EnumerateArray());
         Assert.False(paths.GetProperty("limitReached").GetBoolean());
         Assert.Equal(0, Run("validate", "--prime-paths").Exit);
+        var file = Path.Combine(_dir.FullName, "review.html");
+        Assert.Equal(0, Run("export", "--prime-paths", "-o", file).Exit);
+        var reviewHtml = ViewerHtml.PageHtml(File.ReadAllText(file), "/review");
+        Assert.Contains("長い経路（プライムパス） · 2 / 4", reviewHtml);
+        Assert.Contains("未確認の経路は 2 件", reviewHtml);
+        Assert.Contains("#/business/tasks/review?path=", reviewHtml);
     }
 
     [Fact]
