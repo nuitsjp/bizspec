@@ -48,7 +48,7 @@ items:
     kind: action
     control: リンク付き集計
     object: coverage-report
-    description: 構造検証の結果、シナリオで未確認の件数、対象外と省略の件数を示す。選ぶと確認事項を開く。
+    description: 構造検証の結果、シナリオで未確認の件数、対象外と省略の件数を示す。長い経路の検査状況を選ぶと確認事項を開く。
     transitions: [tr-nav-review]
   - id: test-summary
     name: シナリオと実テスト

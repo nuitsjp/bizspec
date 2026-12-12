@@ -11,7 +11,7 @@ namespace BizSpec.Document;
 /// 全仕様書と BPMN/UML 図を 1 つの自己完結 HTML にまとめるビルダー。
 /// 配布モード（export）と開発モード（serve）の双方で同じ描画エンジンを共有する。
 /// </summary>
-public sealed partial class SingleFileHtmlBuilder
+public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
 {
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private static readonly JsonSerializerOptions CamelJsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -36,6 +36,7 @@ public sealed partial class SingleFileHtmlBuilder
         public TestVerificationReport? Results { get; init; }
         public required Dictionary<string, Execution> Executions { get; init; }
         public ModelChanges? Changes { get; init; }
+        public PathEvaluation? Paths { get; init; }
         public required bool IsDevMode { get; init; }
         public required IReadOnlyList<SystemDefinition> OrderedSystems { get; init; }
         public required Dictionary<string, SystemDefinition> SystemsById { get; init; }
@@ -214,7 +215,7 @@ public sealed partial class SingleFileHtmlBuilder
         return document;
     }
 
-    private static HtmlRenderContext BuildRenderContext(BizSpecModel model, bool isDevMode, ModelAnalysisContext? analysis,
+    private HtmlRenderContext BuildRenderContext(BizSpecModel model, bool isDevMode, ModelAnalysisContext? analysis,
         TestVerificationReport? results, ModelAnalysisContext? baseline)
     {
         if (analysis is null)
@@ -289,6 +290,8 @@ public sealed partial class SingleFileHtmlBuilder
             Results = results,
             Executions = IndexResults(results),
             Changes = baseline is null ? null : new ModelChanges(baseline, analysis),
+            Paths = primePaths || analysis.GetCoverageReview().Uncovered.Any(i => i.Kind is "単一遷移" or "連続2遷移")
+                ? PathEvaluation.Evaluate(analysis, primePaths, suggest: true) : null,
             Analysis = analysis,
             IsDevMode = isDevMode,
             OrderedSystems = orderedSystems,
@@ -312,7 +315,7 @@ public sealed partial class SingleFileHtmlBuilder
         return context;
     }
 
-    private static string RenderToolbar(bool isDevMode)
+    private string RenderToolbar(bool isDevMode)
     {
         const string search = """
             <header class="topbar">
@@ -324,7 +327,7 @@ public sealed partial class SingleFileHtmlBuilder
                 <div id="search-results" data-results hidden></div>
               </div>
             """;
-        const string controls = """
+        var controls = $$"""
             <button type="button" class="tools-toggle" data-tools aria-controls="dev-tools" aria-expanded="false">操作</button>
             <div class="dev-tools" id="dev-tools">
               <span class="dev-badge" data-dev-status role="status">接続中</span>
@@ -332,7 +335,7 @@ public sealed partial class SingleFileHtmlBuilder
               <button type="button" data-resume hidden>編集中の場所</button>
               <button type="button" class="edit-toggle" data-edit-toggle aria-pressed="false">文言を編集</button>
               <a class="export-btn" href="/api/export-tests" download>テストCSV</a>
-              <a class="export-btn primary" href="/api/export" download>仕様書を書き出す</a>
+              <a class="export-btn primary" href="/api/export{{(primePaths ? "?prime-paths=1" : "")}}" download>仕様書を書き出す</a>
             </div>
             """;
         return search + (isDevMode ? controls : "") + "</header>";

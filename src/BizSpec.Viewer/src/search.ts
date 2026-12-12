@@ -125,7 +125,10 @@ export function search() {
   input.setAttribute("aria-expanded", "true");
 }
 
-export function bindSearch() {
+export function bindSearch(closePanels: () => void) {
+  app.addEventListener("focusin", ev => {
+    if (ev.target === field()) closePanels();
+  });
   app.addEventListener("input", ev => {
     if (ev.target === field()) search();
   });
@@ -137,6 +140,7 @@ export function bindSearch() {
     const input = field();
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
       ev.preventDefault();
+      closePanels();
       input.focus();
       input.select();
       return;

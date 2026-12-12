@@ -55,7 +55,8 @@ public sealed partial class SingleFileHtmlBuilder
             Metric("判断規則確認", review.CoveredRules, review.TotalRules, review.ExcludedRules),
         ], firstColName: true));
 
-        sb.Append($"<h2>未確認の項目（{review.Uncovered.Count} 件）</h2>");
+        sb.Append($"<p><a href=\"#/review?anchor=prime-paths\">長い経路（プライムパス） · {PrimeStatus(ctx.Paths)} →</a></p>");
+        sb.Append($"<h2>通常検査で未確認の項目（{review.Uncovered.Count} 件）</h2>");
         if (review.Uncovered.Count > 0)
         {
             sb.Append(RenderTable(["種別", "対象", "確認する項目"], review.Uncovered.Select(e => new[]
@@ -65,7 +66,7 @@ public sealed partial class SingleFileHtmlBuilder
         }
         else
         {
-            sb.Append(review.Complete ? "<p>未確認の項目はありません。</p>" : "<p>評価対象がありません。</p>");
+            sb.Append(review.Complete ? "<p>通常検査の対象に未確認の項目はありません。</p>" : "<p>評価対象がありません。</p>");
         }
 
         foreach (var group in ctx.Analysis.Tests.Suites.GroupBy(s => s.Heading))

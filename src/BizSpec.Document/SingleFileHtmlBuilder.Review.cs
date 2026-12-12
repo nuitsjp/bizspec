@@ -99,13 +99,14 @@ public sealed partial class SingleFileHtmlBuilder
             $"情報 {ctx.Analysis.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Info)} 件", warnings == 0 ? "good" : "attention");
         var systemCases = ctx.Analysis.Tests.Suites.OfType<SystemTests>().Sum(suite => suite.Cases.Count);
         Metric("/tests", "シナリオ", $"{review.Scenarios} 件", $"業務 {review.Scenarios - systemCases} 件 · システム {systemCases} 件", "");
-        Metric("/review?anchor=uncovered", "シナリオで未確認", review.Product.TotalTransitions == 0 && open == 0 ? "評価対象なし" : $"{open} 件",
+        Metric("/review?anchor=uncovered", "通常検査で未確認", review.Product.TotalTransitions == 0 && open == 0 ? "評価対象なし" : $"{open} 件",
             $"対象外 {review.Excluded.Count} 件 · 省略 {review.Omissions.Count} 件", review.Complete ? "good" : "attention");
         if (results is null) Metric("/tests", "実テスト", "結果未取込", "テスト仕様を確認", "neutral");
         else Metric("/tests?anchor=executions", "実テスト",
             results.Expected.Count == 0 ? "対象なし" : $"{results.Passed.Count} / {results.Expected.Count} 件合格",
             results.IsSuccess ? "全件合格" : "結果の確認が必要です", results.IsSuccess ? "good" : "bad");
         sb.Append("</div>");
+        sb.Append(RenderCoverageStrip(ctx, review));
         if (ctx.Changes is { } changes)
             sb.Append($"<a class=\"change-link\" href=\"#/review?anchor=changes\"><strong>前版からの変更</strong><span>{ChangeSummary(changes)}</span><span aria-hidden=\"true\">→</span></a>");
         if (warnings > 0 || !review.Complete || results is { IsSuccess: false })
@@ -134,6 +135,70 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.Append("</section>").ToString();
     }
 
+    private static string PrimeStatus(PathEvaluation? paths) => paths switch
+    {
+        not { IncludesPrimePaths: true } => "未評価",
+        { LimitReached: true } => "探索上限に到達",
+        { PrimePaths.Count: 0 } => "対象なし",
+        _ => $"{paths.PrimePaths.Count - paths.UncoveredPrimePaths} / {paths.PrimePaths.Count}",
+    };
+
+    private static string RenderCoverageStrip(HtmlRenderContext ctx, CoverageReview review)
+    {
+        var sb = new StringBuilder("<section class=\"coverage-strip\" aria-label=\"シナリオで確認した範囲\">");
+        void Count(string label, int covered, int total)
+        {
+            var text = total == 0 ? "対象なし" : $"{covered} / {total}";
+            var tone = total == 0 ? "neutral" : covered == total ? "good" : "attention";
+            sb.Append($"<a class=\"{tone}\" href=\"#/tests\"><span>{label}</span><strong>{text}</strong></a>");
+        }
+        var product = review.Product;
+        Count("遷移", product.CoveredTransitions, product.TotalTransitions);
+        Count("連続する2遷移", product.CoveredPairs, product.EffectiveTotalPairs);
+        Count("作業結果", review.CoveredOutcomes, review.TotalOutcomes);
+        Count("入力チェック", review.CoveredChecks, review.TotalChecks);
+        Count("判断規則", review.CoveredRules, review.TotalRules);
+        var tone = ctx.Paths switch
+        {
+            not { IncludesPrimePaths: true } => "neutral",
+            { LimitReached: true } or { UncoveredPrimePaths: > 0 } => "attention",
+            { PrimePaths.Count: 0 } => "neutral",
+            _ => "good",
+        };
+        sb.Append($"<a class=\"{tone}\" href=\"#/review?anchor=prime-paths\"><span>長い経路 ↗</span><strong>{PrimeStatus(ctx.Paths)}</strong></a>");
+        return sb.Append("</section>").ToString();
+    }
+
+    private static string RenderPrimePaths(HtmlRenderContext ctx)
+    {
+        var sb = new StringBuilder($"<h2 data-anchor=\"prime-paths\">長い経路（プライムパス） · {PrimeStatus(ctx.Paths)}</h2>");
+        if (ctx.Paths is not { IncludesPrimePaths: true } paths)
+        {
+            sb.Append("<p>通常検査を通っても、離れた分岐の組み合わせが抜けることがあります。</p>");
+            if (ctx.IsDevMode)
+                sb.Append("<a class=\"review-action\" href=\"/?prime-paths=1#/review?anchor=prime-paths\" target=\"_blank\" rel=\"noopener\">長い経路を検査する（別タブ） ↗</a>");
+            else
+                sb.Append("<p>確認するには、仕様書を書き出すときに <code>--prime-paths</code> を指定してください。</p>");
+            return sb.ToString();
+        }
+        if (paths.LimitReached)
+            return sb.Append("<p>検査を完了できませんでした。フローを分けて再度検査してください。</p>").ToString();
+        else if (paths.PrimePaths.Count > 0 && paths.UncoveredPrimePaths == 0)
+            sb.Append("<p class=\"coverage-complete\">対象の長い経路はすべてシナリオで確認済みです。</p>");
+        var missing = paths.UncoveredPrimePaths;
+        if (missing > 0) sb.Append($"<p>未確認の経路は {missing} 件です。経路を開くと、通る順に遷移を確認できます。</p>");
+        foreach (var path in paths.PrimePaths.Where(p => !p.Covered))
+        {
+            var route = $"{path.Route}?path={Uri.EscapeDataString(string.Join(',', path.Path))}";
+            var last = path.Labels[path.Path[^1]];
+            sb.Append($"<details class=\"ref-fold prime-gap\"><summary>{Esc(path.Target)} · {Esc(last)}（{path.Path.Length} 遷移）</summary><ol>");
+            foreach (var id in path.Path)
+                sb.Append($"<li>{Esc(path.Labels[id])}</li>");
+            sb.Append($"</ol><a href=\"#{Esc(route)}\">未確認の経路を図で確認する →</a></details>");
+        }
+        return sb.ToString();
+    }
+
     private static string RenderReview(HtmlRenderContext ctx)
     {
         var review = ctx.Analysis.GetCoverageReview();
@@ -142,7 +207,8 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("<a href=\"#/review?anchor=executions\">実テストの問題</a>");
         if (ctx.Changes is not null) sb.Append("<a href=\"#/review?anchor=changes\">前版からの変更</a>");
         if (ctx.Analysis.Diagnostics.Count != 0) sb.Append("<a href=\"#/review?anchor=diagnostics\">構造検証の指摘</a>");
-        sb.Append($"<a href=\"#/review?anchor=uncovered\">未確認 {review.Uncovered.Count} 件</a>");
+        sb.Append($"<a href=\"#/review?anchor=uncovered\">通常検査で未確認 {review.Uncovered.Count} 件</a>");
+        sb.Append($"<a href=\"#/review?anchor=prime-paths\">長い経路 · {PrimeStatus(ctx.Paths)}</a>");
         sb.Append("<a href=\"#/review?anchor=exclusions\">対象外・省略理由</a></nav></header>");
         sb.Append(RenderExecutions(ctx, issuesOnly: true));
         if (ctx.Changes is { } changes) sb.Append(RenderChanges(ctx, changes));
@@ -158,15 +224,15 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("<h2 data-anchor=\"diagnostics\">構造検証の指摘</h2>");
             sb.Append(RenderTable(["種別", "対象", "内容"], diagnostics));
         }
-        sb.Append($"<h2 data-anchor=\"uncovered\">シナリオで未確認の項目（{review.Uncovered.Count} 件）</h2>");
+        sb.Append($"<h2 data-anchor=\"uncovered\">通常検査で未確認の項目（{review.Uncovered.Count} 件）</h2>");
         if (review.Uncovered.Count == 0)
-            sb.Append(review.Complete ? "<p class=\"coverage-complete\">モデルに定義された範囲に未確認の項目はありません。</p>" : "<p>評価対象がありません。業務の流れとシナリオを記述してください。</p>");
+            sb.Append(review.Complete ? "<p class=\"coverage-complete\">通常検査の対象に未確認の項目はありません。</p>" : "<p>評価対象がありません。業務の流れとシナリオを記述してください。</p>");
         else
         {
-            if (review.Uncovered.Any(i => i.Kind is "単一遷移" or "連続2遷移"))
-                sb.Append(RenderSuggestions(ctx, review));
             sb.Append(RenderTable(["種別", "対象", "確認する項目"], review.Uncovered.Select(e => new[] { Esc(e.Kind), IssueLink(e), Esc(e.Item) })));
         }
+        sb.Append(RenderPrimePaths(ctx));
+        if (ctx.Paths is { } paths) sb.Append(RenderSuggestions(ctx, review, paths));
         sb.Append("<h2 data-anchor=\"exclusions\">対象外・省略理由</h2>");
         sb.Append($"<p>網羅率の対象外 {review.Excluded.Count} 件、操作項目・画面遷移の省略 {review.Omissions.Count} 件</p>");
         if (review.Excluded.Count + review.Omissions.Count > 0)
@@ -183,12 +249,11 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderSuggestions(HtmlRenderContext ctx, CoverageReview review)
+    private static string RenderSuggestions(HtmlRenderContext ctx, CoverageReview review, PathEvaluation paths)
     {
-        var paths = PathEvaluation.Evaluate(ctx.Analysis, prime: false, suggest: true);
         var sb = new StringBuilder();
         if (paths.Suggestions.Count > 0)
-            sb.Append("<p>業務上この経路を通れるか確認してください。候補はシナリオに追加するまで確認済みになりません。</p>");
+            sb.Append("<h2>シナリオの経路候補</h2><p>業務上この経路を通れるか確認してください。候補はシナリオに追加するまで確認済みになりません。</p>");
         foreach (var suggestion in paths.Suggestions)
         {
             var ids = suggestion.Covered;
@@ -199,7 +264,10 @@ public sealed partial class SingleFileHtmlBuilder
             var target = suite is SystemTests ? suite.Target : suite is ManualTests ? "手作業" : "業務";
             sb.Append($"<section class=\"suggestion\"><div class=\"eyebrow\">{Esc(target)} · シナリオの経路候補</div>");
             sb.Append($"<h3>{Esc(suite.Name)}{(outcome is null ? "" : $"（{Esc(outcome.Item)}）")}</h3>");
-            sb.Append($"<p>この経路で確認できる項目は単一遷移 {ids.Count(p => p.Length == 1)} 件、連続する2遷移 {ids.Count(p => p.Length == 2)} 件");
+            var covered = new List<string>();
+            foreach (var group in ids.GroupBy(p => p.Length switch { 1 => "単一遷移", 2 => "連続する2遷移", _ => "長い経路" }))
+                covered.Add($"{group.Key} {group.Count()} 件");
+            sb.Append($"<p>この経路で確認できる項目は{string.Join("、", covered)}");
             if (outcome is not null) sb.Append("、作業結果 1 件");
             sb.Append($"です。</p><a href=\"#{Esc(link)}\">経路を図で確認する →</a>");
             if (ctx.IsDevMode)

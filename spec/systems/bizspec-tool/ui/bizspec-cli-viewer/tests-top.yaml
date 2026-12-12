@@ -17,7 +17,7 @@ items:
     kind: display
     control: 表
     object: coverage-report
-    description: 遷移、連続する2遷移、作業結果、入力チェック、判断規則の確認状況を示す。確認する項目がなければ「対象なし」と表示する。
+    description: 遷移、連続する2遷移、作業結果、入力チェック、判断規則の確認状況を示す。確認する項目がなければ「対象なし」と表示する。長い経路の検査状況も示す。
   - id: execution-results
     name: 実テストの結果
     kind: display

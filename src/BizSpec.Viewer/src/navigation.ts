@@ -146,7 +146,7 @@ export function start(display?: (page: HTMLElement) => void) {
     }
   });
   window.addEventListener("hashchange", () => applyRoute());
-  bindSearch();
+  bindSearch(() => setPanel());
   indexPages();
   applyRoute();
 }

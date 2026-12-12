@@ -16,6 +16,8 @@ dotnet run --project src/BizSpec.Cli -- export-tests examples/order-management -
 2. `out/orders.html` をブラウザーで開きます。「テスト」から「在庫を引き当てる」を選び、在庫が足りる場合と不足する場合の手順と期待結果を見比べます。
 3. `out/orders.csv` で同じテストケースIDを探します。シナリオの各手順が1行ずつ並びます。
 
+離れた分岐の組み合わせも調べるには、`export` に `--prime-paths` を付けます。受注例では「概要」の「長い経路」に「20 / 20」と表示されます。[シナリオを一つ外して違いを試す手順](docs/model-validation.md#長い経路を確認する)もあります。
+
 [「概要」の表示例](spec/systems/bizspec-tool/ui/bizspec-cli-viewer/overview.png)は bizspec 自身の仕様書です。大きな図はドラッグや矢印キーで移動できます。「図全体」を押すと、図が表示枠に収まります。
 
 ### 仕様書を読む

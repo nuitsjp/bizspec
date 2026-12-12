@@ -98,7 +98,10 @@ function showDiagnostics(data: Diagnostics) {
 }
 
 export async function getSnapshot(since?: string): Promise<Snapshot> {
-  const response = await fetch("/api/snapshot" + (since ? "?since=" + encodeURIComponent(since) : ""), {cache: "no-store"});
+  const url = new URL("/api/snapshot", location.origin);
+  if (since) url.searchParams.set("since", since);
+  if (new URLSearchParams(location.search).get("prime-paths") === "1") url.searchParams.set("prime-paths", "1");
+  const response = await fetch(url, {cache: "no-store"});
   if (!response.ok) throw new Error("更新データを取得できませんでした");
   return response.json();
 }

@@ -451,6 +451,30 @@ public sealed class DevServerTests : IDisposable
     }
 
     [Fact]
+    public async Task LivePrimePathAnalysisIsScopedToTheTabAndTracksRevisions()
+    {
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        const string evaluated = "長い経路（プライムパス） · 62 / 62";
+        const string ordinary = "長い経路（プライムパス） · 未評価";
+        Assert.Contains(ordinary, await http.GetStringAsync("/"));
+        Assert.Contains(evaluated, await http.GetStringAsync("/?prime-paths=1"));
+        var before = await http.GetFromJsonAsync<JsonElement>("/api/snapshot?prime-paths=1");
+        var rev = before.GetProperty("revision").GetString();
+        var file = Path.Combine(modelDir, "business/use-cases/specification-agreement.yaml");
+        var text = File.ReadAllText(file);
+        File.WriteAllText(file, text[..text.IndexOf("  - id: cancel-after-business-review", StringComparison.Ordinal)]);
+        server.ReloadAndNotify();
+        var snapshot = await http.GetFromJsonAsync<JsonElement>($"/api/snapshot?since={rev}&prime-paths=1");
+        Assert.Contains("61 / 62", snapshot.GetProperty("appHtml").GetString());
+        Assert.Contains("61 / 62", await http.GetStringAsync("/api/export?prime-paths=1"));
+        Assert.Contains(ordinary, await http.GetStringAsync("/"));
+        Assert.Contains(ordinary, await http.GetStringAsync("/api/export"));
+    }
+
+    [Fact]
     public async Task BothExportsReadExternalEditsBeforeTheWatcherRuns()
     {
         var modelDir = CreateTempModelCopy();
