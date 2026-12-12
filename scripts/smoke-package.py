@@ -15,8 +15,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "src/BizSpec.Cli/BizSpec.Cli.csproj"
-HOST = {("win32", "amd64"): "win-x64", ("linux", "x86_64"): "linux-x64",
-        ("darwin", "arm64"): "osx-arm64"}
+HOST = {("win32", "amd64"): "win-x64", ("linux", "x86_64"): "linux-x64"}
 EXE = "bizspec.exe" if os.name == "nt" else "bizspec"
 
 
@@ -96,7 +95,7 @@ def main():
         parser.error("invalid package version")
     rid = HOST.get((sys.platform, platform.machine().lower()))
     if not rid:
-        parser.error("supported hosts: Windows x64, Linux x64 and macOS arm64")
+        parser.error("supported hosts: Windows x64 and Linux x64")
     with tempfile.TemporaryDirectory(prefix="bizspec-smoke-") as temp:
         build(args.version, rid, args.pack, Path(temp), args.output.resolve())
 

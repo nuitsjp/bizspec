@@ -98,7 +98,7 @@ dotnet bizspec verify-tests spec --results out/test-results.json
 dotnet bizspec export-schemas -o schemas
 ```
 
-.NET SDK を使わない環境では GitHub Releases の自己完結バイナリ（`win-x64` / `linux-x64` / `osx-arm64`）から `bizspec` を直接実行できます。
+.NET SDK を使わない環境では GitHub Releases の自己完結バイナリ（`win-x64` / `linux-x64`）から `bizspec` を直接実行できます。
 
 `init` は既存のモデルを保持します。設定やスキーマが競合すると書き込みを始めず、該当箇所を知らせます。詳しくは[導入とスキーマ更新](docs/model-validation.md#導入とスキーマ更新)を参照してください。
 

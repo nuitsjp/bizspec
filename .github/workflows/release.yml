@@ -55,8 +55,7 @@ jobs:
         run: |
           sha256sum "BizSpec.$PACKAGE_VERSION.nupkg" \
             "bizspec-$PACKAGE_VERSION-win-x64.zip" \
-            "bizspec-$PACKAGE_VERSION-linux-x64.tar.gz" \
-            "bizspec-$PACKAGE_VERSION-osx-arm64.tar.gz" > SHA256SUMS
+            "bizspec-$PACKAGE_VERSION-linux-x64.tar.gz" > SHA256SUMS
           sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
