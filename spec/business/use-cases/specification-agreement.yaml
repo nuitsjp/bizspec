@@ -112,3 +112,11 @@ scenarios:
       - 対象業務の要件が把握されている
     path: [start-design, business-completed, system-cancelled]
     expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。
+
+  - id: cancel-after-business-review
+    name: 業務の見直し後に中止する
+    purpose: 初版を共有して業務の修正依頼を受けた後でも、システムの詳細化を中止し、合意に至らず作業を終えられることを確かめる。
+    preconditions:
+      - 初版を確認する関係者が決まっている
+    path: [start-design, business-completed, system-completed, docs-shared, revise-business, business-completed, system-cancelled]
+    expected: 業務の修正後に詳細化を中止すると、修正版を共有せずに作業が終わる。仕様とテストの十分性については合意しない。

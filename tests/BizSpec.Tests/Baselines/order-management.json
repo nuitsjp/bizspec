@@ -72,6 +72,7 @@
     "business/order-fulfillment/happy-manual-approved",
     "business/order-fulfillment/manual-approval-rejected",
     "business/order-fulfillment/register-cancelled",
+    "business/order-fulfillment/shortage-after-approval",
     "business/order-fulfillment/stock-shortage-terminate",
     "systems/inventory-sys/allocate-stock/allocate-happy",
     "systems/inventory-sys/allocate-stock/allocate-shortage",

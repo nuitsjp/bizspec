@@ -52,7 +52,7 @@ public sealed class ReviewIntegrationTests : IDisposable
         var overview = PageHtml(html, "/");
         var review = PageHtml(html, "/review");
         Assert.Contains("判断規則 1 件、テストケース 3 件、対象外・省略理由 1 件", overview);
-        Assert.Contains("16 / 19 件合格", overview);
+        Assert.Contains("17 / 20 件合格", overview);
         Assert.Contains("前版からの変更", review);
         Assert.Contains("既存、取引状態=取引中、<mark>合計金額=100万円未満</mark>", review);
         Assert.Contains("既存、取引状態=取引中、<mark>合計金額=90万円未満</mark>", review);

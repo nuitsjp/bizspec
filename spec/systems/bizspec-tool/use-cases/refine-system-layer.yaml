@@ -167,3 +167,48 @@ scenarios:
     outcome: cancelled
     path: [tr-nav-systems, tr-text-edit-on, tr-cancel-system-edit, tr-text-edit-off]
     expected: システムの概要は編集前の文言に戻る。保存済みの変更は残り、作業結果「中止」で終わる。
+
+  - id: trace-business-source
+    name: 受注登録の分岐を見直す
+    purpose: システムの一覧から受注登録の仕様を開き、登録を中止したときの業務の流れを見直せることを確かめる。
+    preconditions:
+      - 「法人受注・出荷管理」の例で、受注登録を中止した後の扱いについて修正依頼を受けている
+    outcome: revisit-business
+    path: [tr-nav-systems, tr-open-sys-detail, tr-open-suc, tr-back-buc-from-suc]
+    expected: 「受注を登録する」から「受注から出荷まで」に戻り、登録を中止すると与信審査に進まない分岐を見直す対象として特定できる。
+
+  - id: compare-entry-routes
+    name: 入力不備の扱いを見直す
+    purpose: 正常時と入力エラー時のシナリオから同じ画面の仕様を開き、入力不備を直した後の扱いを業務の流れと照らし合わせられることを確かめる。
+    preconditions:
+      - 「法人受注・出荷管理」の例で、作業の説明に入力不備を直す場合と受注登録を中止する場合の違いを補う必要がある
+    outcome: revisit-business
+    path: [tr-nav-systems, tr-open-sys-detail, tr-open-suc, tr-open-ssc, tr-open-spec-from-ssc, tr-back-ui-from-spec, tr-back-sys-detail, tr-open-suc, tr-open-ssc, tr-open-spec-from-ssc, tr-back-ui-from-spec, tr-back-sys-detail, tr-open-suc, tr-back-buc-from-suc]
+    expected: どちらのシナリオからも「受注登録」の画面仕様を開ける。「受注から出荷まで」に戻り、値を直して登録を続けられる場合と登録を中止する場合の違いを見直せる。
+
+  - id: check-from-diagram
+    name: 画面遷移から入力不備を調べる
+    purpose: 入力チェックの確認状況から、合計金額が0円のときの操作と値を直した後の動作をたどれることを確かめる。
+    preconditions:
+      - 「法人受注・出荷管理」の受注ポータルに、合計金額の入力チェックを確かめるシナリオがある
+    outcome: completed
+    path: [tr-nav-systems, tr-open-sys-detail, tr-open-ui, tr-open-ssc-from-ui, tr-back-suc]
+    expected: 合計金額を0円から12万円に直し、空欄も埋めて登録する手順を確認できる。シナリオから「受注を登録する」に戻れる。
+
+  - id: check-from-screen
+    name: 画面仕様とエラー文を照合する
+    purpose: 画面項目の入力チェックと、違反時に表示するメッセージをシナリオで照らし合わせられることを確かめる。
+    preconditions:
+      - 「法人受注・出荷管理」の受注登録画面に、合計金額が0円のときの入力エラーを確かめるシナリオがある
+    outcome: completed
+    path: [tr-nav-systems, tr-open-sys-detail, tr-open-ui, tr-open-screen-spec, tr-open-ssc-from-spec, tr-back-suc]
+    expected: 画面仕様とシナリオのどちらにも「合計金額は1円以上で入力してください。」と表示される。シナリオから「受注を登録する」に戻れる。
+
+  - id: crosscheck-screen-and-diagram
+    name: 合計金額の入力先を照合する
+    purpose: 画面仕様から正常時のシナリオを開き、画面遷移から入力エラー時のシナリオを開いて、入力先を照合できることを確かめる。
+    preconditions:
+      - 「法人受注・出荷管理」の受注登録に、正常時と入力エラー時のシナリオがある
+    outcome: completed
+    path: [tr-nav-systems, tr-open-sys-detail, tr-open-ui, tr-open-screen-spec, tr-open-suc-from-spec, tr-open-ssc, tr-open-spec-from-ssc, tr-back-ui-from-spec, tr-open-ssc-from-ui, tr-open-spec-from-ssc]
+    expected: 正常時の50万円と入力エラー時の0円が、どちらも「受注登録」画面の「合計金額」に対応することを確認できる。

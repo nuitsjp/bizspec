@@ -25,10 +25,10 @@ public sealed class TestResultVerificationTests
         Path.Combine(FindRepoRoot(), "examples", "order-management");
 
     [Theory]
-    [InlineData("spec", 104, 67, 12, 0, 0)]
-    [InlineData("examples/order-management", 38, 34, 8, 7, 5)]
+    [InlineData("spec", 104, 67, 12, 0, 0, 62)]
+    [InlineData("examples/order-management", 38, 34, 8, 7, 5, 20)]
     public void ReviewedInventoryAndAllTestConsumersAgree(string target, int transitions, int pairs,
-        int outcomes, int checks, int rules)
+        int outcomes, int checks, int rules, int primePaths)
     {
         var root = FindRepoRoot();
         var modelDir = Path.Combine(root, target);
@@ -37,7 +37,7 @@ public sealed class TestResultVerificationTests
         Assert.Empty(result.Diagnostics);
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
-        Assert.Equal(0, CliApp.Run(["validate", modelDir, "--strict", "--json"], stdout, stderr));
+        Assert.Equal(0, CliApp.Run(["validate", modelDir, "--strict", "--prime-paths", "--json"], stdout, stderr));
         Assert.Empty(stderr.ToString());
         var report = JsonSerializer.Deserialize<JsonElement>(stdout.ToString());
         var coverage = report.GetProperty("coverage");
@@ -49,6 +49,7 @@ public sealed class TestResultVerificationTests
         Assert.Equal(outcomes, coverage.GetProperty("totalOutcomes").GetInt32());
         Assert.Equal(checks, coverage.GetProperty("totalChecks").GetInt32());
         Assert.Equal(rules, coverage.GetProperty("totalRules").GetInt32());
+        Assert.Equal(primePaths, report.GetProperty("paths").GetProperty("primePaths").GetArrayLength());
 
         // ファイルや遷移が失われて分母まで減ると、割合だけでは検出できない。
         var inventory = Path.Combine(root, "tests", "BizSpec.Tests", "Baselines", Path.GetFileName(target) + ".json");
@@ -129,8 +130,8 @@ public sealed class TestResultVerificationTests
     }
 
     [Theory]
-    [InlineData("order-management-passed.json", 0, 19)]
-    [InlineData("order-management-mixed.csv", 1, 17)]
+    [InlineData("order-management-passed.json", 0, 20)]
+    [InlineData("order-management-mixed.csv", 1, 18)]
     public void ExampleResultsReflectTheCurrentModel(string filename, int exitCode, int passed)
     {
         var file = Path.Combine(FindRepoRoot(), "examples", "results", filename);

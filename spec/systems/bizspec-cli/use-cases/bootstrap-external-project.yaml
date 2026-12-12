@@ -95,3 +95,12 @@ scenarios:
     outcome: completed
     path: [tr-open-bootstrap, tr-init, tr-schema-update-failed, tr-schema-update-retry]
     expected: スキーマ更新を再実行した結果、作業結果「初期導入完了」で終わる。
+
+  - id: bootstrap-retry-init-and-schema
+    name: 初期化と更新を再試行する
+    purpose: 初期化とスキーマ更新で別々のファイルが出力先と競合したとき、既存の内容を保ったまま導入を完了できることを確かめる。
+    preconditions:
+      - 導入先に spec と not-a-folder という名前のファイルがあり、schemas ディレクトリーはまだない
+    outcome: completed
+    path: [tr-open-bootstrap, tr-init-failed, tr-init-retry, tr-init, tr-schema-update-failed, tr-schema-update-retry]
+    expected: 初回の init は spec との競合で止まる。spec を退避して再実行すると、最小モデル、スキーマ、VS Code の設定がそろう。export-schemas の出力先に not-a-folder を指定すると失敗し、schemas に変えて再実行すると成功する。競合したファイルの内容は変わらない。

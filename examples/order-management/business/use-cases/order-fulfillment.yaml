@@ -109,6 +109,18 @@ scenarios:
     path: [t-start, t-registered, t-credit-approved, t-fork-allocate, t-fork-invoice, t-stock-shortage]
     expected: 受注を在庫不足として記録し、営業担当に通知する。帳票準備の完了を待たずに受注処理を終了し、出荷しない。
 
+  - id: shortage-after-approval
+    name: 上長承認後の在庫不足
+    purpose: 上長が承認した高額受注でも、在庫が足りなければ出荷しないことを確かめる。
+    preconditions:
+      - 取引中の既存顧客が単価5万円の商品P-9001を20個注文している
+      - 商品P-9001の有効在庫は2個である
+      - 承認者は受注を承認する予定で、在庫の引当結果は帳票の準備中に分かる
+    rules:
+      - { task: credit-check, rule: r2 }
+    path: [t-start, t-registered, t-credit-approval, t-approval-approved, t-fork-allocate, t-fork-invoice, t-stock-shortage]
+    expected: 受注を在庫不足として記録し、営業担当に通知する。準備中の納品書と請求書の作成を中止し、商品を出荷せずに受注処理を終了する。
+
   - id: register-cancelled
     name: 受注登録を途中で中止する
     purpose: 営業担当が受注登録を取りやめたとき、与信審査に進まず登録中止で終わることを確かめる。
