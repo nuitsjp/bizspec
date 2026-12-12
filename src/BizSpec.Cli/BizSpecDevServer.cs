@@ -276,7 +276,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             var (result, model, analysis, revision) = GetState();
             if (model is null) return BuildErrorOnlyPage(result, revision);
             var pages = Pages(model, analysis!, revision);
-            return SingleFileHtmlBuilder.WrapShell(model.Manifest.Name, pages.Markup(), true, result, model, revision);
+            return SingleFileHtmlBuilder.WrapShell(model.Manifest.Name, pages, true, result, model, revision).ToString();
         }
     }
 

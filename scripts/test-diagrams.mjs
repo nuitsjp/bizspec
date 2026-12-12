@@ -18,6 +18,16 @@ async function checkBusinessDiagram(page, base, route) {
   const main = workspace.locator("[data-flow-scenario]");
   const compare = workspace.locator("[data-flow-compare]");
   const panel = workspace.locator('[data-tab-panel="0"]');
+  const scenarioCount = await main.locator("option").count() - 1;
+  check(await compare.isDisabled() && await compare.locator("option").count() === 1,
+    "Unused comparison choices were created on initial display");
+  check(await workspace.locator(".flow-index-item,[data-flow-tests] li").count() === 0,
+    "Inactive tab lists were created on initial display");
+  const search = page.locator("[data-nav-search]");
+  await search.fill("既存顧客の100万円未満");
+  check(await page.locator('[data-results] a[href="#' + route + '"]').isVisible(),
+    "The scenario purpose was not searchable before the first visit to its tab");
+  await search.press("Escape");
 
   await diagram.locator("[data-action=fit]").click();
   check(await viewport.evaluate(view => view.scrollHeight <= view.clientHeight + 2 && view.scrollWidth <= view.clientWidth + 2),
@@ -105,6 +115,15 @@ async function checkBusinessDiagram(page, base, route) {
   await tabs.first().focus();
   await page.keyboard.press("ArrowRight");
   check(await tabs.nth(1).getAttribute("aria-selected") === "true", "Scenario tab is not keyboard accessible");
+  const entry = workspace.locator(".flow-index-item").first();
+  check((await entry.locator("p").textContent()).includes("100万円未満") &&
+    await entry.locator('a[href$="/scenarios/happy-auto-approved"]').count() === 1,
+    "The scenario list lost its purpose or detail link");
+  await tabs.nth(4).click();
+  check(await workspace.locator('[data-flow-tests] a[href="#/tests/business/order-fulfillment?case=happy-auto-approved"]').count() === 1,
+    "Missing test case link");
+  await tabs.nth(1).click();
+  check(await workspace.locator(".flow-index-item").count() === scenarioCount, "Duplicate or missing scenarios after switching tabs");
   await workspace.locator('a[href$="?scenario=happy-auto-approved"]:visible').first().click();
   await workspace.locator('[data-tab-panel="0"]').waitFor();
   check(await main.inputValue() === "happy-auto-approved", "Scenario direct link did not select the scenario");

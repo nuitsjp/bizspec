@@ -48,7 +48,7 @@ function buildIndex() {
 function readableText(root: Node) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node => {
     if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-    if ((node as Element).matches("style,script,svg,button,[aria-hidden=true],.inline-editor,[data-flow-scenarios],[data-flow-related]"))
+    if ((node as Element).matches("style,script,svg,button,[aria-hidden=true],.inline-editor,[data-flow-scenarios],[data-flow-related],.flow-index-item,[data-flow-tests],[data-flow-compare]"))
       return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_SKIP;
   });
@@ -56,6 +56,8 @@ function readableText(root: Node) {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const value = node.textContent?.trim();
     if (value) parts.push(value);
+    if (node.parentElement?.tagName === "OPTION" && node.parentElement.dataset.flowPurpose)
+      parts.push(node.parentElement.dataset.flowPurpose);
   }
   return parts.join(" ").replace(/\s+/gu, " ").normalize("NFKC");
 }

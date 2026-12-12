@@ -71,9 +71,10 @@ public sealed partial class SingleFileHtmlBuilder
         var fullPath = Path.GetFullPath(outputFilePath);
         var dir = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        var html = BuildDocument(model, isDevMode: false, analysis: analysis, results: results, baseline: baseline);
-        var normalized = html.Contains('\r') ? html.Replace("\r\n", "\n") : html;
-        File.WriteAllText(fullPath, normalized, Utf8NoBom);
+        var pages = BuildPages(model, isDevMode: false, analysis, results, baseline);
+        var html = WrapShell(model.Manifest.Name, pages, false, null).Replace("\r\n", "\n");
+        using var writer = new StreamWriter(fullPath, append: false, Utf8NoBom, bufferSize: 16 * 1024);
+        writer.Write(html);
     }
 
     public string BuildDocument(BizSpecModel model, bool isDevMode) =>
@@ -87,8 +88,8 @@ public sealed partial class SingleFileHtmlBuilder
         TestVerificationReport? results = null,
         ModelAnalysisContext? baseline = null)
     {
-        var appHtml = BuildPages(model, isDevMode, analysis, results, baseline).Markup();
-        return WrapShell(model.Manifest.Name, appHtml, isDevMode, diagnostics, model);
+        var pages = BuildPages(model, isDevMode, analysis, results, baseline);
+        return WrapShell(model.Manifest.Name, pages, isDevMode, diagnostics, model).ToString();
     }
 
     public string BuildAppMarkup(BizSpecModel model, bool isDevMode) =>
@@ -198,7 +199,8 @@ public sealed partial class SingleFileHtmlBuilder
         document.Add("/tests", RenderTestsOverview(ctx));
         foreach (var suite in ctx.Analysis.Tests.Suites)
         {
-            document.Add(suite.Route, RenderTestSuite(ctx, suite), "/tests");
+            var (header, cases) = RenderTestSuite(ctx, suite);
+            document.Add(suite.Route, header, "/tests", cases);
         }
 
         return document;
@@ -589,9 +591,9 @@ public sealed partial class SingleFileHtmlBuilder
         return (null, null);
     }
 
-    internal static string WrapShell(string title, string appHtml, bool isDevMode, ValidationResult? diagnostics, BizSpecModel? model = null, string? revision = null)
+    internal static StringBuilder WrapShell(string title, ViewerDocument pages, bool isDevMode, ValidationResult? diagnostics, BizSpecModel? model = null, string? revision = null)
     {
-        var sb = new StringBuilder(appHtml.Length + ViewerCss.Length + ViewerJs.Length + (isDevMode ? DevCss.Length + DevJs.Length : 0) + 1024);
+        var sb = new StringBuilder((isDevMode ? DevCss.Length + DevJs.Length : ViewerCss.Length + ViewerJs.Length) + 1024);
         sb.Append("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
         sb.Append(SvgHelper.Esc(title));
         sb.Append(" — bizspec</title>\n<style>\n");
@@ -615,14 +617,14 @@ public sealed partial class SingleFileHtmlBuilder
             }
         }
         sb.Append($"<div id=\"app\" class=\"app-shell\" data-revision=\"{revision}\">");
-        sb.Append(appHtml);
+        pages.AppendTo(sb);
         sb.Append("</div>\n");
         if (isDevMode)
         {
             sb.Append("<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\" hidden></div>\n");
         }
         sb.Append("<script>\n").Append(isDevMode ? DevJs : ViewerJs);
-        return sb.Append("\n</script>\n</body>\n</html>\n").ToString();
+        return sb.Append("\n</script>\n</body>\n</html>\n");
     }
 
     private static string BuildSharedMarkerDefsHtml()

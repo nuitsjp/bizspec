@@ -272,6 +272,7 @@ await withViewer("spec", async ({ base, model, run }) => {
 
 await withViewer("examples/order-management", async ({ base, model, run }) => {
   const route = "/business/use-cases/order-fulfillment";
+  const testRoute = "/tests/business/order-fulfillment";
   const file = path.join(model, "business/use-cases/order-fulfillment.yaml");
   const revision = run(async (page, base, route) => {
     await page.goto(base + "#" + route + "/scenarios/same-route");
@@ -280,12 +281,15 @@ await withViewer("examples/order-management", async ({ base, model, run }) => {
     return page.evaluate(() => {
       window.openScenario = document.querySelector(".view.is-active");
       window.zoomBefore = window.openScenario.querySelector("[data-zoom-label]").textContent;
+      const suite = document.querySelector('[data-route="/tests/business/order-fulfillment"] template[data-body]');
+      window.originalCase = suite.content.querySelector('[data-case="happy-auto-approved"]');
+      if (!window.originalCase) throw new Error("Missing case in the unopened test list");
       return document.getElementById("app").dataset.revision;
     });
   }, base, route);
   writeFileSync(file, readFileSync(file, "utf8").replace(/^name: .*$/m, "name: 改名後の受注業務"));
   const latest = await waitForRevision(base, revision);
-  run(async (page, route, latest) => {
+  run(async (page, route, latest, testRoute) => {
     await page.waitForFunction(r => document.getElementById("app").dataset.revision === r, latest);
     const view = page.locator(".view.is-active");
     if (!await view.evaluate(el => el === window.openScenario && el.querySelector("[data-zoom-label]").textContent === window.zoomBefore))
@@ -309,9 +313,35 @@ await withViewer("examples/order-management", async ({ base, model, run }) => {
         await editor.inputValue() !== "別のシナリオを見ても保持する")
       throw new Error("Lost an edit inside a scenario preview");
     await editor.press("Escape");
+    await page.evaluate(route => { location.hash = "#" + route; }, testRoute);
+    await page.waitForFunction(route => document.querySelector(".view.is-active")?.dataset.route === route, testRoute);
+    if (!await view.evaluate(el => el.querySelector('[data-case="happy-auto-approved"]') === window.originalCase))
+      throw new Error("A renamed test list lost its case before the first visit");
     return true;
-  }, route, latest);
+  }, route, latest, testRoute);
   console.log("Updated a shared figure and parent label in place and resumed a hidden scenario edit");
+
+  const renamed = readFileSync(file, "utf8").replace(/^name: .*$/m, "name: 表示中の業務名を変更");
+  writeFileSync(file, renamed);
+  const displayed = await waitForRevision(base, latest);
+  run(async (page, revision) => {
+    await page.waitForFunction(r => document.getElementById("app").dataset.revision === r, revision);
+    const view = page.locator(".view.is-active");
+    if (await view.locator("h1").textContent() !== "表示中の業務名を変更" ||
+        !await view.evaluate(el => el.querySelector('[data-case="happy-auto-approved"]') === window.originalCase))
+      throw new Error("A heading-only update replaced the displayed test case or left a stale heading");
+    return true;
+  }, displayed);
+
+  writeFileSync(file, renamed.replace(/^    purpose: .*$/m, "    purpose: 変更したテストの目的"));
+  run(async (page, revision) => {
+    await page.waitForFunction(r => document.getElementById("app").dataset.revision === r, revision);
+    const card = page.locator('.view.is-active [data-case="happy-auto-approved"]');
+    if (!(await card.textContent()).includes("変更したテストの目的"))
+      throw new Error("The displayed test case did not reflect a change to its purpose");
+    return true;
+  }, await waitForRevision(base, displayed));
+  console.log("Reused unopened and displayed test cases on rename and refreshed changed content");
 }, model => {
   const file = path.join(model, "business/use-cases/order-fulfillment.yaml");
   const source = readFileSync(file, "utf8");
