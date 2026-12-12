@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ViewerSources Include="$(ViewerRoot)src/**/*.ts;$(ViewerRoot)src/**/*.css;$(ViewerRoot)build.mjs;$(RepositoryRoot)package-lock.json" />
+    <ViewerSources Include="$(ViewerRoot)src/**/*.ts;$(ViewerRoot)src/**/*.css;$(ViewerRoot)build.mjs;$(ViewerRoot)../Drawing/Diagram.css;$(RepositoryRoot)package-lock.json" />
     <ViewerBundles Include="spec-dev.js;spec-viewer.js;spec-dev.css;spec-viewer.css"/>
     <EmbeddedResource Include="@(ViewerBundles->'$(ViewerOutput)/%(Identity)')" LogicalName="BizSpec.Document.Assets.%(Filename)%(Extension)" />
   </ItemGroup>

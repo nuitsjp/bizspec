@@ -33,6 +33,11 @@ def smoke(executable, work):
     run(executable, "export", model, "-o", "example.html", cwd=work)
     run(executable, "export-bpmn", model, "--definitions", "shipping", "-o", "shipping.bpmn", cwd=work)
     run(executable, "render-bpmn", "shipping.bpmn", "-o", "shipping.svg", cwd=work)
+    run(executable, "export-uml", model, "-o", "model.xmi", cwd=work)
+    run(executable, "render-uml", "model.xmi", "--diagram", "classes", "-o", "classes.svg", cwd=work)
+    uml = ET.parse(work / "classes.svg").getroot()
+    if uml.tag != "{http://www.w3.org/2000/svg}svg" or uml.find("{http://www.w3.org/2000/svg}style") is None:
+        raise RuntimeError("The UML class diagram is missing or has no embedded styles")
     if ET.parse(work / "shipping.svg").getroot().find(".//*[@data-bpmn-id='accepted']") is None:
         raise RuntimeError("Exported BPMN message event is missing in the SVG")
     run(executable, "export-tests", model, "-o", "example.csv", cwd=work)

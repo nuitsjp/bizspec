@@ -1,4 +1,5 @@
 import "./spec-viewer.css";
+import "../../Drawing/Diagram.css";
 import "./shell.css";
 import "./diagrams.css";
 import "./screens.css";

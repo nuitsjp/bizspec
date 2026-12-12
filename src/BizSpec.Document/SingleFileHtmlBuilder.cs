@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
+using BizSpec.Uml;
 
 namespace BizSpec.Document;
 
@@ -30,6 +31,7 @@ public sealed partial class SingleFileHtmlBuilder
     private sealed class HtmlRenderContext
     {
         public required BizSpecModel Model { get; init; }
+        public required UmlClassDiagram ClassDiagram { get; init; }
         public required ModelAnalysisContext Analysis { get; init; }
         public TestVerificationReport? Results { get; init; }
         public required Dictionary<string, Execution> Executions { get; init; }
@@ -273,6 +275,7 @@ public sealed partial class SingleFileHtmlBuilder
         var context = new HtmlRenderContext
         {
             Model = model,
+            ClassDiagram = UmlMapper.ToClassDiagram(model),
             Results = results,
             Executions = IndexResults(results),
             Changes = baseline is null ? null : new ModelChanges(baseline, analysis),
