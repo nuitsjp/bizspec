@@ -83,8 +83,15 @@ jobs:
         run: |
           if [[ -n "$NUGET_API_KEY" ]]; then
             dotnet nuget push assets/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          else
+            echo "::notice::NUGET_API_KEY is not configured. The .nupkg is available through GitHub Releases only."
           fi
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        run: |
+          options=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --notes "[導入手順と SHA-256 の確認](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#別のリポジトリーで使う)" \
+            --generate-notes "${options[@]}"

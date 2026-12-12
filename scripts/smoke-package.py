@@ -23,8 +23,38 @@ def run(*args, cwd=ROOT):
     subprocess.run(args, cwd=cwd, check=True)
 
 
-def smoke(executable, work):
+def check_version(command, version, work, env=None):
+    reported = subprocess.check_output([*command, "--version"], cwd=work, env=env, text=True).strip()
+    if reported != f"bizspec {version}":
+        raise RuntimeError(f"Expected bizspec {version}, got {reported!r}")
+
+
+def smoke_local_tool(source, version, temp):
+    work = temp / "workspace"
     work.mkdir()
+    env = {**os.environ, "NUGET_PACKAGES": str(temp / "local-packages"), "DOTNET_CLI_HOME": str(temp / "home")}
+
+    def dotnet(*args):
+        subprocess.run(["dotnet", *args], cwd=work, env=env, check=True)
+
+    dotnet("new", "tool-manifest")
+    dotnet("tool", "install", "BizSpec", "--source", source, "--version", version)
+    check_version(["dotnet", "bizspec"], version, work, env)
+    env.update(NUGET_PACKAGES=str(temp / "restored"), DOTNET_CLI_HOME=str(temp / "restored-home"))
+    (work / "NuGet.Config").write_text("<configuration><packageSources><clear/></packageSources></configuration>", encoding="utf-8")
+    dotnet("tool", "restore", "--add-source", source)
+    check_version(["dotnet", "bizspec"], version, work, env)
+    dotnet("bizspec", "init")
+    dotnet("bizspec", "validate", "spec")
+    dotnet("bizspec", "export", "spec", "--prime-paths", "-o", "out/spec.html")
+    dotnet("bizspec", "export-tests", "spec", "-o", "out/test-cases.csv")
+    if not (work / "out/spec.html").is_file() or not (work / "out/test-cases.csv").is_file():
+        raise RuntimeError("The local tool did not write the expected HTML and CSV files")
+
+
+def smoke(executable, work, version):
+    work.mkdir()
+    check_version([executable], version, work)
     run(executable, "init", cwd=work)
     run(executable, "validate", "spec", cwd=work)
     model = ROOT / "examples/order-management"
@@ -69,9 +99,11 @@ def build(version, rid, pack, temp, output):
     if pack:
         run("dotnet", "pack", PROJECT, *options, "--output", temp / "packages")
         package, = (temp / "packages").glob("*.nupkg")
-        run("dotnet", "tool", "install", "BizSpec", "--source", package.parent, "--version", version,
-            "--tool-path", temp / "tools")
-        smoke(temp / "tools" / EXE, temp / "installed")
+        smoke_local_tool(package.parent, version, temp)
+        subprocess.run(["dotnet", "tool", "install", "BizSpec", "--source", package.parent, "--version", version,
+                        "--tool-path", temp / "tools"], cwd=temp, check=True,
+                       env={**os.environ, "NUGET_PACKAGES": str(temp / "tool-packages")})
+        smoke(temp / "tools" / EXE, temp / "installed", version)
         shutil.copy2(package, output)
 
     run("dotnet", "publish", PROJECT, *options, "--runtime", rid, "--self-contained", "true",
@@ -80,7 +112,7 @@ def build(version, rid, pack, temp, output):
     archive = shutil.make_archive(str(output / f"bizspec-{version}-{rid}"),
                                   "zip" if os.name == "nt" else "gztar", program.parent, program.name)
     shutil.unpack_archive(archive, temp / "extracted")
-    smoke(temp / "extracted" / EXE, temp / "standalone")
+    smoke(temp / "extracted" / EXE, temp / "standalone", version)
     with open(archive, "rb") as stream:
         print(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {Path(archive).name}")
 
