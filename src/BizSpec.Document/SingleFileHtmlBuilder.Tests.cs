@@ -134,7 +134,7 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append($"<p class=\"execution-note\">実行時の備考　{SvgHelper.Esc(execution.Note)}</p>");
             sb.Append("<dl class=\"facts\">");
             sb.Append($"<dt>目的</dt><dd>{(string.IsNullOrWhiteSpace(sc.Purpose) ? "—" : SvgHelper.Esc(sc.Purpose))}</dd>");
-            sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, "", [], isDevMode: false)}</dd>");
+            sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(test.Preconditions, "", [], isDevMode: false)}</dd>");
             string ending;
             if (suite is BusinessTests business)
             {

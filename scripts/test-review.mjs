@@ -27,6 +27,15 @@ async function mobile(page, base) {
   await main.locator(".suggestion a").first().click();
   await main.locator('[data-tid="t-cancelled"].diagram-linked-transition').first().waitFor({ state: "attached" });
   check(!await page.locator(".sidebar").isVisible(), "Mobile menu did not close");
+  await page.goto(base + "/#/tests/systems/order-sys/register-order?case=register-happy");
+  const test = main.locator('[data-case="register-happy"]:focus');
+  await test.waitFor();
+  check((await test.innerText()).includes("営業担当が受注ポータルにログインしている"), "Missing shared precondition");
+  check(await test.locator(".tbl").evaluate(table => {
+    const inputs = table.querySelector("tbody tr:nth-child(2) td:nth-child(3)");
+    return table.scrollWidth <= table.clientWidth + 1 && inputs.clientWidth > 200
+      && getComputedStyle(inputs, "::before").content.includes("入力値");
+  }), "Order entry steps are not readable on a narrow screen");
   const bad = await page.evaluate(async () => {
     const broken = [];
     for (const view of document.querySelectorAll(".view")) {

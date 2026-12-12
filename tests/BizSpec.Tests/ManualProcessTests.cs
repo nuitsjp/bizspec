@@ -54,6 +54,7 @@ public sealed class ManualProcessTests
             kind: manual
             actor: manager
             summary: 紙の申請書と添付資料を確認して承認可否を判断する。
+            preconditions: [申請書を受け取っている]
             outcomes:
               - id: approved
                 name: 承認済み
@@ -118,11 +119,13 @@ public sealed class ManualProcessTests
             var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, isDevMode: false);
             Assert.Contains("data-route=\"/business/tasks/review-paper\"", html);
             Assert.Contains("独立プロセス図（BPMN）", html);
+            Assert.Contains("data-label=\"条件・内容\"", html);
 
             // CSV and TestResultVerifier include business/tasks/review-paper/<sc>
             var csv = TestCaseCsvBuilder.Build(model);
             Assert.Contains("business/tasks/review-paper/ok-flow", csv);
             Assert.Contains("business/tasks/review-paper/ng-flow", csv);
+            Assert.Contains(",申請書を受け取っている,", csv);
 
             var expectedIds = TestResultVerifier.CollectExpectedTestCases(model).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
             Assert.Contains("business/tasks/review-paper/ok-flow", expectedIds);
