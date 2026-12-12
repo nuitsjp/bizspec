@@ -9,6 +9,7 @@ namespace BizSpec.Core.Generation;
 public sealed class UseCaseDiagramSvgRenderer
 {
     private sealed record UseCaseEntry(
+        string Id,
         string Name,
         string Href,
         HashSet<string> ActorIds);
@@ -30,7 +31,7 @@ public sealed class UseCaseDiagramSvgRenderer
                     set.Add(task.Actor);
                 }
             }
-            entries.Add(new UseCaseEntry(buc.Name, $"#/business/use-cases/{buc.Id}", set));
+            entries.Add(new UseCaseEntry(buc.Id, buc.Name, $"#/business/use-cases/{buc.Id}", set));
         }
 
         return RenderDiagram(
@@ -55,7 +56,7 @@ public sealed class UseCaseDiagramSvgRenderer
                 set.Add(task.Actor);
                 involvedActorIds.Add(task.Actor);
             }
-            entries.Add(new UseCaseEntry(suc.Name, $"#/systems/{system.Id}/use-cases/{suc.Id}", set));
+            entries.Add(new UseCaseEntry(suc.Id, suc.Name, $"#/systems/{system.Id}/use-cases/{suc.Id}", set));
         }
 
         var actors = model.Actors.Where(a => involvedActorIds.Contains(a.Id)).ToList();
@@ -74,6 +75,8 @@ public sealed class UseCaseDiagramSvgRenderer
         List<UseCaseEntry> entries)
     {
         // 各ユースケース楕円のサイズ算出
+        (actors, entries) = OrderForCrossings(actors, entries);
+
         var ovalSpecs = new List<(UseCaseEntry Entry, List<string> Lines, double Rx, double Ry)>(entries.Count);
         double maxRx = 120;
         foreach (var entry in entries)
@@ -190,5 +193,43 @@ public sealed class UseCaseDiagramSvgRenderer
 
         sb.Append("</svg>");
         return sb.ToString();
+    }
+
+    private static (IReadOnlyList<Actor> Actors, List<UseCaseEntry> Entries) OrderForCrossings(
+        IReadOnlyList<Actor> actors,
+        IReadOnlyList<UseCaseEntry> entries)
+    {
+        var orderedActors = actors.OrderBy(a => a.Id, StringComparer.Ordinal).ToList();
+        var orderedEntries = entries.OrderBy(e => e.Id, StringComparer.Ordinal).ToList();
+        var links = entries.SelectMany(e => e.ActorIds.Select(actor => (Actor: actor, Entry: e.Id)))
+            .ToLookup(link => link.Actor, link => link.Entry, StringComparer.Ordinal);
+
+        // 隣接する2項目の交換で交差数が変わるのは、その2項目を結ぶ線の組だけ。
+        // 同数なら順序を変えず、両側のどちらからも交差を減らせなくなったら終える。
+        for (var pass = 0; pass < Math.Max(orderedActors.Count, orderedEntries.Count); pass++)
+        {
+            var changed = Sweep(orderedActors, a => links[a.Id], orderedEntries.Select(e => e.Id));
+            changed |= Sweep(orderedEntries, e => e.ActorIds, orderedActors.Select(a => a.Id));
+            if (!changed) break;
+        }
+        return (orderedActors, orderedEntries);
+    }
+
+    private static bool Sweep<T>(List<T> items, Func<T, IEnumerable<string>> links, IEnumerable<string> opposite)
+    {
+        var rank = opposite.Index().ToDictionary(p => p.Item, p => p.Index, StringComparer.Ordinal);
+        var changed = false;
+        for (var i = 1; i < items.Count; i++)
+        {
+            var reduction = 0;
+            foreach (var first in links(items[i - 1]))
+                foreach (var second in links(items[i]))
+                    if (rank.TryGetValue(first, out var a) && rank.TryGetValue(second, out var b))
+                        reduction += a.CompareTo(b);
+            if (reduction <= 0) continue;
+            (items[i - 1], items[i]) = (items[i], items[i - 1]);
+            changed = true;
+        }
+        return changed;
     }
 }

@@ -1,0 +1,7 @@
+id: init-error
+items:
+  - id: init-retry
+    name: 修正後に bizspec init を入力
+    kind: action
+    control: コマンド
+    transitions: [tr-init-retry]

@@ -36,6 +36,9 @@ nodes:
     terminate: true
     postconditions:
       - 在庫不足により受注処理が全体終了している
+      - 受注の処理状態が在庫不足になっている
+      - 出荷に進まず、処理中の帳票準備があれば中止している
+      - 営業担当へ在庫不足通知が届いている
 
 transitions:
   - { id: t-start, from: start, to: n-register }
@@ -59,7 +62,7 @@ scenarios:
     name: 既存顧客の通常受注を出荷する
     purpose: 既存顧客の100万円未満の受注が自動承認され、在庫引当と帳票準備の両方が完了して出荷完了になることを確かめる。
     preconditions:
-      - 既存顧客の取引先と十分な有効在庫がある
+      - 取引中の既存顧客の取引先と十分な有効在庫がある
     rules:
       - { task: credit-check, rule: r1 }
     path: [t-start, t-registered, t-credit-approved, t-fork-allocate, t-fork-invoice, t-stock-allocated, t-invoice-prepared, t-join-ship, t-shipped]
@@ -69,7 +72,7 @@ scenarios:
     name: 高額受注を上長承認のうえ出荷する
     purpose: 既存顧客の100万円以上の受注が上長承認を通過し、在庫引当と帳票準備が合流して出荷完了になることを確かめる。
     preconditions:
-      - 既存顧客の取引先と十分な有効在庫があり、承認者が承認判断する
+      - 取引中の既存顧客の取引先と十分な有効在庫があり、承認者が承認判断する
     rules:
       - { task: credit-check, rule: r2 }
     path: [t-start, t-registered, t-credit-approval, t-approval-approved, t-fork-allocate, t-fork-invoice, t-stock-allocated, t-invoice-prepared, t-join-ship, t-shipped]
@@ -79,7 +82,7 @@ scenarios:
     name: 上長審査で却下される
     purpose: 新規顧客の中額受注が上長審査で却下されたとき、出荷準備に進まず与信却下で終了することを確かめる。
     preconditions:
-      - 新規顧客から10万円以上100万円未満の注文が届き、承認者が却下判断する
+      - 取引中の新規顧客から10万円以上100万円未満の注文が届き、承認者が却下判断する
     rules:
       - { task: credit-check, rule: r4 }
     path: [t-start, t-registered, t-credit-approval, t-approval-rejected]
@@ -89,7 +92,7 @@ scenarios:
     name: 新規顧客の高額受注が自動却下される
     purpose: 新規顧客の100万円以上の受注が自動与信審査で却下されたとき、与信却下で終了することを確かめる。
     preconditions:
-      - 新規顧客から100万円以上の注文が届いている
+      - 取引中の新規顧客から100万円以上の注文が届いている
     rules:
       - { task: credit-check, rule: r5 }
     path: [t-start, t-registered, t-credit-rejected]
@@ -99,11 +102,12 @@ scenarios:
     name: 在庫不足により全体終了する
     purpose: 並行処理の在庫引当が在庫不足になったとき、帳票準備の完了を待たずに在庫不足で全体終了することを確かめる。
     preconditions:
-      - 既存顧客の100万円未満の注文で、対象商品の有効在庫が注文数量を下回っている
+      - 既存かつ取引中の顧客による100万円未満の受注明細で、商品P-9001を10個、単価50000円で注文している
+      - 商品P-9001の有効在庫が2個しかない
     rules:
       - { task: credit-check, rule: r1 }
     path: [t-start, t-registered, t-credit-approved, t-fork-allocate, t-fork-invoice, t-stock-shortage]
-    expected: 在庫不足により並行処理を含めて受注処理が全体終了する。
+    expected: 受注を在庫不足として記録し、営業担当に通知する。帳票準備の完了を待たずに受注処理を終了し、出荷しない。
 
   - id: register-cancelled
     name: 受注登録を途中で中止する

@@ -1,0 +1,86 @@
+"""Publish for the current host, extract the archive and exercise the shipped programs."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = ROOT / "src/BizSpec.Cli/BizSpec.Cli.csproj"
+HOST = {("win32", "amd64"): "win-x64", ("linux", "x86_64"): "linux-x64",
+        ("darwin", "arm64"): "osx-arm64"}
+EXE = "bizspec.exe" if os.name == "nt" else "bizspec"
+
+
+def run(*args, cwd=ROOT):
+    subprocess.run(args, cwd=cwd, check=True)
+
+
+def smoke(executable, work):
+    work.mkdir()
+    run(executable, "init", cwd=work)
+    run(executable, "validate", "spec", cwd=work)
+    model = ROOT / "examples/order-management"
+    run(executable, "validate", model, "--strict", cwd=work)
+    run(executable, "export", model, "-o", "example.html", cwd=work)
+    run(executable, "export-tests", model, "-o", "example.csv", cwd=work)
+    run(executable, "export-results-template", model, "-o", "results.json", cwd=work)
+    if not (work / "example.csv").read_bytes().startswith(b"\xef\xbb\xbf"):
+        raise RuntimeError("CSV has no UTF-8 BOM")
+    if "<html" not in (work / "example.html").read_text(encoding="utf-8"):
+        raise RuntimeError("HTML document is missing")
+    results = work / "results.json"
+    sample = json.loads(results.read_text(encoding="utf-8"))
+    for case in sample["results"]:
+        case["status"] = "passed"
+    results.write_text(json.dumps(sample), encoding="utf-8")
+    run(executable, "verify-tests", model, "--results", results, cwd=work)
+
+
+def build(version, rid, pack, temp, output):
+    output.mkdir(parents=True, exist_ok=True)
+    options = ["--configuration", "Release", f"-p:Version={version}"]
+    if pack:
+        run("dotnet", "pack", PROJECT, *options, "--output", temp / "packages")
+        package, = (temp / "packages").glob("*.nupkg")
+        run("dotnet", "tool", "install", "BizSpec", "--source", package.parent, "--version", version,
+            "--tool-path", temp / "tools")
+        smoke(temp / "tools" / EXE, temp / "installed")
+        shutil.copy2(package, output)
+
+    run("dotnet", "publish", PROJECT, *options, "--runtime", rid, "--self-contained", "true",
+        "-p:PublishSingleFile=true", "-p:PackAsTool=false", "--output", temp / "publish")
+    program = temp / "publish" / EXE
+    archive = shutil.make_archive(str(output / f"bizspec-{version}-{rid}"),
+                                  "zip" if os.name == "nt" else "gztar", program.parent, program.name)
+    shutil.unpack_archive(archive, temp / "extracted")
+    smoke(temp / "extracted" / EXE, temp / "standalone")
+    with open(archive, "rb") as stream:
+        print(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {Path(archive).name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", default=ET.parse(PROJECT).findtext(".//Version"))
+    parser.add_argument("--pack", action="store_true", help="also install and test the .NET tool")
+    parser.add_argument("--output", type=Path, default=ROOT / "out/smoke")
+    args = parser.parse_args()
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?", args.version):
+        parser.error("invalid package version")
+    rid = HOST.get((sys.platform, platform.machine().lower()))
+    if not rid:
+        parser.error("supported hosts: Windows x64, Linux x64 and macOS arm64")
+    with tempfile.TemporaryDirectory(prefix="bizspec-smoke-") as temp:
+        build(args.version, rid, args.pack, Path(temp), args.output.resolve())
+
+
+if __name__ == "__main__":
+    main()

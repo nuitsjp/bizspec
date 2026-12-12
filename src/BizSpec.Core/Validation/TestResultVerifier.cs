@@ -34,7 +34,8 @@ public sealed record TestVerificationReport(
     IReadOnlyList<string> DuplicateIds)
 {
     public bool IsSuccess =>
-        Failed.Count == 0
+        Expected.Count > 0
+        && Failed.Count == 0
         && Skipped.Count == 0
         && Missing.Count == 0
         && Unexpected.Count == 0
@@ -46,55 +47,8 @@ public sealed record TestVerificationReport(
 /// </summary>
 public static class TestResultVerifier
 {
-    public static IReadOnlyList<ExpectedTestCase> CollectExpectedTestCases(BizSpecModel model)
-    {
-        var list = new List<ExpectedTestCase>();
-
-        foreach (var buc in model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal))
-        {
-            foreach (var sc in buc.Scenarios)
-            {
-                list.Add(new ExpectedTestCase(
-                    Id: $"business/{buc.Id}/{sc.Id}",
-                    Layer: "ビジネス",
-                    TargetName: "ビジネス",
-                    UseCaseName: buc.Name,
-                    ScenarioName: sc.Name));
-            }
-        }
-
-        foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
-        {
-            if (task.Kind != "manual" || task.Process is null) continue;
-            foreach (var sc in task.Process.Scenarios)
-            {
-                list.Add(new ExpectedTestCase(
-                    Id: $"business/tasks/{task.Id}/{sc.Id}",
-                    Layer: "ビジネス（マニュアル作業）",
-                    TargetName: "ビジネス",
-                    UseCaseName: task.Name,
-                    ScenarioName: sc.Name));
-            }
-        }
-
-        foreach (var sys in model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal))
-        {
-            foreach (var suc in sys.SystemUseCases.OrderBy(u => u.Id, StringComparer.Ordinal))
-            {
-                foreach (var sc in suc.Scenarios)
-                {
-                    list.Add(new ExpectedTestCase(
-                        Id: $"{sys.Id}/{suc.Id}/{sc.Id}",
-                        Layer: "システム",
-                        TargetName: sys.Name,
-                        UseCaseName: suc.Name,
-                        ScenarioName: sc.Name));
-                }
-            }
-        }
-
-        return list;
-    }
+    public static IReadOnlyList<ExpectedTestCase> CollectExpectedTestCases(BizSpecModel model) =>
+        new TestCatalog(model).Cases.ToArray();
 
     public static IReadOnlyList<TestResultEntry> LoadResultsFile(string filePath)
     {
@@ -188,9 +142,12 @@ public static class TestResultVerifier
         return entries;
     }
 
-    public static TestVerificationReport Verify(BizSpecModel model, IReadOnlyList<TestResultEntry> results)
+    public static TestVerificationReport Verify(BizSpecModel model, IReadOnlyList<TestResultEntry> results) =>
+        Verify(new TestCatalog(model), results);
+
+    internal static TestVerificationReport Verify(TestCatalog tests, IReadOnlyList<TestResultEntry> results)
     {
-        var expected = CollectExpectedTestCases(model);
+        var expected = tests.Cases.ToArray();
         var expectedById = expected.ToDictionary(e => e.Id, StringComparer.Ordinal);
 
         var seenIds = new HashSet<string>(StringComparer.Ordinal);

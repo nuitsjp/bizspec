@@ -37,3 +37,7 @@ body.is-edit-mode .editable.is-empty::before{content:"（未入力）";color:#94
 .is-layout-edit .cd-box[data-node-id]{cursor:move}
 .is-layout-edit .cd-box[data-node-id]:hover .cd-rect{stroke:var(--hi);stroke-width:2.2;fill:var(--hi-soft)}
 .is-layout-edit .cd-box.is-dragging-box .cd-rect{stroke:var(--hi);stroke-width:2.5;fill:var(--hi-soft)}
+.conflict-note{display:block;flex-basis:100%;font-size:14px;font-weight:500;padding:8px 12px;color:#78350f;background:#fffbeb;white-space:pre-wrap}
+.layout-conflict{padding:8px 12px;color:#78350f;background:#fffbeb}
+.layout-conflict svg{max-height:45vh}
+body.is-edit-mode .editable:focus-visible{outline:2px solid var(--accent)}

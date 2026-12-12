@@ -42,6 +42,7 @@ public sealed partial class SingleFileHtmlBuilder
         public required Dictionary<string, List<BusinessUseCase>> BucsByTaskId { get; init; }
         public InputValidationCoverageReport? InputCoverage { get; init; }
         public required DecisionRuleCoverageReport DecisionRuleCoverage { get; init; }
+        public Dictionary<(string Parent, string Transitions), int> ScenarioDiagrams { get; } = [];
         public Dictionary<UserInterface, UiPageIndex> UiIndices { get; } = new(ReferenceEqualityComparer.Instance);
     }
 
@@ -93,7 +94,7 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append($"<span hidden data-file-versions=\"{SvgHelper.Esc(JsonSerializer.Serialize(model.FileVersions))}\"></span>");
         }
         sb.Append(RenderSidebar(ctx));
-        sb.Append("<div class=\"content-area\">");
+        sb.Append("<main class=\"content-area\" tabindex=\"-1\">");
 
         // 1. Business overview (top page)
         sb.Append("<article class=\"view\" data-route=\"/\">");
@@ -213,31 +214,26 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("<article class=\"view\" data-route=\"/tests\">");
         sb.Append(RenderTestsOverview(ctx));
         sb.Append("</article>");
-        foreach (var buc in ctx.OrderedBucs)
+        foreach (var suite in ctx.Analysis.Tests.Suites)
         {
-            var route = $"/tests/business/{buc.Id}";
-            sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(route)}\" data-parent-route=\"/tests\">");
-            sb.Append(RenderBusinessTestsPage(ctx, buc));
+            sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(suite.Route)}\" data-parent-route=\"/tests\">");
+            sb.Append(RenderTestSuite(ctx, suite));
             sb.Append("</article>");
         }
-        foreach (var sys in ctx.OrderedSystems)
-        {
-            foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
-            {
-                var route = $"/tests/systems/{sys.Id}/{suc.Id}";
-                sb.Append($"<article class=\"view\" data-route=\"{SvgHelper.Esc(route)}\" data-parent-route=\"/tests\">");
-                sb.Append(RenderSystemTestsPage(ctx, sys, suc));
-                sb.Append("</article>");
-            }
-        }
 
-        sb.Append("</div>");
+        sb.Append("</main>");
         return sb.ToString();
     }
 
     private static HtmlRenderContext BuildRenderContext(BizSpecModel model, bool isDevMode, ModelAnalysisContext? analysis)
     {
-        analysis ??= new ModelAnalysisContext(model);
+        if (analysis is null)
+        {
+            var validation = new ModelValidator().Validate(model);
+            if (!validation.IsValid)
+                throw new ArgumentException(string.Join(Environment.NewLine, validation.Errors), nameof(model));
+            analysis = validation.Analysis!;
+        }
         var orderedSystems = model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
         var orderedBucs = model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal).ToList();
 
@@ -477,27 +473,14 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/tests\" href=\"#/tests\">テスト</a>");
         sb.Append("</div>");
         sb.Append("<div class=\"nav-children nav-branch\">");
-        if (ctx.OrderedBucs.Count > 0)
+        foreach (var section in ctx.Analysis.Tests.Suites.GroupBy(s => s.Heading))
         {
-            sb.Append("<div class=\"nav-subheading\">ビジネスユースケーステスト</div>");
-            foreach (var buc in ctx.OrderedBucs)
+            sb.Append($"<div class=\"nav-subheading\">{SvgHelper.Esc(section.Key)}</div>");
+            foreach (var suite in section)
             {
-                var route = $"/tests/business/{buc.Id}";
-                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(route)}\" href=\"#{SvgHelper.Esc(route)}\">{SvgHelper.Esc(buc.Name)}</a></div>");
-            }
-        }
-        var hasSucTests = ctx.OrderedSystems.Any(s => s.SystemUseCases.Count > 0);
-        if (hasSucTests)
-        {
-            sb.Append("<div class=\"nav-subheading\">システムユースケーステスト</div>");
-            foreach (var sys in ctx.OrderedSystems)
-            {
-                foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
-                {
-                    var route = $"/tests/systems/{sys.Id}/{suc.Id}";
-                    var label = ctx.OrderedSystems.Count > 1 ? $"{sys.Name}：{suc.Name}" : suc.Name;
-                    sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(route)}\" href=\"#{SvgHelper.Esc(route)}\">{SvgHelper.Esc(label)}</a></div>");
-                }
+                var route = SvgHelper.Esc(suite.Route);
+                var label = suite is SystemTests && ctx.OrderedSystems.Count > 1 ? $"{suite.Target}：{suite.Name}" : suite.Name;
+                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{route}\" href=\"#{route}\">{SvgHelper.Esc(label)}</a></div>");
             }
         }
         sb.Append("</div></div>");
@@ -602,7 +585,7 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append('\n');
         if (isDevMode)
         {
-            sb.Append("<div class=\"banner-stack\">\n  <div id=\"error-banner\" class=\"error-banner\" hidden></div>\n  <div id=\"warning-banner\" class=\"warning-banner\" hidden></div>\n  <div id=\"info-banner\" class=\"info-banner\" hidden></div>\n</div>\n");
+            sb.Append("<div class=\"banner-stack\">\n  <div id=\"error-banner\" class=\"error-banner\" role=\"alert\" hidden></div>\n  <div id=\"warning-banner\" class=\"warning-banner\" role=\"status\" hidden></div>\n  <div id=\"info-banner\" class=\"info-banner\" aria-live=\"polite\" hidden></div>\n</div>\n");
             if (diagnostics is not null && (diagnostics.Errors.Count > 0 || diagnostics.Warnings.Count > 0 || diagnostics.Infos.Count > 0))
             {
                 var diagModel = diagnostics.Model ?? model;
@@ -620,7 +603,7 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("</div>\n");
         if (isDevMode)
         {
-            sb.Append("<div id=\"toast\" class=\"toast\" hidden></div>\n");
+            sb.Append("<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\" hidden></div>\n");
         }
         sb.Append("<script>\n(function(){\n");
         sb.Append(ViewerJs);

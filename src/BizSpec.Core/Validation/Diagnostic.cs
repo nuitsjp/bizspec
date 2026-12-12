@@ -68,6 +68,7 @@ public sealed class ValidationResult
         Analysis = analysis;
         var sorted = diagnostics.Order().ToList();
         Diagnostics = sorted;
+        if (analysis is not null) analysis.Diagnostics = sorted;
 
         var errors = new List<Diagnostic>();
         var warnings = new List<Diagnostic>();
@@ -87,5 +88,5 @@ public sealed class ValidationResult
     }
 
     internal ValidationResult WithModel(BizSpecModel model, IEnumerable<Diagnostic> diagnostics) =>
-        new(model, diagnostics, Analysis);
+        new(model, diagnostics, new ModelAnalysisContext(model));
 }

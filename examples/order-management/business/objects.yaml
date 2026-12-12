@@ -10,6 +10,9 @@ objects:
       - name: 顧客区分
         type: 区分
         description: 既存または新規の取引区分。
+      - name: 取引状態
+        type: 区分
+        description: 取引中または取引停止中の状態。
       - name: 与信限度額
         type: 金額
         description: 掛売りで許容する上限金額。
@@ -28,6 +31,9 @@ objects:
       - name: 配送先住所
         type: 文字列
         description: 商品の納品先住所。
+      - name: 処理状態
+        type: 区分
+        description: 登録中、与信承認済み、在庫不足、出荷完了など受注の処理状態。
     relations:
       - to: customer
         kind: association
@@ -64,6 +70,26 @@ objects:
       - name: 出荷日
         type: 日付
         description: 発送予定または完了日。
+    relations:
+      - to: order
+        kind: association
+        label: 対象受注
+        multiplicity: "1"
+
+  - id: fulfillment-document
+    name: 出荷帳票
+    group: 出荷
+    description: 受注に対して準備する納品書と請求書。
+    relations:
+      - to: order
+        kind: association
+        label: 対象受注
+        multiplicity: "1"
+
+  - id: shortage-notification
+    name: 在庫不足通知
+    group: 受注
+    description: 在庫不足になった受注と欠品明細を営業担当へ知らせる通知。
     relations:
       - to: order
         kind: association

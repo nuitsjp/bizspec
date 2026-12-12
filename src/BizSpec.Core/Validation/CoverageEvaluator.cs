@@ -25,6 +25,7 @@ public sealed record TransitionPairEntry(
     IReadOnlyList<CoverageLinkRef>? CoveredByLinks = null);
 
 public sealed record OutcomeCoverageEntry(
+    string OutcomeId,
     string OutcomeName,
     bool Covered,
     IReadOnlyList<string> CoveredByScenarios,
@@ -32,6 +33,8 @@ public sealed record OutcomeCoverageEntry(
 
 public sealed record UseCaseCoverageReport
 {
+    public IReadOnlyDictionary<string, string> UncoveredTransitions { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
     public int CoveredTransitions { get; }
     public int TotalTransitions { get; }
     public IReadOnlyList<TransitionPairEntry> Pairs { get; }
@@ -186,7 +189,9 @@ public sealed record ProductCoverageSummary(
     LayerCoverageSummary? System = null)
 {
     public int EffectiveTotalPairs => CoveredPairs + UncoveredPairs;
+    [global::System.Text.Json.Serialization.JsonIgnore]
     public LayerCoverageSummary BusinessLayer => Business ?? new(0, 0, 0, 0, 0);
+    [global::System.Text.Json.Serialization.JsonIgnore]
     public LayerCoverageSummary SystemLayer => System ?? new(0, 0, 0, 0, 0);
 }
 
@@ -267,7 +272,11 @@ public static class CoverageEvaluator
             if (transitionsById.ContainsKey(id)) coveredCount++;
         }
 
-        var report = new UseCaseCoverageReport(coveredCount, buc.Transitions.Count, pairs, []);
+        var report = new UseCaseCoverageReport(coveredCount, buc.Transitions.Count, pairs, [])
+        {
+            UncoveredTransitions = buc.Transitions.Where(t => !coveredTids.Contains(t.Id))
+                .ToDictionary(t => t.Id, TransitionLabel, StringComparer.Ordinal),
+        };
         return (report, coveredTids);
     }
 
@@ -313,7 +322,7 @@ public static class CoverageEvaluator
             outcomeNames.TryAdd(oc.Id, oc.Name);
             IReadOnlyList<string> matched = scenariosByOutcome.TryGetValue(oc.Id, out var bucket) ? bucket.Names : [];
             IReadOnlyList<CoverageLinkRef> matchedLinks = bucket is not null ? bucket.Links : [];
-            outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched, matchedLinks));
+            outcomeEntries.Add(new OutcomeCoverageEntry(oc.Id, oc.Name, matched.Count > 0, matched, matchedLinks));
         }
 
         var excludedMap = BuildExcludedMap(proc.ExcludedPairs);
@@ -344,7 +353,11 @@ public static class CoverageEvaluator
             if (graph.Transitions.ContainsKey(id)) coveredCount++;
         }
 
-        var report = new UseCaseCoverageReport(coveredCount, proc.Transitions.Count, pairs, outcomeEntries);
+        var report = new UseCaseCoverageReport(coveredCount, proc.Transitions.Count, pairs, outcomeEntries)
+        {
+            UncoveredTransitions = proc.Transitions.Where(t => !coveredTids.Contains(t.Id))
+                .ToDictionary(t => t.Id, TrLabel, StringComparer.Ordinal),
+        };
         return (report, coveredTids);
     }
 
@@ -395,7 +408,7 @@ public static class CoverageEvaluator
                     ? bucket.Names
                     : [];
                 IReadOnlyList<CoverageLinkRef> matchedLinks = bucket is not null ? bucket.Links : [];
-                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Name, matched.Count > 0, matched, matchedLinks));
+                outcomeEntries.Add(new OutcomeCoverageEntry(oc.Id, oc.Name, matched.Count > 0, matched, matchedLinks));
             }
         }
 
@@ -431,7 +444,11 @@ public static class CoverageEvaluator
                 if (graph.Transitions.ContainsKey(id)) coveredCount++;
             }
 
-            var report = new UseCaseCoverageReport(coveredCount, suc.Transitions.Count, pairs, outcomeEntries);
+            var report = new UseCaseCoverageReport(coveredCount, suc.Transitions.Count, pairs, outcomeEntries)
+            {
+                UncoveredTransitions = suc.Transitions.Where(t => !coveredTids.Contains(t.Id))
+                    .ToDictionary(t => t.Id, TrLabel, StringComparer.Ordinal),
+            };
             return (report, coveredTids);
         }
         else
@@ -472,7 +489,11 @@ public static class CoverageEvaluator
                 if (scopeSet!.Contains(id)) coveredCount++;
             }
 
-            var report = new UseCaseCoverageReport(coveredCount, scopeSet!.Count, pairs, outcomeEntries);
+            var report = new UseCaseCoverageReport(coveredCount, scopeSet!.Count, pairs, outcomeEntries)
+            {
+                UncoveredTransitions = (ui?.Transitions ?? []).Where(t => scopeSet.Contains(t.Id) && !coveredTids.Contains(t.Id))
+                    .ToDictionary(t => t.Id, t => t.Event, StringComparer.Ordinal),
+            };
             return (report, coveredTids);
         }
     }
@@ -721,7 +742,12 @@ public static class CoverageEvaluator
         var unscopedScreens = ui.Screens.Where(s => !referencedScreens.Contains(s.Id)).ToList();
 
         var report = new UiCoverageReport(
-            new UseCaseCoverageReport(coveredCount, ui.Transitions.Count, pairs, []),
+            new UseCaseCoverageReport(coveredCount, ui.Transitions.Count, pairs, [])
+            {
+                UncoveredTransitions = ui.Transitions.Where(t => !coveredTids.Contains(t.Id))
+                    .ToDictionary(t => t.Id,
+                        t => t.From == "*" ? $"共通操作「{t.Event}」" : TrLabel(t), StringComparer.Ordinal),
+            },
             unscopedTransitions,
             unscopedScreens);
         return (report, coveredTids);

@@ -13,7 +13,7 @@ items:
         control: リンク
         transitions: [tr-back-tests]
   - id: page-title
-    name: ユースケース名
+    name: ユースケース名または作業名
     kind: display
     control: 見出し
     type: 文字列
@@ -22,4 +22,4 @@ items:
     kind: display
     control: カード一覧
     object: test-cases
-    description: シナリオごとにテストケース ID、目的、事前条件、確認する判断規則、経路から導出した手順表、期待結果、事後条件を並べる。
+    description: 業務、マニュアル作業、システムの各シナリオをテストケースとして示す。テストケース ID、目的、事前条件、判断規則、手順、期待結果、事後条件を確認できる。

@@ -1,0 +1,60 @@
+id: bizspec-cli
+name: bizspec CLI
+description: コマンドの入力から結果の確認までを端末の状態として表す。各画面は、実行前の入力や実行後に端末に表示される内容を指す。
+initial_screen: cli-home
+
+screens:
+  - id: cli-home
+    name: コマンド入力待ち
+    description: 開発者が作業ディレクトリーでコマンドを入力できる状態。
+  - id: init-command
+    name: init 実行
+    description: bizspec init を実行して最小モデルと編集環境を作る画面。
+  - id: init-error
+    name: init エラー
+    description: init の失敗内容を表示し、修正後の再実行を選ぶ画面。
+  - id: schema-command
+    name: スキーマ更新
+    description: bizspec export-schemas で JSON Schema 一式を更新する画面。
+  - id: schema-error
+    name: スキーマ更新エラー
+    description: スキーマ更新の失敗内容を表示し、修正後の再実行を選ぶ画面。
+  - id: results-command
+    name: 結果テンプレート生成
+    description: export-results-template で実テスト結果の JSON または CSV テンプレートを生成する画面。
+  - id: results-error
+    name: 結果テンプレート生成エラー
+    description: 結果テンプレート生成の失敗内容を表示し、修正後の再実行を選ぶ画面。
+  - id: verify-command
+    name: 実テスト結果突合
+    description: verify-tests でモデルのテストケース ID と実テスト結果を突き合わせる画面。
+  - id: verify-error
+    name: 実テスト結果突合エラー
+    description: 未対応 ID、孤立 ID、失敗、スキップ、重複を表示し、修正後の再実行を選ぶ画面。
+
+transitions:
+  - { id: tr-open-bootstrap, from: cli-home, event: bizspec init を入力, effect: 導入先を指定, to: init-command }
+  - { id: tr-init, from: init-command, event: "init を実行 [成功]", effect: モデルと編集環境を用意, to: schema-command }
+  - { id: tr-init-failed, from: init-command, event: "init を実行 [失敗]", effect: 競合や設定の誤りを表示, to: init-error }
+  - { id: tr-init-retry, from: init-error, event: 原因を直して init を入力, effect: 導入先を再確認, to: init-command }
+  - { id: tr-schema-update, from: schema-command, event: "export-schemas を実行 [成功]", effect: JSON Schema 一式を更新, to: cli-home }
+  - { id: tr-schema-update-failed, from: schema-command, event: "export-schemas を実行 [失敗]", effect: 更新できない理由を表示, to: schema-error }
+  - { id: tr-schema-update-retry, from: schema-error, event: "export-schemas を再実行 [成功]", effect: JSON Schema 一式を更新, to: cli-home }
+  - { id: tr-open-verify, from: cli-home, event: export-results-template を入力, effect: 新しい出力先を指定, to: results-command }
+  - { id: tr-results-template, from: results-command, event: "ひな形を作成 [成功]", effect: 全件を skipped で出力, to: verify-command }
+  - { id: tr-results-template-failed, from: results-command, event: "ひな形を作成 [失敗]", effect: 作成できない理由を表示, to: results-error }
+  - { id: tr-results-template-retry, from: results-error, event: "出力先を直して再実行 [成功]", effect: 全件を skipped で出力, to: verify-command }
+  - { id: tr-verify-tests, from: verify-command, event: "結果を記入し verify-tests を実行 [合格]", effect: 合格件数を表示, to: cli-home }
+  - { id: tr-verify-tests-failed, from: verify-command, event: "結果を記入し verify-tests を実行 [不合格]", effect: ID の過不足や失敗などを表示, to: verify-error }
+  - { id: tr-verify-tests-retry, from: verify-error, event: 原因を直して verify-tests を入力, effect: 突合する結果を再確認, to: verify-command }
+
+excluded_pairs:
+  - first: tr-schema-update
+    second: tr-open-verify
+    reason: 初期導入を完了したあとに実テスト結果の突合を始める操作は、別のCLI作業の開始であり、初期導入の経路には含めない。
+  - first: tr-schema-update-retry
+    second: tr-open-verify
+    reason: スキーマ更新を再実行して完了したあとに実テスト結果の突合を始める操作は、別のCLI作業の開始であり、初期導入の経路には含めない。
+  - first: tr-verify-tests
+    second: tr-open-bootstrap
+    reason: 実テスト結果の突合を完了したあとに外部プロジェクトの初期導入を始める操作は、別のCLI作業の開始であり、結果突合の経路には含めない。

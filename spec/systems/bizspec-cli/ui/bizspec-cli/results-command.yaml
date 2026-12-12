@@ -1,0 +1,7 @@
+id: results-command
+items:
+  - id: export-results-template
+    name: export-results-template
+    kind: action
+    control: コマンド
+    transitions: [tr-results-template, tr-results-template-failed]

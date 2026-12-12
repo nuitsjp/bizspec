@@ -251,25 +251,27 @@ internal static class SvgHelper
         double margin = 0) =>
         a.X1 - margin < b.X2 && b.X1 - margin < a.X2 && a.Y1 - margin < b.Y2 && b.Y1 - margin < a.Y2;
 
-    public static string LabelPill(double x, double y, string text, string cssClass = "ft")
+    public static string LabelPill(double x, double y, string text, string cssClass = "ft", string? coverage = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
         var (w, h) = LabelPillSize(text);
         var rx = x - w / 2.0;
         var ry = y - h / 2.0;
-        return $"<g class=\"pill\"><rect x=\"{F(rx)}\" y=\"{F(ry)}\" width=\"{F(w)}\" height=\"{F(h)}\" rx=\"4\"/><text class=\"{cssClass}\" x=\"{F(x)}\" y=\"{F(y + 4)}\" text-anchor=\"middle\">{Esc(text)}</text></g>";
+        var coverageAttr = string.IsNullOrEmpty(coverage) ? "" : $" data-coverage=\"{Esc(coverage)}\"";
+        return $"<g class=\"pill\"{coverageAttr}><rect x=\"{F(rx)}\" y=\"{F(ry)}\" width=\"{F(w)}\" height=\"{F(h)}\" rx=\"4\"/><text class=\"{cssClass}\" x=\"{F(x)}\" y=\"{F(y + 4)}\" text-anchor=\"middle\">{Esc(text)}</text></g>";
     }
 
-    public static string LabelPillLines(double x, double y, IReadOnlyList<string> lines, string cssClass = "ft", string? secondaryCssClass = null)
+    public static string LabelPillLines(double x, double y, IReadOnlyList<string> lines, string cssClass = "ft", string? secondaryCssClass = null, string? coverage = null)
     {
         if (lines.Count == 0 || lines.All(string.IsNullOrWhiteSpace)) return "";
-        if (lines.Count == 1) return LabelPill(x, y, lines[0], cssClass);
+        if (lines.Count == 1) return LabelPill(x, y, lines[0], cssClass, coverage);
         const double lineH = 14.5;
         var (w, h) = LabelPillSize(lines);
         var rx = x - w / 2.0;
         var ry = y - h / 2.0;
         var sb = new StringBuilder();
-        sb.Append($"<g class=\"pill\"><rect x=\"{F(rx)}\" y=\"{F(ry)}\" width=\"{F(w)}\" height=\"{F(h)}\" rx=\"4\"/>");
+        var coverageAttr = string.IsNullOrEmpty(coverage) ? "" : $" data-coverage=\"{Esc(coverage)}\"";
+        sb.Append($"<g class=\"pill\"{coverageAttr}><rect x=\"{F(rx)}\" y=\"{F(ry)}\" width=\"{F(w)}\" height=\"{F(h)}\" rx=\"4\"/>");
         var firstY = ry + 13.5;
         for (var i = 0; i < lines.Count; i++)
         {
@@ -296,9 +298,11 @@ internal static class SvgHelper
         IReadOnlyList<(double X, double Y)> pts,
         string cssClass,
         string markerEndId,
-        string? transitionId = null)
+        string? transitionId = null,
+        string? coverage = null)
     {
         var tidAttr = string.IsNullOrEmpty(transitionId) ? "" : $" data-tid=\"{Esc(transitionId)}\"";
-        return $"<path class=\"{cssClass}\"{tidAttr} d=\"{BuildPolylineData(pts)}\" marker-end=\"url(#{markerEndId})\"/>";
+        var coverageAttr = string.IsNullOrEmpty(coverage) ? "" : $" data-coverage=\"{Esc(coverage)}\"";
+        return $"<path class=\"{cssClass}\"{tidAttr} d=\"{BuildPolylineData(pts)}\" marker-end=\"url(#{markerEndId})\"{coverageAttr}/>";
     }
 }

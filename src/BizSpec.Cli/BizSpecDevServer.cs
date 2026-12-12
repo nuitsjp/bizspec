@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BizSpec.Cli;
 
-public sealed class BizSpecDevServer : IAsyncDisposable
+public sealed partial class BizSpecDevServer : IAsyncDisposable
 {
     private const long MaxRequestBodyBytes = 2 * 1024 * 1024;
     private const int MaxIoRetries = 5;
@@ -65,6 +65,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         _latest = _validator.LoadAndValidate(_modelDir);
         if (_latest.IsValid)
         {
+            _latest.Analysis!.GetCoverageReview();
             _lastValidModel = _latest.Model;
             _lastValidAnalysis = _latest.Analysis;
         }
@@ -162,14 +163,13 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
         app.MapGet("/api/export", () =>
         {
-            var (result, lastValid, lastValidAnalysis, _) = GetState();
-            var target = result.IsValid ? result.Model : lastValid;
-            var analysis = result.IsValid ? result.Analysis : lastValidAnalysis;
-            if (target is null)
+            var (result, _, _, _) = GetState();
+            if (!result.IsValid || result.Model is null)
             {
                 return Results.Problem("有効な論理モデルがないため単一 HTML を書き出せません。", statusCode: 400);
             }
-            var html = _builder.BuildDocument(target, isDevMode: false, analysis: analysis);
+            var target = result.Model;
+            var html = _builder.BuildDocument(target, isDevMode: false, analysis: result.Analysis);
             var normalized = html.Contains('\r') ? html.Replace("\r\n", "\n") : html;
             var bytes = Utf8NoBom.GetBytes(normalized);
             var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
@@ -178,95 +178,18 @@ public sealed class BizSpecDevServer : IAsyncDisposable
 
         app.MapGet("/api/export-tests", () =>
         {
-            var (result, lastValid, lastValidAnalysis, _) = GetState();
-            var target = result.IsValid ? result.Model : lastValid;
-            var analysis = result.IsValid ? result.Analysis : lastValidAnalysis;
-            if (target is null)
+            var (result, _, _, _) = GetState();
+            if (!result.IsValid || result.Model is null)
             {
                 return Results.Problem("有効な論理モデルがないためテストケース CSV を書き出せません。", statusCode: 400);
             }
-            var csv = TestCaseCsvBuilder.Build(target, analysis);
-            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetBytes(csv);
+            var target = result.Model;
+            var bytes = TestCaseCsvBuilder.BuildBytes(target, result.Analysis);
             var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
             return Results.File(bytes, "text/csv; charset=utf-8", $"{safeName}-test-cases.csv");
         });
 
-        app.MapPost("/api/edit", async (HttpContext ctx) =>
-        {
-            var (req, parseError) = await TryReadJsonBodyAsync<YamlEditRequest>(ctx);
-            if (parseError is not null) return parseError;
-
-            string? trackedPath = TryResolveModelPath(req!.File);
-            if (trackedPath is not null) BeginSelfWrite(trackedPath);
-            try
-            {
-                var (editResult, validation, fullPath) = _patcher.ApplyEditWithValidation(_modelDir, req, loadImages: true);
-                if (!editResult.Success)
-                {
-                    if (trackedPath is not null) CancelSelfWrite(trackedPath);
-                    return Results.Json(
-                        new { ok = false, conflict = editResult.IsConflict, error = editResult.ErrorMessage },
-                        JsonOptions,
-                        statusCode: editResult.IsConflict ? 409 : 400);
-                }
-
-                var newVersion = editResult.NewVersion ?? FileRevision.Missing;
-                var effectivePath = fullPath ?? trackedPath;
-                if (effectivePath is not null) CompleteSelfWrite(effectivePath, newVersion);
-
-                var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
-                if (validation is not null)
-                {
-                    ApplyStateAndNotify(validation, sourceClient);
-                }
-                else
-                {
-                    ReloadAndNotify(sourceClient);
-                }
-                return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
-            }
-            catch
-            {
-                if (trackedPath is not null) CancelSelfWrite(trackedPath);
-                throw;
-            }
-        });
-
-        app.MapPost("/api/layout/class-diagram", async (HttpContext ctx) =>
-        {
-            var (req, parseError) = await TryReadJsonBodyAsync<ClassDiagramLayoutUpdateRequest>(ctx);
-            if (parseError is not null) return parseError;
-
-            var layoutPath = Path.GetFullPath(Path.Combine(_modelDir, "layouts", "class-diagram.yaml"));
-            BeginSelfWrite(layoutPath);
-            try
-            {
-                var (res, parsedLayout) = _layoutPatcher.ApplyUpdateWithLayout(_modelDir, req!);
-                if (!res.Success)
-                {
-                    CancelSelfWrite(layoutPath);
-                    return Results.Json(
-                        new { ok = false, conflict = res.IsConflict, error = res.ErrorMessage },
-                        JsonOptions,
-                        statusCode: res.IsConflict ? 409 : 400);
-                }
-
-                var newVersion = res.NewVersion ?? FileRevision.Missing;
-                CompleteSelfWrite(layoutPath, newVersion);
-
-                var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
-                if (!TryApplyLayoutUpdateInMemory(parsedLayout, newVersion, sourceClient))
-                {
-                    ReloadAndNotify(sourceClient);
-                }
-                return Results.Json(new { ok = true, version = newVersion }, JsonOptions);
-            }
-            catch
-            {
-                CancelSelfWrite(layoutPath);
-                throw;
-            }
-        });
+        MapSaveEndpoints(app);
 
         app.MapGet("/events", async (HttpContext ctx) =>
         {
@@ -311,23 +234,6 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         Url = addresses?.Addresses.FirstOrDefault() ?? $"http://127.0.0.1:{port}";
 
         StartFileWatcher();
-    }
-
-    private static async Task<(T? Request, IResult? ErrorResult)> TryReadJsonBodyAsync<T>(HttpContext ctx) where T : class
-    {
-        try
-        {
-            var req = await JsonSerializer.DeserializeAsync<T>(ctx.Request.Body, JsonOptions, ctx.RequestAborted);
-            if (req is null)
-            {
-                return (null, Results.Json(new { ok = false, error = "リクエストが空です。" }, JsonOptions, statusCode: 400));
-            }
-            return (req, null);
-        }
-        catch (Exception ex)
-        {
-            return (null, Results.Json(new { ok = false, error = $"リクエスト解析エラー: {ex.Message}" }, JsonOptions, statusCode: 400));
-        }
     }
 
     private static ScreenImage? FindScreenImage(BizSpecModel? model, string systemId, string uiId, string fileName)
@@ -422,38 +328,6 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         return bytes;
     }
 
-    private bool TryApplyLayoutUpdateInMemory(ClassDiagramLayout? parsedLayout, string newVersion, string? sourceClient)
-    {
-        lock (_stateLock)
-        {
-            if (!_latest.IsValid || _latest.Model is null)
-            {
-                return false;
-            }
-
-            var updatedVersions = new Dictionary<string, string>(_latest.Model.FileVersions, StringComparer.Ordinal);
-            if (newVersion == FileRevision.Missing)
-            {
-                updatedVersions.Remove("layouts/class-diagram.yaml");
-            }
-            else
-            {
-                updatedVersions["layouts/class-diagram.yaml"] = newVersion;
-            }
-
-            var updatedModel = _latest.Model.WithClassDiagramLayout(parsedLayout, updatedVersions);
-            var keptDiagnostics = _latest.Diagnostics
-                .Where(d => !string.Equals(d.FilePath, "layouts/class-diagram.yaml", StringComparison.Ordinal))
-                .ToList();
-            var updatedResult = _latest.WithModel(updatedModel, keptDiagnostics);
-
-            CommitStateLocked(updatedResult);
-        }
-
-        BroadcastReload(sourceClient);
-        return true;
-    }
-
     private void ApplyStateAndNotify(ValidationResult next, string? sourceClient)
     {
         lock (_stateLock)
@@ -468,6 +342,8 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         _latest = next;
         if (next.IsValid)
         {
+            // 並行して配信する前に、検証時にまだ使っていない網羅率のキャッシュを埋める。
+            next.Analysis!.GetCoverageReview();
             _lastValidModel = next.Model;
             _lastValidAnalysis = next.Analysis;
         }
@@ -493,19 +369,6 @@ public sealed class BizSpecDevServer : IAsyncDisposable
         }
     }
 
-    private string? TryResolveModelPath(string? relativeFile)
-    {
-        if (string.IsNullOrWhiteSpace(relativeFile)) return null;
-        try
-        {
-            return Path.GetFullPath(Path.Combine(_modelDir, relativeFile.Replace('/', Path.DirectorySeparatorChar)));
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private static bool IsAllowedLoopbackHost(string host) =>
         string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
         || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
@@ -523,189 +386,6 @@ public sealed class BizSpecDevServer : IAsyncDisposable
     private (ValidationResult Result, BizSpecModel? LastValid, ModelAnalysisContext? LastValidAnalysis, long Generation) GetState()
     {
         lock (_stateLock) return (_latest, _lastValidModel, _lastValidAnalysis, _generation);
-    }
-
-    private void BeginSelfWrite(string fullPath)
-    {
-        _selfWrites[fullPath] = new SelfWriteEntry(InProgress: true, Version: null, DateTime.UtcNow.AddSeconds(5));
-    }
-
-    private void CompleteSelfWrite(string fullPath, string version)
-    {
-        _selfWrites[fullPath] = new SelfWriteEntry(InProgress: false, Version: version, DateTime.UtcNow.AddMilliseconds(800));
-    }
-
-    private void CancelSelfWrite(string fullPath)
-    {
-        _selfWrites.TryRemove(fullPath, out _);
-    }
-
-    private bool IsAllPendingFromSelfWrite(List<string> paths)
-    {
-        var now = DateTime.UtcNow;
-        foreach (var pair in _selfWrites)
-        {
-            if (!pair.Value.InProgress && now > pair.Value.ExpireUtc)
-            {
-                _selfWrites.TryRemove(pair.Key, out _);
-            }
-        }
-
-        if (paths.Count == 0) return false;
-
-        foreach (var changedPath in paths)
-        {
-            if (!_selfWrites.TryGetValue(changedPath, out var entry))
-                return false;
-            if (entry.InProgress)
-                continue;
-            if (now > entry.ExpireUtc)
-                return false;
-            try
-            {
-                if (FileRevision.Read(changedPath) != entry.Version)
-                    return false;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void StartFileWatcher()
-    {
-        if (!Directory.Exists(_modelDir)) return;
-        var watcher = new FileSystemWatcher(_modelDir, "*")
-        {
-            IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size,
-        };
-        FileSystemEventHandler onChange = (_, e) => OnWatcherEvent(e.FullPath);
-        RenamedEventHandler onRename = (_, e) => OnWatcherEvent(e.FullPath, e.OldFullPath);
-        watcher.Changed += onChange;
-        watcher.Created += onChange;
-        watcher.Deleted += onChange;
-        watcher.Renamed += onRename;
-        watcher.Error += (_, _) =>
-        {
-            Volatile.Write(ref _forceWatcherReload, 1);
-            ScheduleReload();
-        };
-        watcher.EnableRaisingEvents = true;
-        _watcher = watcher;
-    }
-
-    private void OnWatcherEvent(string fullPath, string? oldFullPath = null)
-    {
-        // FSW コールバック上ではディスク I/O を行わず、パス記録とデバウンス予約だけ行う
-        var relevant = IsRelevantWatcherPath(fullPath);
-        var oldRelevant = oldFullPath is not null && IsRelevantWatcherPath(oldFullPath);
-        if (!relevant && !oldRelevant)
-            return;
-
-        if (oldRelevant)
-        {
-            Volatile.Write(ref _forceWatcherReload, 1);
-        }
-        else
-        {
-            _pendingWatcherPaths[Path.GetFullPath(fullPath)] = 0;
-        }
-        ScheduleReload();
-    }
-
-    private static bool IsRelevantWatcherPath(string path)
-    {
-        if (path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return false;
-        if (path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) return true;
-        // 画面仕様が指す画面イメージ（ADR-44・ADR-55）
-        if (Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".svg") return true;
-        // ディレクトリー単位の削除・リネーム（拡張子なし）も検知対象にする
-        return string.IsNullOrEmpty(Path.GetExtension(path));
-    }
-
-    private void ScheduleReload(int delayMs = 120)
-    {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        lock (_stateLock)
-        {
-            if (Volatile.Read(ref _disposed) != 0) return;
-            _debounceTimer ??= new Timer(_ => OnDebounceElapsed(), null, Timeout.Infinite, Timeout.Infinite);
-            _debounceTimer.Change(delayMs, Timeout.Infinite);
-        }
-    }
-
-    private void OnDebounceElapsed()
-    {
-        if (Volatile.Read(ref _disposed) != 0) return;
-
-        var force = Interlocked.Exchange(ref _forceWatcherReload, 0) != 0;
-        var paths = new List<string>();
-        foreach (var key in _pendingWatcherPaths.Keys)
-        {
-            if (_pendingWatcherPaths.TryRemove(key, out _))
-            {
-                paths.Add(key);
-            }
-        }
-
-        if (!force && paths.Count > 0 && IsAllPendingFromSelfWrite(paths))
-        {
-            return;
-        }
-
-        ReloadAndNotify();
-    }
-
-    public void ReloadAndNotify(string? sourceClient = null)
-    {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        if (!_reloadLock.Wait(0))
-        {
-            // 既に再読み込み中なら完了を待って最新の変更を確実に反映する
-            _reloadLock.Wait();
-        }
-        try
-        {
-            if (Volatile.Read(ref _disposed) != 0) return;
-            ValidationResult next;
-            try
-            {
-                next = _validator.LoadAndValidate(_modelDir, rethrowIoErrors: true);
-                _ioRetryCount = 0;
-            }
-            catch (IOException ex)
-            {
-                var attempt = ++_ioRetryCount;
-                if (attempt <= MaxIoRetries)
-                {
-                    // 外部エディター保存中の一時ロック時は旧状態を保持して指数バックオフで再試行する
-                    var backoffMs = 150 * (1 << Math.Min(attempt - 1, 3));
-                    Volatile.Write(ref _forceWatcherReload, 1);
-                    ScheduleReload(backoffMs);
-                    return;
-                }
-                _ioRetryCount = 0;
-                next = new ValidationResult(
-                    null,
-                    [new Diagnostic(DiagnosticSeverity.Error, "", "", $"モデルファイルの読み込みに失敗しました: {ex.Message}")]);
-            }
-            catch (Exception ex)
-            {
-                _ioRetryCount = 0;
-                next = new ValidationResult(
-                    null,
-                    [new Diagnostic(DiagnosticSeverity.Error, "", "", $"再読み込み中に予期しないエラーが発生しました: {ex.Message}")]);
-            }
-
-            ApplyStateAndNotify(next, sourceClient);
-        }
-        finally
-        {
-            _reloadLock.Release();
-        }
     }
 
     private static string BuildErrorOnlyPage(ValidationResult result)
@@ -753,7 +433,7 @@ public sealed class BizSpecDevServer : IAsyncDisposable
             await timer.DisposeAsync();
         }
 
-        // Wait for any in-flight reload to finish before callers delete temporary model directories.
+        // Wait for any in-flight reload or save to finish before callers delete temporary model directories.
         await _reloadLock.WaitAsync();
         _reloadLock.Release();
         _reloadLock.Dispose();

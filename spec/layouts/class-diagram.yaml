@@ -6,30 +6,62 @@ views:
       "他グループからの参照先": { x: 40, y: 312, w: 1520, h: 112 }
     nodes:
       logical-model: { x: 70, y: 112, w: 260, h: 132 }
-      diagram-layout: { x: 400, y: 116, w: 200, h: 116 }
-      spec-docs: { x: 670, y: 132, w: 230, h: 86 }
-      coverage-report: { x: 970, y: 132, w: 240, h: 86 }
-      test-cases: { x: 1280, y: 132, w: 250, h: 86 }
+      diagram-layout: { x: 430, y: 112, w: 160, h: 96 }
+      spec-docs: { x: 690, y: 116, w: 200, h: 54 }
+      coverage-report: { x: 935, y: 116, w: 200, h: 54 }
+      test-cases: { x: 1235, y: 116, w: 210, h: 54 }
+      schema-bundle: { x: 690, y: 198, w: 200, h: 44 }
+      verification-report: { x: 935, y: 198, w: 200, h: 44 }
+      test-results: { x: 1235, y: 198, w: 210, h: 44 }
       business-use-case: { x: 70, y: 350, w: 190, h: 56 }
       task: { x: 310, y: 350, w: 170, h: 56 }
       actor: { x: 530, y: 350, w: 170, h: 56 }
       business-object: { x: 750, y: 350, w: 190, h: 56 }
       system: { x: 990, y: 350, w: 170, h: 56 }
     edges:
+      - from: schema-bundle
+        to: logical-model
+        from_side: left
+        to_side: right
+        from_pos: 226
+        to_pos: 226
+        label_pos: [485, 226]
+      - from: test-results
+        to: test-cases
+        from_side: top
+        to_side: bottom
+        from_pos: 1340
+        to_pos: 1340
+        label_pos: [1385, 184]
+      - from: verification-report
+        to: logical-model
+        from_side: bottom
+        to_side: right
+        from_pos: 1050
+        to_pos: 236
+        points: [[1050, 251], [350, 251], [350, 236]]
+        label_pos: [570, 247]
+      - from: verification-report
+        to: test-results
+        from_side: right
+        to_side: left
+        from_pos: 218
+        to_pos: 218
+        label_pos: [1185, 207]
       - from: diagram-layout
         to: logical-model
         from_side: left
         to_side: right
         from_pos: 174
         to_pos: 174
-        label_pos: [370, 162]
+        label_pos: [380, 158]
       - from: spec-docs
         to: diagram-layout
         from_side: left
         to_side: right
-        from_pos: 174
-        to_pos: 174
-        label_pos: [660, 162]
+        from_pos: 154
+        to_pos: 154
+        label_pos: [640, 142]
       - from: spec-docs
         to: logical-model
         from_side: top
@@ -198,7 +230,7 @@ views:
         to_side: right
         from_pos: 574
         to_pos: 574
-        label_pos: [344, 562]
+        label_pos: [350, 562]
       - from: task
         to: decision-table
         from_side: left
@@ -321,7 +353,7 @@ views:
         to_side: right
         from_pos: 798
         to_pos: 798
-        label_pos: [1045, 786]
+        label_pos: [1045, 741]
       - from: system-use-case
         to: business-object
         hide: true
@@ -363,7 +395,7 @@ views:
         to_side: top
         from_pos: 380
         to_pos: 380
-        label_pos: [425, 396]
+        label_pos: [425, 410]
       - from: user-use-case
         to: user-task
         from_side: top
@@ -439,7 +471,7 @@ views:
         to_side: left
         from_pos: 452
         to_pos: 452
-        label_pos: [524, 440]
+        label_pos: [525, 409]
       - from: system-use-case-scenario
         to: action-transition
         from_side: right
@@ -504,10 +536,13 @@ views:
     nodes:
       # モデル全体・成果物
       logical-model: { x: 70, y: 108, w: 260, h: 132 }
-      diagram-layout: { x: 380, y: 112, w: 200, h: 116 }
-      spec-docs: { x: 630, y: 128, w: 230, h: 86 }
-      coverage-report: { x: 910, y: 128, w: 240, h: 86 }
-      test-cases: { x: 1200, y: 128, w: 250, h: 86 }
+      diagram-layout: { x: 430, y: 112, w: 160, h: 96 }
+      spec-docs: { x: 690, y: 116, w: 200, h: 54 }
+      coverage-report: { x: 935, y: 116, w: 200, h: 54 }
+      test-cases: { x: 1235, y: 116, w: 210, h: 54 }
+      schema-bundle: { x: 690, y: 198, w: 200, h: 44 }
+      verification-report: { x: 935, y: 198, w: 200, h: 44 }
+      test-results: { x: 1235, y: 198, w: 210, h: 44 }
       # ビジネスレイヤー
       business-use-case-scenario: { x: 70, y: 354, w: 210, h: 124 }
       business-use-case: { x: 430, y: 354, w: 220, h: 112 }
@@ -595,6 +630,14 @@ views:
         points: [[540, 1800], [540, 1490]]
         label_pos: [582, 1560]
       - from: screen-spec
+        to: screen-message
+        from_side: bottom
+        to_side: left
+        from_pos: 435
+        to_pos: 1990
+        points: [[435, 1930], [825, 1930], [825, 1990]]
+        label_pos: [515, 1920]
+      - from: screen-spec
         to: screen-item
         from_side: right
         to_side: left
@@ -630,20 +673,49 @@ views:
         points: [[845, 1980], [845, 1850]]
         label_pos: [865, 1920]
       # モデル全体・成果物
+      - from: schema-bundle
+        to: logical-model
+        from_side: left
+        to_side: right
+        from_pos: 226
+        to_pos: 226
+        label_pos: [485, 226]
+      - from: test-results
+        to: test-cases
+        from_side: top
+        to_side: bottom
+        from_pos: 1340
+        to_pos: 1340
+        label_pos: [1385, 184]
+      - from: verification-report
+        to: logical-model
+        from_side: bottom
+        to_side: right
+        from_pos: 1050
+        to_pos: 236
+        points: [[1050, 251], [350, 251], [350, 236]]
+        label_pos: [570, 247]
+      - from: verification-report
+        to: test-results
+        from_side: right
+        to_side: left
+        from_pos: 218
+        to_pos: 218
+        label_pos: [1185, 207]
       - from: diagram-layout
         to: logical-model
         from_side: left
         to_side: right
         from_pos: 170
         to_pos: 170
-        label_pos: [370, 158]
+        label_pos: [380, 158]
       - from: spec-docs
         to: diagram-layout
         from_side: left
         to_side: right
-        from_pos: 170
-        to_pos: 170
-        label_pos: [660, 158]
+        from_pos: 154
+        to_pos: 154
+        label_pos: [640, 142]
       - from: spec-docs
         to: logical-model
         from_side: top
@@ -699,7 +771,7 @@ views:
         to_side: left
         from_pos: 130
         to_pos: 795
-        points: [[130, 276], [48, 276], [48, 795]]
+        points: [[130, 276], [36, 276], [36, 795]]
         label_pos: [85, 266]
       - from: logical-model
         to: system
@@ -777,7 +849,7 @@ views:
         to_side: right
         from_pos: 816
         to_pos: 816
-        label_pos: [344, 804]
+        label_pos: [350, 804]
       - from: task
         to: decision-table
         from_side: left
@@ -869,7 +941,7 @@ views:
         to_side: top
         from_pos: 170
         to_pos: 170
-        label_pos: [215, 1530]
+        label_pos: [209, 1544]
       - from: user-use-case
         to: user-interface
         from_side: right
@@ -916,7 +988,7 @@ views:
         to_side: right
         from_pos: 1666
         to_pos: 1666
-        label_pos: [580, 1686]
+        label_pos: [570, 1686]
       - from: user-interface
         to: screen-transition
         from_side: top
@@ -932,7 +1004,7 @@ views:
         from_pos: 1592
         to_pos: 1471
         points: [[304, 1592], [304, 1471]]
-        label_pos: [305, 1536]
+        label_pos: [310, 1545]
       - from: system-use-case-scenario
         to: action-transition
         from_side: right

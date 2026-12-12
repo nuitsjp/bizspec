@@ -1,9 +1,46 @@
 # bizspec
 
-業務をモデルとして記述し、「このシステムで業務が回ることを、どこまで確かめれば十分と言えるか」を決定論的に測るためのツールセットです。
+bizspecは、業務の流れをYAMLに書き、シナリオで確かめた範囲と、まだ確かめていない範囲を示すツールです。同じモデルから、図を含むHTML仕様書、テストケースのCSV、実テストの結果を記入するひな形を作れます。
 
-> 状態：フェーズ1実装（構造検証・開発モードライブUI・単一HTML配布出力・抽象テストケース書き出し・実テスト結果突合・外部リポジトリー導入）
-> C#（.NET 10+）による CLI（`init` / `export-schemas` / `validate` / `serve` / `export` / `export-tests` / `verify-tests`）を実装し、`spec/` の自己記述モデルおよび `examples/order-management/` の実業務参考モデルに対して動作を確認しています。
+## 受注から出荷までの流れで試す
+
+.NET 10 SDKがあれば、このリポジトリーのルートで次のコマンドを実行できます。
+
+```bash
+dotnet run --project src/BizSpec.Cli -- validate examples/order-management --strict
+dotnet run --project src/BizSpec.Cli -- export examples/order-management -o out/orders.html
+dotnet run --project src/BizSpec.Cli -- export-tests examples/order-management -o out/orders.csv
+```
+
+1. 検証結果を確認します。19件のシナリオが通る遷移は38本です。連続する2本の組は、対象外の2組を除いて34組すべてを確認しています。
+2. `out/orders.html` をブラウザーで開きます。「テスト」から「在庫を引き当てる」を選び、在庫が足りる場合と不足する場合の手順と期待結果を見比べます。
+3. `out/orders.csv` で同じテストケースIDを探します。シナリオの各手順が1行ずつ並びます。
+
+[「テスト」章の表示例](spec/systems/bizspec-tool/ui/bizspec-cli-viewer/tests-top.png) はbizspec自身の仕様書です。表示の目安はブラウザーの表示領域が1600×900ピクセル以上です。大きな図はドラッグや矢印キーで移動できます。「図全体」を押すと、図が表示枠に収まります。
+
+### 確認漏れを見つける
+
+[在庫引当の定義](examples/order-management/systems/inventory-sys/use-cases/allocate-stock.yaml) の末尾には、在庫不足に備えたシナリオ `allocate-shortage` があります。`examples/order-management` を `out/orders-model` にコピーし、コピーからこのシナリオだけを取り除いて実行します。
+
+```bash
+dotnet run --project src/BizSpec.Cli -- validate out/orders-model --strict --suggest
+```
+
+欠品を記録する経路の遷移2本が未確認になります。終了コードは1です。候補には、追加するシナリオの経路と作業結果が表示されます。業務上起こり得るなら、入力や期待結果を確かめてシナリオを戻します。対象外にできる項目と、その理由の書き方は[モデルの記述形式](docs/model-format.md)を参照してください。
+
+### 実テストの結果を突き合わせる
+
+```bash
+dotnet run --project src/BizSpec.Cli -- export-results-template examples/order-management -o out/results.json
+dotnet run --project src/BizSpec.Cli -- verify-tests examples/order-management --results examples/results/order-management-passed.json
+dotnet run --project src/BizSpec.Cli -- verify-tests examples/order-management --results examples/results/order-management-mixed.csv
+```
+
+[合格例のJSON](examples/results/order-management-passed.json) と[不合格例のCSV](examples/results/order-management-mixed.csv) は架空の結果です。合格例では19件すべてが合格し、終了コードは0です。不合格例では失敗と未実行が各1件あり、終了コード1を返します。
+
+実際の突き合わせには、作成した `out/results.json` の `status` に実テストの合否を記入し、`--results` にそのファイルを指定します。初期値は全件 `skipped` です。ひな形の作成時に、既存ファイルは上書きしません。
+
+**既存の結果を使う場合**　システムのテストケースIDに `systems/` が付きました。新しいひな形でIDを確認してください。[IDと判定の規則](docs/model-validation.md#実テストとの突き合わせ)に例があります。
 
 ## 別のリポジトリーで使う
 
@@ -17,18 +54,24 @@ dotnet tool install BizSpec
 # 最小の論理モデル雛形・JSON Schema・VS Code 設定をまとめて作成する
 dotnet bizspec init
 
-# 構造検証・仕様書生成・実テスト結果突合
+# 作成したモデルの構造を検証する
 dotnet bizspec validate spec
+# モデルの記述後にライブ画面で確認し、終了したら仕様書を書き出す
 dotnet bizspec serve spec
 dotnet bizspec export spec -o out/spec.html
 dotnet bizspec export-tests spec -o out/test-cases.csv
-dotnet bizspec verify-tests spec --results test-results.json
+dotnet bizspec export-results-template spec -o out/test-results.json
+
+# 実テストの結果を記入してから突き合わせる
+dotnet bizspec verify-tests spec --results out/test-results.json
 
 # バージョンアップ後に JSON Schema だけ最新化する場合
 dotnet bizspec export-schemas -o schemas
 ```
 
 .NET SDK を使わない環境では GitHub Releases の自己完結バイナリ（`win-x64` / `linux-x64` / `osx-arm64`）から `bizspec` を直接実行できます。
+
+`init` は既存のモデルを保持します。設定やスキーマが競合すると書き込みを始めず、該当箇所を知らせます。詳しくは[導入とスキーマ更新](docs/model-validation.md#導入とスキーマ更新)を参照してください。
 
 ## このリポジトリーでの開発・使い方
 
@@ -47,7 +90,7 @@ mise run spec:serve
 # 配布用・単一自己完結HTMLの書き出し（1ファイルで共有可能）
 mise run spec:export
 
-# ビジネスとシステムのシナリオを抽象テストケースの CSV（out/test-cases.csv）に書き出す
+# マニュアル作業を含む全シナリオをテストケースのCSV（out/test-cases.csv）に書き出す
 mise run spec:tests
 
 # 実業務の参考モデル（examples/order-management）をライブ開発モードで起動する
@@ -62,12 +105,22 @@ mise run pack
 # テスト実行
 mise run test
 
-# 文書とモデルの禁止用語チェック
+# 文書とモデルの用語や、文書内のリンクを検査する
 mise run docs:check
 
-# CI 相当の一括検証（ビルド・テスト・検証・書き出し・用語チェック）
+# ビルド、テスト、2つのモデルの検証、書き出し、文書の検査をまとめて実行する
 mise run ci
+
+# 個別にワークフロー、ブラウザーの操作、パッケージの動作を確認する
+mise run lint:actions
+mise run test:browser
+mise run test:package
+
+# シナリオ数を変えて検証、書き出し、表示、保存にかかる時間を測る
+mise run benchmark
 ```
+
+検証の終了コード、JSONの読み方、計測条件は[モデルの記述・検証・保存](docs/model-validation.md)で説明しています。
 
 ## 構成
 
@@ -80,7 +133,7 @@ mise run ci
 
 ## ucspecとの関係
 
-[ucspec](https://github.com/nuitsjp/ucspec) はユースケースごとに状態遷移モデル・シナリオ・網羅率を扱うCLIです。bizspecは業務全体を扱い、ucspecを内包します。
+[ucspec](https://github.com/nuitsjp/ucspec) はユースケースごとに状態遷移モデル・シナリオ・網羅率を扱うCLIです。bizspecは業務全体を扱い、その中でシステムごとの状態遷移とシナリオを評価します。
 
 ## 文書
 
@@ -89,7 +142,7 @@ mise run ci
 | [目的と保証範囲](docs/purpose.md) | 何のためのツールか、何を保証しないか |
 | [概念モデル](docs/concept-model.md) | 構成方針、実装ビューとの対応、構造と網羅の規則 |
 | [決定記録](docs/decisions.md) | 決定とその理由、採用しなかった案 |
-| [未決事項](docs/open-issues.md) | これから決める事項 |
+| [検討事項と結論](docs/open-issues.md) | 過去の論点と、それぞれの判断を記録した文書 |
 | [モデルの記述形式](docs/model-format.md) | 論理モデル（SSOT）のファイル分割・参照規約・YAMLスキーマ |
 | [モデルの記述・検証・保存](docs/model-validation.md) | JSON Schemaの適用、エディター補完、経路解釈、保存時の検証と競合検出 |
 | [レビューチェックリスト](docs/review-checklist.md) | 仕様書・モデル・図の点検項目 |

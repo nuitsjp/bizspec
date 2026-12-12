@@ -508,7 +508,9 @@ public sealed class ClassDiagramSvgRenderer
         var leftLaneIdx = 0;
         var rightLaneIdx = 0;
         var interBandIdx = new Dictionary<int, int>();
-        var placedLabels = new List<(double X1, double Y1, double X2, double Y2)>();
+        // 自動配置のラベルはクラス本体と手動で固定したラベルの両方を避ける。
+        var occupied = included.Values.Select(n => (n.X, n.Y, n.Right, n.Bottom)).ToList();
+        var autoLabels = new List<(double X, double Y, string Text, string Css)>();
 
         foreach (var edge in relEdges)
         {
@@ -565,11 +567,19 @@ public sealed class ClassDiagramSvgRenderer
             if (!string.IsNullOrEmpty(labelText))
             {
                 var lblCls = edge.IsCrossBand ? "ft ft-loop" : "ft";
-                var finalPos = respectExactLabelPos
-                    ? labelPos
-                    : ResolveLabelCollision(labelPos.X, labelPos.Y, labelText, framePad + 8, totalW - framePad - 8, placedLabels);
-                labelPills.Add(SvgHelper.LabelPill(finalPos.X, finalPos.Y, labelText, lblCls));
+                if (respectExactLabelPos)
+                {
+                    occupied.Add(SvgHelper.LabelRect(labelPos.X, labelPos.Y, labelText));
+                    labelPills.Add(SvgHelper.LabelPill(labelPos.X, labelPos.Y, labelText, lblCls));
+                }
+                else autoLabels.Add((labelPos.X, labelPos.Y, labelText, lblCls));
             }
+        }
+
+        foreach (var (x, y, text, css) in autoLabels)
+        {
+            var pos = ResolveLabelCollision(x, y, text, vbX, vbY, vbX + vbW, vbY + vbH, occupied);
+            labelPills.Add(SvgHelper.LabelPill(pos.X, pos.Y, text, css));
         }
 
         // 3. クラスボックスを描画
@@ -1250,35 +1260,33 @@ public sealed class ClassDiagramSvgRenderer
         double x,
         double y,
         string text,
-        double minX,
-        double maxX,
-        List<(double X1, double Y1, double X2, double Y2)> placed)
+        double minX, double minY, double maxX, double maxY,
+        List<(double X1, double Y1, double X2, double Y2)> occupied)
     {
-        var (w, _) = SvgHelper.LabelPillSize(text);
-        var clampMin = minX + w / 2.0;
-        var clampMax = maxX - w / 2.0;
-        var cx = clampMin <= clampMax ? Math.Clamp(x, clampMin, clampMax) : (minX + maxX) / 2.0;
-        var cy = y;
-
-        for (var step = 0; step < 12; step++)
+        var (w, h) = SvgHelper.LabelPillSize(text);
+        var cx = Math.Clamp(x, minX + w / 2, Math.Max(minX + w / 2, maxX - w / 2));
+        var cy = Math.Clamp(y, minY + h / 2, Math.Max(minY + h / 2, maxY - h / 2));
+        // 線の中央から上下左右に少しずつ離して最寄りの余白を探す。
+        for (var offset = 0; offset <= 160; offset += 10)
         {
-            var tryY = step == 0 ? cy : cy + (step % 2 == 1 ? 1 : -1) * ((step + 1) / 2) * 20.0;
-            var rect = SvgHelper.LabelRect(cx, tryY, text);
-
-            var overlaps = false;
-            foreach (var p in placed)
-            {
-                if (SvgHelper.RectOverlaps(rect, p, margin: 2)) { overlaps = true; break; }
-            }
-            if (!overlaps)
-            {
-                placed.Add(rect);
-                return (cx, tryY);
-            }
+            if (TryPlace(cx, cy - offset)) return (cx, cy - offset);
+            if (offset == 0) continue;
+            if (TryPlace(cx, cy + offset)) return (cx, cy + offset);
+            if (TryPlace(cx - offset, cy)) return (cx - offset, cy);
+            if (TryPlace(cx + offset, cy)) return (cx + offset, cy);
         }
-
-        placed.Add(SvgHelper.LabelRect(cx, cy, text));
+        occupied.Add(SvgHelper.LabelRect(cx, cy, text));
         return (cx, cy);
+
+        bool TryPlace(double tx, double ty)
+        {
+            var rect = SvgHelper.LabelRect(tx, ty, text);
+            if (rect.X1 < minX || rect.X2 > maxX || rect.Y1 < minY || rect.Y2 > maxY) return false;
+            foreach (var p in occupied)
+                if (SvgHelper.RectOverlaps(rect, p, margin: 2)) return false;
+            occupied.Add(rect);
+            return true;
+        }
     }
 
     private static bool HasNodeBetweenHorizontal(BoxNode a, BoxNode b, IEnumerable<BoxNode> allNodes)

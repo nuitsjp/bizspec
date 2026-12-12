@@ -38,8 +38,14 @@ items:
         kind: display
         type: 文字列
         description: ユーザーインターフェースとシステムユースケースの件数を表示する。
-      - id: system-coverage
-        name: 網羅状況
-        kind: display
-        object: coverage-report
-        description: システム全体の遷移網羅と連続する2遷移の件数を表示する。
+  - id: cancel-edit
+    name: 取消
+    description: システムの概要を編集中に押すと、入力中の変更を取り消す。
+    kind: action
+    control: ボタン
+    transitions: [tr-cancel-system-edit]
+  - id: system-coverage
+    name: 網羅状況
+    kind: display
+    object: coverage-report
+    description: システム全体の遷移網羅と連続する2遷移の件数を表示する。

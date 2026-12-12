@@ -10,8 +10,10 @@ objects:
     access: [read]
   - object: order
     access: [read]
+  - object: fulfillment-document
+    access: [create]
 outcomes:
   - id: prepared
     name: 準備完了
     postconditions:
-      - 納品書と請求書が準備されている
+      - 出荷帳票（納品書と請求書）が準備されている

@@ -23,11 +23,43 @@ public sealed class TestResultVerificationTests
     private static string OrderManagementDir() =>
         Path.Combine(FindRepoRoot(), "examples", "order-management");
 
-    [Fact]
-    public void ExpectedTestCaseIdsMatchExportedCsvIds()
+    [Theory]
+    [InlineData("spec", 93, 67, 12, 0, 0)]
+    [InlineData("examples/order-management", 38, 34, 8, 7, 5)]
+    public void ReviewedInventoryAndAllTestConsumersAgree(string target, int transitions, int pairs,
+        int outcomes, int checks, int rules)
     {
-        var result = new ModelValidator().LoadAndValidate(OrderManagementDir(), loadImages: false);
-        Assert.True(result.IsValid);
+        var root = FindRepoRoot();
+        var modelDir = Path.Combine(root, target);
+        var result = new ModelValidator().LoadAndValidate(modelDir, loadImages: false);
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Diagnostics));
+        Assert.Empty(result.Diagnostics);
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        Assert.Equal(0, CliApp.Run(["validate", modelDir, "--strict", "--json"], stdout, stderr));
+        Assert.Empty(stderr.ToString());
+        var report = JsonSerializer.Deserialize<JsonElement>(stdout.ToString());
+        var coverage = report.GetProperty("coverage");
+        var product = coverage.GetProperty("product");
+        Assert.True(coverage.GetProperty("complete").GetBoolean());
+        Assert.Empty(coverage.GetProperty("uncovered").EnumerateArray());
+        Assert.Equal(transitions, product.GetProperty("totalTransitions").GetInt32());
+        Assert.Equal(pairs, product.GetProperty("effectiveTotalPairs").GetInt32());
+        Assert.Equal(outcomes, coverage.GetProperty("totalOutcomes").GetInt32());
+        Assert.Equal(checks, coverage.GetProperty("totalChecks").GetInt32());
+        Assert.Equal(rules, coverage.GetProperty("totalRules").GetInt32());
+
+        // ファイルや遷移が失われて分母まで減ると、割合だけでは検出できない。
+        var inventory = Path.Combine(root, "tests", "BizSpec.Tests", "Baselines", Path.GetFileName(target) + ".json");
+        var expected = JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(inventory))!;
+        Assert.Equal(expected["files"], report.GetProperty("files").Deserialize<string[]>());
+        Assert.Equal(expected["transitionIds"], report.GetProperty("transitionIds").Deserialize<string[]>());
+        var exclusions = coverage.GetProperty("excluded").EnumerateArray().ToArray();
+        Assert.Equal(expected["excluded"], exclusions.Select(item =>
+            item.GetProperty("route").GetString() + "/" + item.GetProperty("id").GetString()).Order(StringComparer.Ordinal));
+        Assert.All(exclusions, item => Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("reason").GetString())));
+        Assert.Equal(exclusions.Length, product.GetProperty("excludedPairs").GetInt32()
+            + coverage.GetProperty("excludedRules").GetInt32() + coverage.GetProperty("excludedChecks").GetInt32());
 
         var expectedIds = TestResultVerifier.CollectExpectedTestCases(result.Model!)
             .Select(e => e.Id)
@@ -42,8 +74,28 @@ public sealed class TestResultVerificationTests
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.NotEmpty(expectedIds);
-        Assert.Equal(csvIds, expectedIds);
+        var html = new SingleFileHtmlBuilder().BuildAppMarkup(result.Model!, false);
+        var htmlIds = System.Text.RegularExpressions.Regex.Matches(html, "<span class=\"tc-id\">([^<]+)</span>")
+            .Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(expected["testCaseIds"], expectedIds);
+        Assert.Equal(expectedIds, report.GetProperty("testCaseIds").Deserialize<string[]>()!.Order(StringComparer.Ordinal));
+        Assert.Equal(expectedIds, csvIds);
+        Assert.Equal(expectedIds, htmlIds);
+        Assert.All(exclusions, item => Assert.Contains(
+            System.Net.WebUtility.HtmlEncode(item.GetProperty("reason").GetString()!), html));
+    }
+
+    [Theory]
+    [InlineData("order-management-passed.json", 0, 19)]
+    [InlineData("order-management-mixed.csv", 1, 17)]
+    public void ExampleResultsReflectTheCurrentModel(string filename, int exitCode, int passed)
+    {
+        var file = Path.Combine(FindRepoRoot(), "examples", "results", filename);
+        using var output = new StringWriter();
+        Assert.Equal(exitCode, CliApp.Run(["verify-tests", OrderManagementDir(), "--results", file], output, output));
+        Assert.Contains($"合格={passed}", output.ToString());
+        Assert.Contains("未対応=0, 孤立=0, 重複=0", output.ToString());
+        if (exitCode == 1) Assert.Contains("失敗=1, スキップ=1", output.ToString());
     }
 
     private static List<string> ReadCsvFirstColumn(string csv)

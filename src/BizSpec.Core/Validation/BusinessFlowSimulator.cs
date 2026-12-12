@@ -96,11 +96,13 @@ internal sealed class BusinessFlowGraph
 /// </summary>
 internal static class BusinessFlowSimulator
 {
-    private readonly record struct FlowToken(string? SourceTid);
+    private readonly record struct FlowToken(string? SourceTid, int Step = -1);
 
     public static BusinessFlowSimulationResult Simulate(
         BusinessScenario sc,
-        BusinessFlowGraph graph)
+        BusinessFlowGraph graph,
+        List<(int From, int To)>? causes = null,
+        List<string>? enabled = null)
     {
         var nodes = graph.Nodes;
         var transitions = graph.Transitions;
@@ -193,6 +195,7 @@ internal static class BusinessFlowSimulator
                 {
                     var tok = q.Dequeue();
                     singleSourceTid = tok.SourceTid;
+                    if (tok.Step >= 0) causes?.Add((tok.Step, i));
                     fired = true;
                 }
                 else
@@ -232,6 +235,7 @@ internal static class BusinessFlowSimulator
                         {
                             var tok = joinEdgeTokens![inTr.Id].Dequeue();
                             if (tok.SourceTid is not null) joinSourceTids.Add(tok.SourceTid);
+                            if (tok.Step >= 0) causes?.Add((tok.Step, i));
                         }
                         fired = true;
                     }
@@ -248,6 +252,7 @@ internal static class BusinessFlowSimulator
                 {
                     var tok = q.Dequeue();
                     singleSourceTid = tok.SourceTid;
+                    if (tok.Step >= 0) causes?.Add((tok.Step, i));
                     fired = true;
                 }
                 else
@@ -280,7 +285,7 @@ internal static class BusinessFlowSimulator
                 }
             }
 
-            var outToken = new FlowToken(tr.Id);
+            var outToken = new FlowToken(tr.Id, i);
             if (toNode.Kind == "fork")
             {
                 if (graph.OutgoingByFork is not null && graph.OutgoingByFork.TryGetValue(toNode.Id, out var forkOuts))
@@ -300,6 +305,21 @@ internal static class BusinessFlowSimulator
             else
             {
                 EnqueueToken(nodeTokens, toNode.Id, outToken);
+            }
+        }
+
+        // 経路候補の探索では、未完了の枝を含む途中の実行状態から次の遷移を選ぶ。
+        if (enabled is not null && !hadFiringError && terminatedEndId is null)
+        {
+            foreach (var tr in transitions.Values)
+            {
+                var canFire = nodes[tr.From].Kind switch
+                {
+                    "fork" => forkEdgeTokens?.GetValueOrDefault(tr.Id)?.Count > 0,
+                    "join" => graph.IncomingByJoin![tr.From].All(t => joinEdgeTokens?.GetValueOrDefault(t.Id)?.Count > 0),
+                    _ => nodeTokens.GetValueOrDefault(tr.From)?.Count > 0,
+                };
+                if (canFire) enabled.Add(tr.Id);
             }
         }
 

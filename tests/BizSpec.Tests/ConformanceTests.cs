@@ -121,7 +121,8 @@ public sealed class ConformanceTests
     {
         var flow = new BusinessUseCase
         {
-            Id = "approve", Name = "Approval",
+            Id = "approve",
+            Name = "Approval",
             Nodes = [new() { Id = "start", Kind = "start" }, new() { Id = "review", Kind = "task", Task = "review" },
                 new() { Id = "done", Kind = "end", Name = "Approved" }],
             Transitions = [new() { Id = "submit", From = "start", To = "review" },
@@ -145,7 +146,9 @@ public sealed class ConformanceTests
     {
         var useCase = new SystemUseCase
         {
-            Id = "charge", Kind = "service", Refines = "charge",
+            Id = "charge",
+            Kind = "service",
+            Refines = "charge",
             Nodes = [new() { Id = "start", Kind = "start" }, new() { Id = "try", Kind = "decision" },
                 new() { Id = "done", Kind = "end", Outcome = "paid" }],
             Transitions = [new() { Id = "begin", From = "start", To = "try" },
@@ -173,13 +176,18 @@ public sealed class ConformanceTests
     {
         var ui = new UserInterface
         {
-            Id = "portal", InitialScreen = "home",
+            Id = "portal",
+            InitialScreen = "home",
             Transitions = [new() { Id = "open", From = "home", To = "form" },
                 new() { Id = "help", From = "*", To = "*" }, new() { Id = "save", From = "form", To = "done" }]
         };
         var useCase = new SystemUseCase
         {
-            Id = "entry", Kind = "user", Ui = "portal", Entry = "open", Scope = ["open", "help", "save"],
+            Id = "entry",
+            Kind = "user",
+            Ui = "portal",
+            Entry = "open",
+            Scope = ["open", "help", "save"],
             Scenarios = [new() { Id = "with-help", Name = "Help", Outcome = "saved", Path = ["open", "help", "save"] }]
         };
         var analysis = ScenarioFlowAnalyzer.AnalyzeSystem(useCase, useCase.Scenarios[0], ui);
@@ -449,7 +457,8 @@ public sealed class ConformanceTests
 
     private static BusinessUseCase ParallelFlow() => new()
     {
-        Id = "fulfill", Name = "Fulfill",
+        Id = "fulfill",
+        Name = "Fulfill",
         Nodes = [new() { Id = "start", Kind = "start" }, new() { Id = "fork", Kind = "fork" },
             new() { Id = "stock", Kind = "task", Task = "stock" }, new() { Id = "credit", Kind = "task", Task = "credit" },
             new() { Id = "join", Kind = "join" }, new() { Id = "done", Kind = "end", Name = "Ready" }],
@@ -464,14 +473,19 @@ public sealed class ConformanceTests
     private static BizSpecModel Model(BusinessUseCase flow) => new()
     {
         Manifest = new() { Name = "Independent examples", SchemaVersion = "0.1" },
-        Actors = [new() { Id = "staff", Name = "Staff" }], Objects = [],
+        Actors = [new() { Id = "staff", Name = "Staff" }],
+        Objects = [],
         Tasks = new[] { "stock", "credit", "review" }.Select(id => new BusinessTask
         {
-            Id = id, Name = id, Actor = "staff", Kind = "manual",
+            Id = id,
+            Name = id,
+            Actor = "staff",
+            Kind = "manual",
             Outcomes = id == "review" ? [new() { Id = "approved", Name = "Approved" }, new() { Id = "returned", Name = "Returned" }]
                 : [new() { Id = "ok", Name = "Complete" }]
         }).ToList(),
-        BusinessUseCases = [flow], Systems = []
+        BusinessUseCases = [flow],
+        Systems = []
     };
 
     [Fact]
@@ -586,8 +600,8 @@ public sealed class ConformanceTests
         Assert.Equal(product.EffectiveTotalPairs, product.CoveredPairs);
 
         var inputCov = CoverageEvaluator.EvaluateInputValidationCoverage(model);
-        Assert.Equal(3, inputCov.Covered);
-        Assert.Equal(3, inputCov.EffectiveTotal);
+        Assert.Equal(7, inputCov.Covered);
+        Assert.Equal(7, inputCov.EffectiveTotal);
 
         var ruleCov = CoverageEvaluator.EvaluateDecisionRuleCoverage(model);
         Assert.Equal(6, ruleCov.Entries.Count);
@@ -606,7 +620,7 @@ public sealed class ConformanceTests
         var csv = TestCaseCsvBuilder.Build(model);
         Assert.Contains("business/order-fulfillment/happy-auto-approved", csv);
         Assert.Contains("business/order-fulfillment/stock-shortage-terminate", csv);
-        Assert.Contains("order-sys/register-order/register-validation-recovery", csv);
-        Assert.Contains("order-sys/credit-check/new-over-1m", csv);
+        Assert.Contains("systems/order-sys/register-order/register-validation-recovery", csv);
+        Assert.Contains("systems/order-sys/credit-check/new-over-1m", csv);
     }
 }

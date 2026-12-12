@@ -2,7 +2,7 @@ id: register-order
 name: 受注を登録する
 kind: user
 actor: sales-rep
-summary: 顧客からの注文内容を受注管理システムへ入力し、受注を確定する。
+summary: 顧客から商品ごとの数量と単価を含む注文内容を受注管理システムへ入力し、受注を確定する。
 preconditions:
   - 顧客から注文依頼を受けている
 objects:

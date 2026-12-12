@@ -1,0 +1,99 @@
+{
+  "results": [
+    {
+      "id": "business/cancel-order/cancel-before-shipment",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "business/order-fulfillment/happy-auto-approved",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "business/order-fulfillment/happy-manual-approved",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "business/order-fulfillment/manual-approval-rejected",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "business/order-fulfillment/auto-credit-rejected",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "business/order-fulfillment/stock-shortage-terminate",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "business/order-fulfillment/register-cancelled",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/inventory-sys/allocate-stock/allocate-happy",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/inventory-sys/allocate-stock/allocate-shortage",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/inventory-sys/release-stock/release-happy",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/credit-check/existing-under-1m",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/credit-check/existing-over-1m",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/credit-check/new-under-100k",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/credit-check/new-middle",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/credit-check/new-over-1m",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/register-order/register-happy",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/register-order/register-cancel",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/register-order/register-validation-recovery",
+      "status": "passed",
+      "note": "example"
+    },
+    {
+      "id": "systems/order-sys/register-order/register-stopped-customer",
+      "status": "passed",
+      "note": "example"
+    }
+  ]
+}

@@ -13,13 +13,15 @@ objects:
     usage: 引き当てる商品コードと数量を参照する。
   - object: shipment
     usage: 引当完了時に出荷指示を作成する。
+  - object: shortage-notification
+    usage: 在庫不足の受注と欠品明細を営業担当へ通知する。
 
 nodes:
   - { id: start, kind: start }
   - { id: check-stock, kind: action, name: 受注明細の有効在庫を確認する, description: 受注明細ごとに倉庫の有効在庫数を照会する。 }
   - { id: enough-stock, kind: decision, name: 全明細の在庫が足りるか }
   - { id: reserve-and-create, kind: action, name: 在庫を引き当てて出荷指示を作成する, description: 全明細の有効在庫を引き当て、対象受注の出荷指示を新規作成する。 }
-  - { id: record-shortage, kind: action, name: 欠品を記録する, description: 在庫を引き当てず欠品内容を記録する。 }
+  - { id: record-shortage, kind: action, name: 欠品を記録して営業担当へ通知する, description: 在庫を引き当てず欠品内容を記録し、受注を在庫不足として営業担当へ通知する。 }
   - { id: end-allocated, kind: end, outcome: allocated }
   - { id: end-shortage, kind: end, outcome: shortage }
 
@@ -48,4 +50,4 @@ scenarios:
       - いずれかの商品の有効在庫が注文数量より少ない
     outcome: shortage
     path: [t-start, t-to-check, t-shortage, t-done-shortage]
-    expected: 在庫は引き当てられず欠品が記録され、作業結果「在庫不足」で終わる。
+    expected: 在庫は引き当てられず受注が在庫不足として記録され、欠品内容が営業担当へ通知されて作業結果「在庫不足」で終わる。

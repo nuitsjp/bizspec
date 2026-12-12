@@ -39,10 +39,10 @@ screens:
     description: 選択したシステムシナリオの目的・事前条件・シナリオがたどる経路を強調した UML 図・経路から導出した手順表と期待結果を表示する画面。
   - id: tests-top
     name: テスト
-    description: ビジネスとシステムの網羅状況サマリー、対象外の理由一覧、およびユースケースごとの抽象テストケース一覧を表示する画面。
+    description: 仕様の規模と構造検証の結果、網羅状況、未確認の項目と対象外の理由を表示する。業務、マニュアル作業、システムのテストを一覧から選べる。
   - id: tests-detail
     name: ユースケーステスト
-    description: 選択したビジネスユースケースまたはシステムユースケースの抽象テストケース仕様（事前条件・確認対象・手順表・期待結果・事後条件）を表示する画面。
+    description: 選択したユースケースやマニュアル作業のテストケースを表示する。事前条件、確認する項目、手順、期待結果、事後条件を確認できる。
 
 transitions:
   # 複合状態の内部遷移（現在画面を維持）
@@ -51,6 +51,8 @@ transitions:
   - { id: tr-text-edit-on,      from: "*",              event: 文言編集モードをON,                 effect: 編集可能箇所を表示,             to: "*" }
   - { id: tr-text-save,         from: "*",              event: 文言を直して保存,                   effect: 直した文言を保存して表示に反映,       to: "*" }
   - { id: tr-text-edit-off,     from: "*",              event: 文言編集モードをOFF,                effect: 読むだけの表示に戻す,                 to: "*" }
+  - { id: tr-cancel-biz-edit,   from: business-top,     event: 作業の概要を書き換えて「取消」を押す, effect: 編集前の概要を表示する, to: business-top }
+  - { id: tr-cancel-system-edit, from: systems-top,      event: システムの概要を書き換えて「取消」を押す, effect: 編集前の概要を表示する, to: systems-top }
   - { id: tr-export-html,       from: "*",              event: 仕様書を書き出す,                   effect: 関係者向けの仕様書をダウンロード, to: "*" }
   - { id: tr-export-tests,      from: "*",              event: テストCSVを書き出す,                effect: 抽象テストケースのCSVをダウンロード, to: "*" }
 
@@ -109,7 +111,7 @@ transitions:
   - { id: tr-open-ssc-from-spec, from: screen-spec,     event: 入力チェックの確認シナリオを選択,   effect: システムシナリオを表示,         to: system-scenario }
   - { id: tr-open-spec-from-ssc, from: system-scenario, event: 画面と操作の表から画面を選択,       effect: 画面仕様を表示,                 to: screen-spec }
   - { id: tr-open-ssc-from-ui,  from: ui-transitions,   event: 入力チェックの確認状況からシナリオを選択, effect: システムシナリオを表示,   to: system-scenario }
-  - { id: tr-open-test-detail,  from: tests-top,        event: 一覧からユースケースを選択,         effect: ユースケーステストを表示,       to: tests-detail }
+  - { id: tr-open-test-detail,  from: tests-top,        event: 一覧からユースケースか作業を選択,   effect: テストケースを表示,             to: tests-detail }
   - { id: tr-back-tests,        from: tests-detail,     event: パンくずからテストを選択,           effect: テスト一覧を表示,               to: tests-top }
 
 excluded_pairs:

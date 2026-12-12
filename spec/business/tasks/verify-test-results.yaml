@@ -1,0 +1,29 @@
+id: verify-test-results
+name: 実テスト結果を突き合わせる
+kind: user
+actor: developer
+summary: 抽象テストケースの結果テンプレートを生成し、実テスト結果を入力して、モデルのテストケース ID と突き合わせる。
+preconditions:
+  - 対象モデルの抽象テストケースが生成できる
+objects:
+  - object: logical-model
+    access: [read]
+  - object: test-cases
+    access: [read]
+  - object: test-results
+    access: [create, update]
+  - object: verification-report
+    access: [read]
+outcomes:
+  - id: completed
+    name: 突合完了
+    postconditions:
+      - モデルの全テストケースに合格の記録が1件ずつあり、余分な結果がない
+  - id: failed
+    name: 突合失敗
+    postconditions:
+      - ひな形を作成できなかった理由や、ID の過不足、失敗、未実行、重複の内容を確認して作業を止めている
+  - id: retry
+    name: 再実行の準備完了
+    postconditions:
+      - 実テスト結果またはモデルを直し、もう一度実行するコマンドの入力を終えている

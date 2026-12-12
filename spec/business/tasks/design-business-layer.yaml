@@ -17,7 +17,7 @@ outcomes:
     name: 設計完了
     postconditions:
       - 業務の仕様に構造エラーがない
-      - 業務の流れのすべての経路をシナリオで確かめ、図での確認を終えている
+      - 業務の流れを図で確認し、シナリオが通る遷移と、確認の対象から外した組の理由を確かめている
   - id: cancelled
     name: 中止
     postconditions:

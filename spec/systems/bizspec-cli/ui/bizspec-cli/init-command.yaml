@@ -1,0 +1,7 @@
+id: init-command
+items:
+  - id: init
+    name: bizspec init
+    kind: action
+    control: コマンド
+    transitions: [tr-init, tr-init-failed]
