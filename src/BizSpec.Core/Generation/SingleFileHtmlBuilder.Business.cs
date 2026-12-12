@@ -1,4 +1,5 @@
 using System.Text;
+using BizSpec.Bpmn;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 
@@ -35,6 +36,16 @@ public sealed partial class SingleFileHtmlBuilder
                 };
             }),
             firstColName: true));
+
+        if (model.BpmnModels.Count > 0)
+        {
+            sb.Append("<h2>BPMN 図一覧</h2>");
+            sb.Append(RenderTable(["図", "説明"], model.BpmnModels.Select(d => new[]
+            {
+                $"<a href=\"#/business/bpmn/{SvgHelper.Esc(d.Id)}\">{SvgHelper.Esc(d.Name.Length > 0 ? d.Name : d.Id)}</a>",
+                SvgHelper.Esc(d.Documentation),
+            }), firstColName: true));
+        }
 
         sb.Append("<h2>アクター一覧</h2>");
         sb.Append(RenderTable(
@@ -73,6 +84,49 @@ public sealed partial class SingleFileHtmlBuilder
         var productCov = ctx.Analysis.GetProductCoverage();
         sb.Append(RenderProductCoverageDetails(productCov, model.Systems.Count > 0));
         sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private static string RenderBpmnPage(BpmnDocument document)
+    {
+        var model = document.Model;
+        var sb = new StringBuilder();
+        sb.Append("<header class=\"hero\"><div class=\"eyebrow\"><a href=\"#/\">ビジネス</a> / BPMN</div>");
+        sb.Append($"<h1>{SvgHelper.Esc(model.Name.Length > 0 ? model.Name : model.Id)}</h1>");
+        if (!string.IsNullOrWhiteSpace(model.Documentation))
+            sb.Append($"<p class=\"lead\">{SvgHelper.Esc(model.Documentation)}</p>");
+        sb.Append("</header>");
+        foreach (var diagram in document.Diagrams)
+        {
+            var name = diagram.Name.Length > 0 ? diagram.Name : diagram.Root;
+            var svg = new BpmnRenderer(model, diagram).RenderInline(name, useSharedMarkers: true);
+            sb.Append("<section class=\"section\">");
+            sb.Append(RenderDiagramCard($"bpmn {name}", svg, ""));
+            sb.Append("</section>");
+        }
+        var notes = new List<string[]>();
+        foreach (var element in model.Elements().Skip(1))
+        {
+            var content = element switch
+            {
+                BpmnNode { Event: BpmnEvent.Timer } timer => ("タイマー", timer.Expression),
+                BpmnNode { Event: BpmnEvent.Conditional } conditional => ("条件", conditional.Expression),
+                BpmnNode { Event: BpmnEvent.Link } link => ("リンク名", link.Expression),
+                BpmnFlow flow => ("分岐条件", flow.Condition),
+                _ => ("", null),
+            };
+            var label = SvgHelper.Esc(element.Name.Length > 0 ? element.Name : element.Id);
+            if (content.Item2 is { Length: > 0 } expression)
+                notes.Add([label, content.Item1, SvgHelper.Esc(expression)]);
+            if (element.Documentation is { Length: > 0 } description)
+                notes.Add([label, "説明", SvgHelper.Esc(description)]);
+        }
+        if (notes.Count > 0)
+        {
+            sb.Append("<section class=\"section\"><h2>図の補足</h2>");
+            sb.Append(RenderTable(["要素", "項目", "内容"], notes, firstColName: true));
+            sb.Append("</section>");
+        }
         return sb.ToString();
     }
 

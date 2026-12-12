@@ -1,0 +1,41 @@
+id: shipping
+name: 集荷依頼と受付通知
+documentation: 倉庫から運送会社へ集荷を依頼する。30分以内に受付通知が届かなければ、倉庫の担当者が運送会社に問い合わせる。
+messages:
+  - { id: request, name: 集荷依頼 }
+  - { id: receipt, name: 受付通知 }
+data_stores:
+  - { id: shipments, name: 出荷台帳 }
+collaborations:
+  - id: exchange
+    name: 集荷の受付
+    participants:
+      - { id: carrier, name: 運送会社 }
+      - { id: warehouse, name: 倉庫, process_ref: delivery }
+    flows:
+      - { id: outbound, kind: message, from: send, to: carrier, message_ref: request }
+      - { id: inbound, kind: message, from: carrier, to: accepted, message_ref: receipt }
+processes:
+  - id: delivery
+    name: 集荷を依頼する
+    nodes:
+      - { id: start, kind: start }
+      - { id: send, kind: send_task, name: 集荷を依頼する, reference: request }
+      - { id: wait, kind: event_based }
+      - { id: accepted, kind: catch, event: message, reference: receipt, name: 受付通知が届く }
+      - { id: expired, kind: catch, event: timer, expression: PT30M, name: 30分経過 }
+      - { id: save, kind: service_task, name: 受付番号を記録する }
+      - { id: ask, kind: user_task, name: 運送会社に問い合わせる }
+      - { id: recorded, kind: end, name: 記録済み }
+      - { id: contacted, kind: end, name: 問い合わせ済み }
+      - { id: ledger, kind: data_store, reference: shipments }
+    flows:
+      - { id: begin, from: start, to: send }
+      - { id: await, from: send, to: wait }
+      - { id: on-receipt, from: wait, to: accepted }
+      - { id: on-timeout, from: wait, to: expired }
+      - { id: register, from: accepted, to: save }
+      - { id: follow-up, from: expired, to: ask }
+      - { id: complete, from: save, to: recorded }
+      - { id: finish, from: ask, to: contacted }
+      - { id: persist, kind: data_association, from: save, to: ledger }

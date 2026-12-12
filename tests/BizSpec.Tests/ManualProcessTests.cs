@@ -46,8 +46,7 @@ public sealed class ManualProcessTests
         return root;
     }
 
-    [Fact]
-    public void ValidManualProcessPassesValidationCoverageBpmnHtmlCsvAndVerifier()
+    internal static string CreateReviewModel()
     {
         var taskYaml = """
             id: review-paper
@@ -87,7 +86,13 @@ public sealed class ManualProcessTests
                   expected: 却下で終わる。
             """;
 
-        var root = CreateTempModel(taskYaml);
+        return CreateTempModel(taskYaml);
+    }
+
+    [Fact]
+    public void ValidManualProcessPassesValidationCoverageBpmnHtmlCsvAndVerifier()
+    {
+        var root = CreateReviewModel();
         try
         {
             var result = new ModelValidator().LoadAndValidate(root, loadImages: false);

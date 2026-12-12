@@ -7,6 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../BizSpec.Bpmn/BizSpec.Bpmn.csproj" />
+    <Compile Include="../Drawing/*.cs" Link="Drawing/%(Filename)%(Extension)" />
+    <Using Include="BizSpec.Drawing" />
     <InternalsVisibleTo Include="bizspec" />
     <EmbeddedResource Include="../../schemas/*.schema.json" Link="Schemas/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Generation/Assets/*" LogicalName="BizSpec.Core.Generation.Assets.%(Filename)%(Extension)" />

@@ -31,6 +31,10 @@ def smoke(executable, work):
     model = ROOT / "examples/order-management"
     run(executable, "validate", model, "--strict", cwd=work)
     run(executable, "export", model, "-o", "example.html", cwd=work)
+    run(executable, "export-bpmn", model, "--definitions", "shipping", "-o", "shipping.bpmn", cwd=work)
+    run(executable, "render-bpmn", "shipping.bpmn", "-o", "shipping.svg", cwd=work)
+    if ET.parse(work / "shipping.svg").getroot().find(".//*[@data-bpmn-id='accepted']") is None:
+        raise RuntimeError("Exported BPMN message event is missing in the SVG")
     run(executable, "export-tests", model, "-o", "example.csv", cwd=work)
     run(executable, "export-results-template", model, "-o", "results.json", cwd=work)
     if not (work / "example.csv").read_bytes().startswith(b"\xef\xbb\xbf"):

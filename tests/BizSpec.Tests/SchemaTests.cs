@@ -17,8 +17,19 @@ public sealed class SchemaTests
         { "systems/orders/ui/main/form.yaml", "id: form\nitems: [{id: amount, name: Amount, kind: input}]" },
         { "systems/orders/use-cases/approve.yaml", "id: approve\nname: Approve\nkind: user\nrefines: approve\nui: main\nscope: [submit]\nentry: submit" },
         { "systems/orders/use-cases/process.yaml", "id: process\nname: Process\nkind: service\nrefines: process\nnodes: []\ntransitions: []" },
-        { "layouts/class-diagram.yaml", "views: {all: {nodes: {order: {x: 0, y: 1}}}}" }
+        { "layouts/class-diagram.yaml", "views: {all: {nodes: {order: {x: 0, y: 1}}}}" },
+        { "layouts/bpmn.yaml", "views: {tasks/review: {nodes: {a: {x: 0, y: 1.5}}, edges: {ok: {label_pos: [3, 4]}}}}" }
     };
+
+    [Theory]
+    [InlineData("views: {review: {}}")]
+    [InlineData("views: {tasks/review: {nodes: {a: {x: 20}}}}")]
+    [InlineData("views: {use-cases/order: {gateways: {a: {x: -1, y: 2}}}}")]
+    [InlineData("views: {tasks/review: {edges: {ok: {points: [[1, 2]]}}}}")]
+    [InlineData("views: {tasks/review: {edges: {ok: {points: [[1, 2], [3]]}}}}")]
+    [InlineData("views: {tasks/review: {edges: {ok: {label_pos: [3, 4, 5]}}}}")]
+    public void BpmnLayoutRejectsInvalidCoordinatesAndViewKeys(string yaml) =>
+        Assert.NotEmpty(YamlSchemaValidator.Validate("layouts/bpmn.yaml", yaml));
 
     [Theory]
     [MemberData(nameof(ValidDocuments))]

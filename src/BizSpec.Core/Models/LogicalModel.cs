@@ -1,3 +1,4 @@
+using BizSpec.Bpmn;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using YamlDotNet.Serialization;
@@ -16,7 +17,9 @@ public sealed class BizSpecModel
     public required IReadOnlyList<BusinessTask> Tasks { get; init; }
     public required IReadOnlyList<BusinessUseCase> BusinessUseCases { get; init; }
     public required IReadOnlyList<SystemDefinition> Systems { get; init; }
+    public IReadOnlyList<BpmnModel> BpmnModels { get; init; } = [];
     public ClassDiagramLayout? ClassDiagramLayout { get; init; }
+    public BpmnLayout? BpmnLayout { get; init; }
 
     public IReadOnlyList<UserInterface> UserInterfaces =>
         _userInterfaces ??= Systems.SelectMany(s => s.UserInterfaces).ToArray();
@@ -35,13 +38,25 @@ public sealed class BizSpecModel
             Tasks = Tasks,
             BusinessUseCases = BusinessUseCases,
             Systems = Systems,
+            BpmnModels = BpmnModels,
             ClassDiagramLayout = layout,
+            BpmnLayout = BpmnLayout,
         };
 }
 
 public sealed class ClassDiagramLayout
 {
     public Dictionary<string, ClassDiagramViewLayout> Views { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class BpmnLayout
+{
+    public Dictionary<string, BpmnViewLayout> Views { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class BpmnViewLayout : BpmnPositions
+{
+    public Dictionary<string, BpmnPosition> Gateways { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class ClassDiagramViewLayout

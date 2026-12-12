@@ -1,0 +1,24 @@
+views:
+  diagrams/shipping/exchange:
+    nodes:
+      carrier: { x: 12, y: 10, w: 960, h: 54 }
+      warehouse: { x: 12, y: 136, w: 960, h: 330 }
+      start: { x: 65, y: 196 }
+      send: { x: 165, y: 180, w: 142, h: 56 }
+      wait: { x: 365, y: 184 }
+      accepted: { x: 510, y: 190 }
+      expired: { x: 510, y: 378 }
+      save: { x: 626, y: 180, w: 166, h: 56 }
+      ask: { x: 626, y: 368, w: 166, h: 56 }
+      recorded: { x: 884, y: 196 }
+      contacted: { x: 884, y: 384 }
+      ledger: { x: 684, y: 272 }
+    edges:
+      on-timeout:
+        points: [[389, 232], [389, 396], [510, 396]]
+      outbound:
+        message_visible_kind: initiating
+        label_pos: [278, 100]
+      inbound:
+        message_visible_kind: non_initiating
+        label_pos: [570, 100]

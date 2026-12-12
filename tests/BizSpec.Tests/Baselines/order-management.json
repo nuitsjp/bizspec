@@ -2,6 +2,7 @@
   "files": [
     "bizspec.yaml",
     "business/actors.yaml",
+    "business/bpmn/shipping.yaml",
     "business/objects.yaml",
     "business/tasks/allocate-stock.yaml",
     "business/tasks/credit-check.yaml",
@@ -12,6 +13,7 @@
     "business/tasks/ship-order.yaml",
     "business/use-cases/cancel-order.yaml",
     "business/use-cases/order-fulfillment.yaml",
+    "layouts/bpmn.yaml",
     "systems/inventory-sys/system.yaml",
     "systems/inventory-sys/use-cases/allocate-stock.yaml",
     "systems/inventory-sys/use-cases/release-stock.yaml",

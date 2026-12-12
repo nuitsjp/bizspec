@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BizSpec.Bpmn;
 using BizSpec.Core.Editing;
 using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
@@ -127,6 +128,13 @@ public sealed class ModelLoader
                 (b, rel) => b.SourceFile = rel,
                 diagnostics);
 
+            var bpmnModels = LoadEntities<BpmnModel>(
+                fullRoot,
+                Path.Combine(fullRoot, "business", "bpmn"),
+                b => b.Id,
+                static (_, _) => { },
+                diagnostics);
+
             var systems = LoadSystems(fullRoot, diagnostics);
 
             ClassDiagramLayout? classLayout = null;
@@ -138,6 +146,17 @@ public sealed class ModelLoader
                 classLayout = DeserializeFile<ClassDiagramLayout>(
                     "layouts/class-diagram.yaml",
                     classLayoutPath ?? Path.Combine(fullRoot, "layouts", "class-diagram.yaml"),
+                    diagnostics,
+                    DiagnosticSeverity.Warning);
+            }
+
+            BpmnLayout? bpmnLayout = null;
+            var bpmnLayoutPath = ResolveModelFile(fullRoot, "layouts/bpmn.yaml", diagnostics, out _);
+            if (bpmnLayoutPath is not null || HasOverride("layouts/bpmn.yaml"))
+            {
+                bpmnLayout = DeserializeFile<BpmnLayout>(
+                    "layouts/bpmn.yaml",
+                    bpmnLayoutPath ?? Path.Combine(fullRoot, "layouts", "bpmn.yaml"),
                     diagnostics,
                     DiagnosticSeverity.Warning);
             }
@@ -155,7 +174,9 @@ public sealed class ModelLoader
                 Tasks = tasks,
                 BusinessUseCases = bucs,
                 Systems = systems,
+                BpmnModels = bpmnModels,
                 ClassDiagramLayout = classLayout,
+                BpmnLayout = bpmnLayout,
                 FileVersions = _fileVersions,
             };
             return (model, diagnostics);

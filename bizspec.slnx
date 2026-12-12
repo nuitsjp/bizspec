@@ -1,9 +1,11 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/BizSpec.Bpmn/BizSpec.Bpmn.csproj" />
     <Project Path="src/BizSpec.Cli/BizSpec.Cli.csproj" />
     <Project Path="src/BizSpec.Core/BizSpec.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/BizSpec.Bpmn.Tests/BizSpec.Bpmn.Tests.csproj" />
     <Project Path="tests/BizSpec.Tests/BizSpec.Tests.csproj" />
   </Folder>
 </Solution>

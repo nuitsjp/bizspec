@@ -1,4 +1,4 @@
-namespace BizSpec.Core.Generation;
+namespace BizSpec.Drawing;
 
 /// <summary>
 /// ActivitySvgRenderer と BpmnSvgRenderer で共通する有向フローグラフ配置アルゴリズム

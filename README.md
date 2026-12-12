@@ -18,6 +18,12 @@ dotnet run --project src/BizSpec.Cli -- export-tests examples/order-management -
 
 [「テスト」章の表示例](spec/systems/bizspec-tool/ui/bizspec-cli-viewer/tests-top.png) はbizspec自身の仕様書です。表示の目安はブラウザーの表示領域が1600×900ピクセル以上です。大きな図はドラッグや矢印キーで移動できます。「図全体」を押すと、図が表示枠に収まります。
 
+### BPMN図を調整する
+
+「ビジネス」で「集荷依頼と受付通知（BPMN）」を開くと、倉庫と運送会社のやり取りを確認できます。図の配置は自動です。位置を固定したい図形や矢印があれば、[配置ファイル](examples/order-management/layouts/bpmn.yaml)に座標を指定します。
+
+`export-bpmn` で図をBPMN XMLに書き出し、`render-bpmn` でXMLからSVGを作れます。コマンドの例と対応する記法は[「BPMN図を作成する」](docs/bpmn.md)を参照してください。
+
 ### 確認漏れを見つける
 
 [在庫引当の定義](examples/order-management/systems/inventory-sys/use-cases/allocate-stock.yaml) の末尾には、在庫不足に備えたシナリオ `allocate-shortage` があります。`examples/order-management` を `out/orders-model` にコピーし、コピーからこのシナリオだけを取り除いて実行します。
@@ -144,6 +150,7 @@ mise run benchmark
 | [決定記録](docs/decisions.md) | 決定とその理由、採用しなかった案 |
 | [検討事項と結論](docs/open-issues.md) | 過去の論点と、それぞれの判断を記録した文書 |
 | [モデルの記述形式](docs/model-format.md) | 論理モデル（SSOT）のファイル分割・参照規約・YAMLスキーマ |
+| [BPMN図を作成する](docs/bpmn.md) | 座標の指定、BPMN 2.0.2の対応範囲、XMLとSVGの出力、モジュールのテスト |
 | [モデルの記述・検証・保存](docs/model-validation.md) | JSON Schemaの適用、エディター補完、経路解釈、保存時の検証と競合検出 |
 | [レビューチェックリスト](docs/review-checklist.md) | 仕様書・モデル・図の点検項目 |
 | [bizspec自身の論理モデル](spec/bizspec.yaml) | bizspecの記述形式で作成したbizspec自身のSSOT（概念の定義・クラス図・仕様書記述例） |

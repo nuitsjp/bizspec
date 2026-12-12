@@ -26,7 +26,11 @@ public static partial class YamlSchemaValidator
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         PropertyNameCaseInsensitive = false,
-        Converters = { new FlexibleScalarStringConverter() },
+        Converters =
+        {
+            new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false),
+            new FlexibleScalarStringConverter()
+        },
     };
 
     private static readonly HashSet<string> ContainerOnlyKeywords = new(StringComparer.Ordinal)
@@ -413,7 +417,10 @@ public static partial class YamlSchemaValidator
         if (path == "business/actors.yaml") return "actors";
         if (path == "business/objects.yaml") return "objects";
         if (path == "layouts/class-diagram.yaml") return "class-diagram";
+        if (path == "layouts/bpmn.yaml") return "bpmn";
         var parts = path.Split('/');
+        if (parts.Length == 3 && parts[0] == "business" && parts[1] == "bpmn" && IsYamlFileName(parts[2]))
+            return "bpmn-model";
         if (parts.Length == 3 && parts[0] == "business" && IsYamlFileName(parts[2]))
             return parts[1] switch { "tasks" => "task", "use-cases" => "business-use-case", _ => null };
         if (parts.Length == 3 && parts[0] == "systems" && !string.IsNullOrEmpty(parts[1]) && parts[2] == "system.yaml")
@@ -445,7 +452,7 @@ public static partial class YamlSchemaValidator
         }
         var options = new BuildOptions { Dialect = Dialect.Draft202012, SchemaRegistry = new SchemaRegistry() };
         JsonSchema.FromText(ReadWithVirtualId("common"), options);
-        return new[] { "manifest", "actors", "objects", "task", "business-use-case", "system", "ui", "screen", "system-use-case", "class-diagram" }
+        return new[] { "manifest", "actors", "objects", "task", "business-use-case", "system", "ui", "screen", "system-use-case", "class-diagram", "bpmn", "bpmn-model" }
             .ToDictionary(name => name, name => JsonSchema.FromText(ReadWithVirtualId(name), options), StringComparer.Ordinal);
     }
 
