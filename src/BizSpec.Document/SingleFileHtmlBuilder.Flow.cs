@@ -14,8 +14,7 @@ public sealed partial class SingleFileHtmlBuilder
         BpmnSvgRenderer.PreparedLayout prepared,
         Dictionary<string, BusinessNode> nodes)
     {
-        var scenarios = buc.Scenarios.Select(sc => (Scenario: sc, Flow: ctx.Analysis.AnalyzeBusinessScenario(buc, sc))).ToList();
-        var route = $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}";
+        var scenarios = buc.Scenarios;
         var tests = $"#/tests/business/{SvgHelper.Esc(buc.Id)}";
         var prefix = $"business-{SvgHelper.Esc(buc.Id)}";
         var tasks = nodes.Values
@@ -43,12 +42,14 @@ public sealed partial class SingleFileHtmlBuilder
         if (scenarios.Count > 0)
         {
             sb.Append("<div class=\"flow-controls\"><label>シナリオ<select data-flow-scenario><option value=\"\">すべての経路</option>");
-            foreach (var (sc, flow) in scenarios)
+            foreach (var sc in scenarios)
             {
+                var flow = ctx.Analysis.AnalyzeBusinessScenario(buc, sc);
                 // 反復と実行順を保つ。手順表の行とシナリオ本文は選択時に共有する。
                 var path = SvgHelper.Esc(JsonSerializer.Serialize(flow.ExecutedTransitions));
                 var ends = SvgHelper.Esc(JsonSerializer.Serialize(flow.EndNodes.Distinct(StringComparer.Ordinal)));
-                sb.Append($"<option value=\"{SvgHelper.Esc(sc.Id)}\" data-flow-transitions=\"{path}\" data-flow-ends=\"{ends}\">{SvgHelper.Esc(sc.Name)}</option>");
+                var purpose = string.IsNullOrWhiteSpace(sc.Purpose) ? "" : $" data-flow-purpose=\"{SvgHelper.Esc(sc.Purpose)}\"";
+                sb.Append($"<option value=\"{SvgHelper.Esc(sc.Id)}\" data-flow-transitions=\"{path}\" data-flow-ends=\"{ends}\"{purpose}>{SvgHelper.Esc(sc.Name)}</option>");
             }
             sb.Append("</select></label>");
             if (scenarios.Count > 1)
@@ -102,13 +103,6 @@ public sealed partial class SingleFileHtmlBuilder
 
         OpenPanel(1);
         if (scenarios.Count == 0) sb.Append("<p class=\"note\">シナリオはまだ定義されていません。</p>");
-        foreach (var (sc, _) in scenarios)
-        {
-            var id = SvgHelper.Esc(sc.Id);
-            sb.Append($"<section class=\"flow-index-item\"><h2>{SvgHelper.Esc(sc.Name)}</h2>");
-            if (!string.IsNullOrWhiteSpace(sc.Purpose)) sb.Append($"<p>{SvgHelper.Esc(sc.Purpose)}</p>");
-            sb.Append($"<a href=\"{route}?scenario={Uri.EscapeDataString(sc.Id)}\">図で経路を見る</a> <a href=\"{route}/scenarios/{id}\">詳細仕様を開く</a></section>");
-        }
         sb.Append("</div>");
 
         OpenPanel(2);
@@ -147,13 +141,7 @@ public sealed partial class SingleFileHtmlBuilder
 
         OpenPanel(4);
         sb.Append($"<p><a href=\"{tests}\">業務テストを開く</a></p>");
-        if (scenarios.Count > 0)
-        {
-            sb.Append("<ul class=\"plain\">");
-            foreach (var (sc, _) in scenarios)
-                sb.Append($"<li><a href=\"{tests}?case={Uri.EscapeDataString(sc.Id)}\">{SvgHelper.Esc(sc.Name)}</a></li>");
-            sb.Append("</ul>");
-        }
+        if (scenarios.Count > 0) sb.Append("<ul class=\"plain\" data-flow-tests></ul>");
         sb.Append("</div></section>");
         return sb.ToString();
     }

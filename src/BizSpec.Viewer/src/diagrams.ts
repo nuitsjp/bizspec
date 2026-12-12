@@ -277,6 +277,42 @@ function bindCard(card: DiagramCard): DiagramTools {
   };
 }
 
+// 初回のタブ表示まで、シナリオ名と目的は経路選択の option から参照する。
+function bindFlowLists(workspace: HTMLElement, options: HTMLOptionElement[], base: string, tests: string) {
+  const link = (href: string, label: string) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    return a;
+  };
+  workspace.querySelector('[data-tab-target="1"]')!.addEventListener("click", () => {
+    const panel = workspace.querySelector('[data-tab-panel="1"]')!;
+    for (const option of options) {
+      const section = document.createElement("section");
+      section.className = "flow-index-item";
+      const heading = document.createElement("h2");
+      heading.textContent = option.textContent;
+      section.append(heading);
+      if (option.dataset.flowPurpose) {
+        const purpose = document.createElement("p");
+        purpose.textContent = option.dataset.flowPurpose;
+        section.append(purpose);
+      }
+      section.append(link("#" + base + "?scenario=" + encodeURIComponent(option.value), "図で経路を見る"), " ",
+        link("#" + base + "/scenarios/" + option.value, "詳細仕様を開く"));
+      panel.append(section);
+    }
+  }, { once: true });
+  workspace.querySelector('[data-tab-target="4"]')!.addEventListener("click", () => {
+    const list = workspace.querySelector("[data-flow-tests]")!;
+    for (const option of options) {
+      const li = document.createElement("li");
+      li.append(link(tests + "?case=" + encodeURIComponent(option.value), option.textContent!));
+      list.append(li);
+    }
+  }, { once: true });
+}
+
 function bindBusinessFlow(workspace: HTMLElement): FlowTools {
   const card = workspace.querySelector<HTMLElement>("[data-diagram]")!;
   const view = card.querySelector<HTMLElement>("[data-viewport]")!;
@@ -306,7 +342,7 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
     ends: JSON.parse(option.dataset.flowEnds!) as string[],
     name: option.text,
   }]));
-  if (secondary) secondary.append(...options.map(option => new Option(option.text, option.value)));
+  if (options.length) bindFlowLists(workspace, options, base, summary.dataset.testRoute!);
   const summaries = new Map<string, { source: HTMLElement; section: HTMLElement }>();
   const edges = Array.from(svg.querySelectorAll<SVGElement>("[data-flow-keys]"))
     .map(element => ({ element, keys: transitionKeys(element) }));
@@ -511,10 +547,16 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
     simple.addEventListener("click", () => setSimpleMode(!card.hidden));
   }
 
+  function populateComparison() {
+    if (secondary && secondary.options.length === 1)
+      secondary.append(...options.map(option => new Option(option.text, option.value)));
+  }
+
   function updatePaths(): void {
     const first = primary?.value ?? "";
     if (secondary) {
       secondary.disabled = first.length === 0;
+      if (first) populateComparison();
       for (const option of secondary.options)
         option.disabled = option.value.length > 0 && option.value === first;
       if (!first || secondary.value === first) secondary.value = "";
@@ -558,14 +600,10 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
     }
   }
 
-  function available(select: HTMLSelectElement | null, id: string): boolean {
-    return id.length > 0 && !!select && Array.from(select.options).some(option => option.value === id);
-  }
-
   return {
     refreshSummaries,
     openScenario(scenario) {
-      if (!primary || !available(primary, scenario)) return;
+      if (!primary || !scenarios.has(scenario)) return;
       workspace.querySelector<HTMLButtonElement>('[data-tab-target="0"]')?.click();
       primary.value = scenario;
       if (secondary) secondary.value = "";
@@ -588,10 +626,13 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
     },
     restore(state) {
       if (primary) {
-        primary.value = available(primary, state.primary) ? state.primary :
-          available(primary, state.secondary) ? state.secondary : "";
+        primary.value = scenarios.has(state.primary) ? state.primary :
+          scenarios.has(state.secondary) ? state.secondary : "";
       }
-      if (secondary) secondary.value = available(secondary, state.secondary) ? state.secondary : "";
+      if (secondary && scenarios.has(state.secondary)) {
+        populateComparison();
+        secondary.value = state.secondary;
+      }
       selected = state.selected !== undefined && elements.has(state.selected) ? state.selected : undefined;
       updatePaths();
       const positions = orderedSteps().flatMap((step, index) => step.dataset.flowStep === selected ? [index] : []);

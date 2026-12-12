@@ -1,4 +1,4 @@
-import { app, current, indexPages, pages, route } from "./pages";
+import { app, current, indexPages, pageContent, pages, route } from "./pages";
 import { applyRoute, setTreeOpen } from "./navigation";
 import { captureDiagramToolsState } from "./diagrams";
 import { invalidateSearch, search } from "./search";
@@ -165,6 +165,10 @@ function updatePages(snapshot: Snapshot) {
   for (const key of removed) pages.get(key)?.remove();
   for (const next of changed) {
     const old = pages.get(next.dataset.route!);
+    if (next.hasAttribute("data-keep-section")) {
+      pageContent(next).append(pageContent(old!).querySelector("section")!);
+      next.removeAttribute("data-keep-section");
+    }
     if (old) old.replaceWith(next);
     else main.append(next);
   }

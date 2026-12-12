@@ -69,7 +69,24 @@ async function measureViewer(page, base) {
   const response = await snapshot;
   const text = await response.text();
   const patch = JSON.parse(text);
-  return { ...initial, saveMs,
+  // 初期表示の処理が初回操作にどれだけ移ったかも同じ画面で測る。
+  const tabs = await page.evaluate(async () => {
+    const flow = document.querySelector(".view.is-active [data-business-flow]");
+    async function open(index, selector) {
+      const start = performance.now();
+      flow.querySelector('[data-tab-target="' + index + '"]').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const ms = Math.round(performance.now() - start);
+      const count = flow.querySelector("[data-flow-scenario]").options.length - 1;
+      if (flow.querySelectorAll(selector).length !== count) throw new Error("Incomplete tab " + index);
+      return ms;
+    }
+    return {
+      scenariosTabMs: await open(1, ".flow-index-item"),
+      testsTabMs: await open(4, '[data-tab-panel="4"] li a'),
+    };
+  });
+  return { ...initial, saveMs, ...tabs,
     updatedPages: (patch.appHtml.match(/<article class="view"/g) ?? []).length,
     snapshotKiB: Math.round((await response.body()).length / 1024),
   };

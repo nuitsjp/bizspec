@@ -303,6 +303,8 @@ public sealed class GenerationTests : IDisposable
         builder.ExportToFile(validation.Model!, file1);
         builder.ExportToFile(validation.Model!, file2);
 
+        var expected = builder.BuildDocument(validation.Model!, isDevMode: false).Replace("\r\n", "\n");
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(file1));
         Assert.Equal(File.ReadAllBytes(file1), File.ReadAllBytes(file2));
     }
 
