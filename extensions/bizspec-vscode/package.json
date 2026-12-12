@@ -76,7 +76,7 @@
   "scripts": {
     "build": "node --check src/extension.cjs && node --check src/model.cjs && node --check src/ai.cjs && node --check src/cli.cjs",
     "test": "node --test test/*.test.cjs",
-    "package": "npm run build && vsce package --allow-missing-repository --out out/"
+    "package": "npm run build && node -e \"require('node:fs').mkdirSync('out', { recursive: true })\" && vsce package --allow-missing-repository --out out/"
   },
   "dependencies": {
     "yaml": "2.9.1"
