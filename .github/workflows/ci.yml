@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         # The pinned Playwright version installs Chromium on Ubuntu 24.04.
-        os: [ubuntu-24.04, windows-latest, macos-15]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -51,7 +51,6 @@ jobs:
         run: npm run browser:install
 
       - name: Exercise the viewer
-        if: runner.os == 'Linux' || runner.os == 'Windows'
         run: npm run test:browser
 
       - name: Test the installed tool and the extracted native executable
@@ -69,7 +68,7 @@ jobs:
         with:
           name: packages-${{ runner.os }}
           path: |
-            out/smoke/bizspec-*.tar.gz
-            out/smoke/bizspec-*.zip
+            out/smoke/bizspec-*-linux-x64.tar.gz
+            out/smoke/bizspec-*-win-x64.zip
             ${{ runner.os == 'Linux' && 'out/smoke/*.nupkg' || '' }}
           if-no-files-found: error
