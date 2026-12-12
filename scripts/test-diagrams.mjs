@@ -18,6 +18,19 @@ async function checkBusinessDiagram(page, base, route) {
   const main = workspace.locator("[data-flow-scenario]");
   const compare = workspace.locator("[data-flow-compare]");
   const panel = workspace.locator('[data-tab-panel="0"]');
+  const scenarioCount = await main.locator("option").count() - 1;
+  check(await compare.isDisabled() && await compare.locator("option").count() === 1,
+    "Unused comparison choices were created on initial display");
+  check(await workspace.locator(".flow-index-item,[data-flow-tests] li").count() === 0,
+    "Inactive tab lists were created on initial display");
+  const search = page.locator("[data-nav-search]");
+  await search.fill("既存顧客の100万円未満");
+  check(await page.locator('[data-results] a[href="#' + route + '"]').isVisible(),
+    "The scenario purpose was not searchable before the first visit to its tab");
+  await search.fill("受注を登録する");
+  check(await page.locator('[data-results] a[href="#/tests/business/order-fulfillment?case=happy-auto-approved"]').count() === 1,
+    "An unopened test could not be found by a task in its procedure");
+  await search.press("Escape");
 
   await diagram.locator("[data-action=fit]").click();
   check(await viewport.evaluate(view => view.scrollHeight <= view.clientHeight + 2 && view.scrollWidth <= view.clientWidth + 2),
@@ -105,6 +118,15 @@ async function checkBusinessDiagram(page, base, route) {
   await tabs.first().focus();
   await page.keyboard.press("ArrowRight");
   check(await tabs.nth(1).getAttribute("aria-selected") === "true", "Scenario tab is not keyboard accessible");
+  const entry = workspace.locator(".flow-index-item").first();
+  check((await entry.locator("p").textContent()).includes("100万円未満") &&
+    await entry.locator('a[href$="/scenarios/happy-auto-approved"]').count() === 1,
+    "The scenario list lost its purpose or detail link");
+  await tabs.nth(4).click();
+  check(await workspace.locator('[data-flow-tests] a[href="#/tests/business/order-fulfillment?case=happy-auto-approved"]').count() === 1,
+    "Missing test case link");
+  await tabs.nth(1).click();
+  check(await workspace.locator(".flow-index-item").count() === scenarioCount, "Duplicate or missing scenarios after switching tabs");
   await workspace.locator('a[href$="?scenario=happy-auto-approved"]:visible').first().click();
   await workspace.locator('[data-tab-panel="0"]').waitFor();
   check(await main.inputValue() === "happy-auto-approved", "Scenario direct link did not select the scenario");
@@ -120,6 +142,14 @@ async function checkBusinessDiagram(page, base, route) {
   check(await diagram.locator("path[data-tid=t-registered].diagram-linked-transition").count() === 1,
     "Direct path link did not highlight both arrows");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "The workspace has page-level horizontal overflow");
+  await page.goto(base + "#/tests/business/order-fulfillment?case=happy-auto-approved");
+  const testSteps = page.locator('.view.is-active [data-case="happy-auto-approved"] table');
+  await testSteps.waitFor();
+  const procedure = await testSteps.textContent();
+  check(procedure.includes("受注を登録する"), "A test case is missing its procedure");
+  await page.goto(base + "#" + route + "/scenarios/happy-auto-approved");
+  const scenarioSteps = page.locator('.view.is-active[data-route="' + route + '/scenarios/happy-auto-approved"] [data-steps-ref] table');
+  check(await scenarioSteps.textContent() === procedure, "The test and its scenario show different procedures");
   check(errors.length === 0, errors.join("\n"));
   return { pathModes: Object.values(statuses).filter((value, index, values) => values.indexOf(value) === index).length };
 }

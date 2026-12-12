@@ -105,7 +105,7 @@ public sealed partial class SingleFileHtmlBuilder
             [name, FormatPairRatioBadge(covered, total, total - covered, excluded), $"{total - covered} 件"];
     }
 
-    private string RenderTestSuite(HtmlRenderContext ctx, TestSuite suite)
+    private (string Header, string Cases) RenderTestSuite(HtmlRenderContext ctx, TestSuite suite)
     {
         var system = suite as SystemTests;
         var manual = suite as ManualTests;
@@ -118,7 +118,8 @@ public sealed partial class SingleFileHtmlBuilder
         if (system is not null) sb.Append($" / {SvgHelper.Esc(system.System.Name)}");
         sb.Append($"</div><h1>{SvgHelper.Esc(suite.Name)}</h1>");
         sb.Append($"<p class=\"lead\">仕様ページ：<a href=\"#{SvgHelper.Esc(suite.SpecRoute)}\">{SvgHelper.Esc(suite.Name)}</a> ／ {RenderCoverageBadges(suite.Coverage(ctx.Analysis), rules)}</p>");
-        sb.Append("</header><section class=\"section\">");
+        var header = sb.Append("</header>").ToString();
+        sb.Clear().Append("<section class=\"section\">");
         if (suite.Cases.Count == 0)
             sb.Append("<p class=\"note\">テストケース（シナリオ）がまだ定義されていません。</p>");
         foreach (var test in suite.Cases)
@@ -167,6 +168,6 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append($"<dt>終わり方</dt><dd>{ending}</dd></dl></div>");
         }
         sb.Append("</section>");
-        return sb.ToString();
+        return (header, sb.ToString());
     }
 }

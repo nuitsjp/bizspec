@@ -558,7 +558,12 @@ public sealed partial class SingleFileHtmlBuilder
     private static string RenderBusinessScenarioStepsTable(
         HtmlRenderContext ctx,
         BusinessUseCase buc,
-        ScenarioFlowAnalysis analysis)
+        ScenarioFlowAnalysis analysis) =>
+        // 同じ遷移を通る図でも、手順表では実行順と繰り返し回数を区別する。
+        RenderSharedFragment(ctx.BusinessStepTables, "steps", buc.Id, analysis.ExecutedTransitions,
+            () => BuildBusinessStepsTable(ctx, buc, analysis));
+
+    private static string BuildBusinessStepsTable(HtmlRenderContext ctx, BusinessUseCase buc, ScenarioFlowAnalysis analysis)
     {
         var graph = ctx.Analysis.GetBusinessGraph(buc);
         var steps = TestCaseDeriver.DeriveBusinessSteps(ctx.Analysis, graph, ctx.SystemsById, analysis);

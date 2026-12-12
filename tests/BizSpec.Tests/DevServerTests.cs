@@ -47,6 +47,68 @@ public sealed class DevServerTests : IDisposable
     }
 
     [Fact]
+    public async Task Snapshot_ReusesUnchangedTestCasesOnlyForTheMatchingRevision()
+    {
+        const string file = "business/use-cases/specification-agreement.yaml";
+        const string route = "/tests/business/specification-agreement";
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        var initial = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+        var revision = initial.GetProperty("revision").GetString();
+
+        using var edit = await http.PostAsJsonAsync("/api/edit", new
+        {
+            file,
+            expectedVersion = FileRevision.Read(Path.Combine(modelDir, file)),
+            path = new[] { "name" },
+            value = "変更後の業務名",
+        });
+        edit.EnsureSuccessStatusCode();
+
+        var patch = await http.GetFromJsonAsync<JsonElement>($"/api/snapshot?since={revision}");
+        Assert.Equal(JsonValueKind.Null, patch.GetProperty("routes").ValueKind);
+        var header = ViewerHtml.PageHtml(patch.GetProperty("appHtml").GetString()!, route);
+        Assert.Contains("変更後の業務名", header);
+        Assert.Contains("data-keep-section", header);
+        Assert.DoesNotContain("data-case=", header);
+
+        var full = await http.GetFromJsonAsync<JsonElement>("/api/snapshot?since=unknown");
+        var page = ViewerHtml.PageHtml(full.GetProperty("appHtml").GetString()!, route);
+        Assert.DoesNotContain("data-keep-section", page);
+        Assert.Contains("data-case=\"happy-path\"", page);
+    }
+
+    [Fact]
+    public async Task DevServer_CompressedHtmlAndSnapshotPreserveContentAndExportMatchesFile()
+    {
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        foreach (var path in new[] { "/", "/api/snapshot", "/api/export" })
+        {
+            var expected = await http.GetByteArrayAsync(path);
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.AcceptEncoding.ParseAdd("gzip");
+            using var response = await http.SendAsync(request);
+            Assert.Contains("gzip", response.Content.Headers.ContentEncoding);
+            await using var compressed = new System.IO.Compression.GZipStream(
+                await response.Content.ReadAsStreamAsync(), System.IO.Compression.CompressionMode.Decompress);
+            using var decoded = new MemoryStream();
+            await compressed.CopyToAsync(decoded);
+            Assert.Equal(expected, decoded.ToArray());
+
+            if (path != "/api/export") continue;
+            var output = Path.Combine(modelDir, "spec.html");
+            var model = BizSpec.Yaml.Loading.YamlModelValidator.LoadAndValidate(modelDir).Model!;
+            new BizSpec.Document.SingleFileHtmlBuilder().ExportToFile(model, output);
+            Assert.Equal(File.ReadAllBytes(output), expected);
+        }
+    }
+
+    [Fact]
     public async Task DevServer_LiveReload_InlineEditWriteBack_AndSingleFileExport()
     {
         var modelDir = CreateTempModelCopy();

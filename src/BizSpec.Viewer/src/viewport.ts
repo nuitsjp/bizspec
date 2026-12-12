@@ -1,4 +1,4 @@
-import { app, diagrams } from "./pages";
+import { app } from "./pages";
 
 export type ViewState = {scale:number; tx:number; ty:number};
 export interface DiagramCard extends HTMLElement {
@@ -20,17 +20,8 @@ export function exitAllFullscreen(){
   document.body.style.overflow = '';
 }
 
-const mounted = new WeakMap<HTMLElement, HTMLTemplateElement>();
-
-// 使うページを開いたときだけ、図を展開して操作を有効にする。
+// 使うページを開いたときだけ、図の操作を有効にする。
 export function bindDiagrams(root: HTMLElement){
-  root.querySelectorAll<HTMLElement>('[data-diagram-ref]').forEach(function(host){
-    const source = diagrams.get(host.dataset.diagramRef!)!;
-    if (mounted.get(host) === source) return;
-    if (host.querySelector(".is-fullscreen")) exitAllFullscreen();
-    host.replaceChildren(source.content.cloneNode(true));
-    mounted.set(host, source);
-  });
   root.querySelectorAll<DiagramCard>('[data-diagram]').forEach(function(card){
     if (card._getViewState) return;
     const vp = card.querySelector<HTMLElement>('[data-viewport]')!;

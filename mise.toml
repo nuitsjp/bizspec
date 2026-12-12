@@ -92,6 +92,6 @@ depends = ["browser:install"]
 run = ["dotnet build bizspec.slnx --configuration Release", "npm run test:browser"]
 
 [tasks.benchmark]
-description = "シナリオ数ごとに検証、HTML 生成、初期表示、保存の性能を計測する"
+description = "シナリオ数や継承関係を変えて、検証、出力、表示、検索、保存の性能を測る"
 depends = ["npm:install"]
 run = ["dotnet build bizspec.slnx --configuration Release", "node scripts/benchmark.mjs"]

@@ -81,6 +81,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
+        builder.Services.AddResponseCompression(options => options.MimeTypes = ["text/html", "application/json"]);
         builder.WebHost.ConfigureKestrel(o =>
         {
             o.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
@@ -88,6 +89,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         });
 
         var app = builder.Build();
+        app.UseResponseCompression();
 
         // DNS Rebinding / CSRF 対策: ローカルループバック Host のみ許可し、書き込み系 POST は Origin と JSON Content-Type を検証する
         app.Use(async (ctx, next) =>
@@ -118,11 +120,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             await next();
         });
 
-        app.MapGet("/", () =>
-        {
-            var html = GetOrBuildDevDocument();
-            return Results.Content(html, "text/html; charset=utf-8");
-        });
+        app.MapGet("/", () => HtmlResponse(GetOrBuildDevDocument()));
 
         app.MapGet("/favicon.ico", () => Results.NoContent());
 
@@ -170,11 +168,9 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
                 return Results.Problem("有効な論理モデルがないため単一 HTML を書き出せません。", statusCode: 400);
             }
             var target = result.Model;
-            var html = _builder.BuildDocument(target, isDevMode: false, analysis: result.Analysis);
-            var normalized = html.Contains('\r') ? html.Replace("\r\n", "\n") : html;
-            var bytes = Utf8NoBom.GetBytes(normalized);
+            var parts = _builder.ExportParts(target, result.Analysis);
             var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
-            return Results.File(bytes, "text/html; charset=utf-8", $"{safeName}-spec.html");
+            return HtmlResponse(parts, $"{safeName}-spec.html");
         });
 
         app.MapGet("/api/export-tests", () =>
@@ -269,14 +265,21 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         return pages;
     }
 
-    private string GetOrBuildDevDocument()
+    private static IResult HtmlResponse(IEnumerable<string> parts, string? fileName = null) =>
+        Results.Stream(async stream =>
+        {
+            await using var writer = new StreamWriter(stream, Utf8NoBom, bufferSize: 16 * 1024, leaveOpen: true);
+            foreach (var part in parts) await writer.WriteAsync(part);
+        }, "text/html; charset=utf-8", fileName);
+
+    private IEnumerable<string> GetOrBuildDevDocument()
     {
         lock (_renderLock)
         {
             var (result, model, analysis, revision) = GetState();
-            if (model is null) return BuildErrorOnlyPage(result, revision);
+            if (model is null) return [BuildErrorOnlyPage(result, revision)];
             var pages = Pages(model, analysis!, revision);
-            return SingleFileHtmlBuilder.WrapShell(model.Manifest.Name, pages.Markup(), true, result, model, revision);
+            return SingleFileHtmlBuilder.WrapShell(model.Manifest.Name, pages, true, result, model, revision);
         }
     }
 
@@ -293,7 +296,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
                 ok = result.IsValid,
                 revision,
                 appHtml = pages?.Markup(previous),
-                removed = previous is null ? null : pages?.RemovedSince(previous),
+                routes = pages?.RouteOrderSince(previous),
                 errors = result.Errors.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
                 warnings = result.Warnings.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
                 infos = result.Infos.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),

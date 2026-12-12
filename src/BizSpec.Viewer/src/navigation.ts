@@ -4,7 +4,7 @@ import "./shell.css";
 import "./diagrams.css";
 import "./screens.css";
 import { bindScreenItems } from "./screens";
-import { app, current, indexPages, pageContent, pages, params, reveal, route } from "./pages";
+import { app, current, indexPages, mountFragments, pageContent, pages, params, reveal, route } from "./pages";
 import { bindSearch } from "./search";
 import { bindDiagrams, exitAllFullscreen } from "./viewport";
 import { bindDiagramTools } from "./diagrams";
@@ -31,6 +31,7 @@ export function applyRoute(preserve = false) {
   const template = page.querySelector<HTMLTemplateElement>(":scope > template[data-body]");
   if (template) template.replaceWith(template.content);
   page.classList.add("is-active");
+  mountFragments(page, exitAllFullscreen);
   bindDiagrams(page);
   bindDiagramTools(page, preserve);
   bindScreenItems(page);
