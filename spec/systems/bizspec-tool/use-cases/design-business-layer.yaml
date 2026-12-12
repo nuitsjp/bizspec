@@ -10,7 +10,7 @@ preconditions:
   - ライブ UI が起動している
 objects:
   - object: logical-model
-    usage: 業務の担い手、作業、業務の流れ、業務データ、シナリオを書く。VS Code の拡張機能では ID の補完、定義や参照元の表示、名前変更、検証結果、経路候補を利用できる。AI を使う場合は送信する資料を確認し、下書きを採用するか人が判断する。
+    usage: 業務の担い手、作業、業務の流れ、業務データ、シナリオを書く。
   - object: diagram-layout
     usage: クラス図のクラスを読みやすい位置へ動かし、その配置を保存する。
   - object: coverage-report

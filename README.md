@@ -102,10 +102,6 @@ dotnet bizspec export-schemas -o schemas
 
 `init` は既存のモデルを保持します。設定やスキーマが競合すると書き込みを始めず、該当箇所を知らせます。詳しくは[導入とスキーマ更新](docs/model-validation.md#導入とスキーマ更新)を参照してください。
 
-### VS Code でモデルを書く
-
-BizSpec 拡張機能を VSIX からインストールすると、参照先の ID の補完、定義と参照元の検索、ファイル名を含む ID の変更、CLI の診断と経路候補の表示が使えます。AI に議事録や仕様書から下書きの作成を頼むときは、送信先と送信内容を確認してから実行します。ビルド、インストール、使い方は[VS Code 拡張機能の README](extensions/bizspec-vscode/README.md)を参照してください。
-
 ## このリポジトリーでの開発・使い方
 
 ソースからビルドするには .NET 10 SDK と Node.js 24 が必要です。ビルド時に npm で依存関係を導入し、ビューアーの JavaScript を生成します。ツールのバージョンとタスクは [mise.toml](mise.toml) で定義しています。
