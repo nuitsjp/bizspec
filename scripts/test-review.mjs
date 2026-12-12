@@ -110,6 +110,20 @@ async function distribution(page, url) {
   const view = page.locator(".view.is-active");
   await view.locator(".change-link").click();
   await view.locator('[data-anchor="changes"]:focus').waitFor();
+  const impact = view.locator(".spec-change").filter({ hasText: "入力項目" }).first();
+  check((await impact.innerText()).includes("必須") && (await impact.innerText()).includes("任意"), "Required input change");
+  check(await impact.locator('a[href*="?case="]').count() === 3, "Only the three submissions need another run");
+  await page.setViewportSize({ width: 390, height: 844 });
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The comparison overflows the phone");
+  await impact.locator('a[href$="?anchor=item-customer-code"]').click();
+  await view.locator('[data-anchor="item-customer-code"]:focus').waitFor();
+  await page.goBack();
+  await view.locator('[data-anchor="changes"]:focus').waitFor();
+  await impact.locator('a[href$="?case=register-happy"]').click();
+  await view.locator('[data-case="register-happy"]:focus').waitFor();
+  await page.goBack();
+  await view.locator('[data-anchor="changes"]:focus').waitFor();
+  await page.setViewportSize({ width: 1440, height: 950 });
   const change = view.locator(".rule-change").first();
   check(await change.locator("td:first-child mark").innerText() === "合計金額=90万円未満", "Previous condition");
   check(await change.locator("td:last-child mark").innerText() === "合計金額=100万円未満", "Current condition");
@@ -171,6 +185,8 @@ await withViewer(source, ({ base, run, work }) => {
   assert.ok(index > 0);
   writeFileSync(flow, text.slice(0, index));
   const rules = path.join(model, "business/tasks/credit-check.yaml");
+  const form = path.join(model, "systems/order-sys/ui/order-portal/order-form.yaml");
+  writeFileSync(form, readFileSync(form, "utf8").replace("name: 顧客コード", "name: 顧客コード\n    required: true"));
   writeFileSync(rules, readFileSync(rules, "utf8").replace("100万円未満", "90万円未満")
     .replace("この受注は自動与信審査に進まない。", "審査前に受付を終了する。"));
 });

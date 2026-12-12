@@ -1,6 +1,5 @@
 using BizSpec.Yaml.Loading;
 using System.Text.Json;
-using BizSpec.Core.Models;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.Cli;
@@ -8,7 +7,7 @@ namespace BizSpec.Cli;
 public static partial class CliApp
 {
     private const string ValidateUsage =
-        "使い方: bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths]";
+        "使い方: bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths] [--baseline <model-dir>]";
 
     private static int RunValidate(string[] args, TextWriter stdout, TextWriter stderr)
     {
@@ -19,6 +18,7 @@ public static partial class CliApp
               --json         診断、網羅状況、未確認項目、対象外理由を JSON で出力する
               --suggest      未確認の経路に対するシナリオの候補を表示する
               --prime-paths  プライムパス網羅も評価する
+              --baseline     前版とファイル・遷移・テストケースを比較する。--strict では削除があれば終了コード 1
             """))
             return 0;
 
@@ -26,16 +26,40 @@ public static partial class CliApp
         var json = args.Contains("--json");
         var suggest = args.Contains("--suggest");
         var prime = args.Contains("--prime-paths");
-        var positional = args.Where(a => a is not ("--strict" or "--json" or "--suggest" or "--prime-paths")).ToArray();
-        if (!TryParseModelDirOnly(positional, ValidateUsage, stderr, out var modelDir)) return 2;
+        string? modelDir = null;
+        string? baselineDir = null;
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] is "--strict" or "--json" or "--suggest" or "--prime-paths") continue;
+            if (args[i] == "--baseline" || args[i].StartsWith("--baseline=", StringComparison.Ordinal))
+            {
+                var parts = args[i].Split('=', 2);
+                var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
+                if (baselineDir is not null || string.IsNullOrWhiteSpace(value) || value.StartsWith('-'))
+                {
+                    stderr.WriteLine("オプション --baseline に比較元のディレクトリーを1つ指定してください。");
+                    return 2;
+                }
+                baselineDir = value;
+            }
+            else if (!TryAcceptPositionalArg(args[i], ref modelDir, stderr)) return 2;
+        }
+        if (string.IsNullOrWhiteSpace(modelDir))
+        {
+            stderr.WriteLine(ValidateUsage);
+            return 2;
+        }
 
         var result = YamlModelValidator.LoadAndValidate(modelDir, loadImages: false);
+        var baseline = baselineDir is null ? null : YamlModelValidator.LoadAndValidate(baselineDir, loadImages: false);
+        var inventory = result.IsValid && baseline is { IsValid: true }
+            ? new InventoryChanges(baseline.Analysis!, result.Analysis!) : null;
         var review = result.IsValid ? result.Analysis!.GetCoverageReview() : null;
         var paths = review is not null && (suggest || prime)
             ? PathEvaluation.Evaluate(result.Analysis!, prime, suggest)
             : null;
-        var success = result.IsValid && paths?.LimitReached != true
-            && (!strict || (review!.Complete && paths?.UncoveredPrimePaths is null or 0));
+        var success = result.IsValid && baseline?.IsValid != false && paths?.LimitReached != true
+            && (!strict || (review!.Complete && paths?.UncoveredPrimePaths is null or 0 && inventory?.HasRemovals != true));
         if (json)
         {
             stdout.WriteLine(JsonSerializer.Serialize(new
@@ -53,8 +77,10 @@ public static partial class CliApp
                     d.TargetAnchor,
                 }),
                 files = result.Model?.FileVersions.Keys.Order(StringComparer.Ordinal),
-                testCaseIds = result.Analysis?.Tests.Cases.Select(t => t.Id),
-                transitionIds = result.Model is null ? null : TransitionIds(result.Model).Order(StringComparer.Ordinal),
+                testCaseIds = result.Analysis?.Tests.CaseIds,
+                transitionIds = result.Model is null ? null : InventoryChanges.TransitionIds(result.Model).Order(StringComparer.Ordinal),
+                inventory,
+                baselineErrors = baseline?.Errors.Select(d => new { file = d.FilePath, d.Element, d.Message }),
                 coverage = review,
                 paths,
             }, new JsonSerializerOptions(IndentedJsonOptions) { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
@@ -64,6 +90,20 @@ public static partial class CliApp
         foreach (var diagnostic in result.Diagnostics)
             (diagnostic.Severity == DiagnosticSeverity.Error ? stderr : stdout).WriteLine(diagnostic);
 
+        if (baseline is { IsValid: false })
+        {
+            stderr.WriteLine("比較元のモデルに構造エラーがあります。");
+            foreach (var error in baseline.Errors) stderr.WriteLine(error);
+        }
+        if (inventory is not null)
+        {
+            foreach (var items in inventory.Groups)
+            {
+                stdout.WriteLine($"前版との比較: {items.Kind} {items.Previous} → {items.Current} (追加={items.Added.Length}, 削除={items.Removed.Length})");
+                foreach (var id in items.Removed) stdout.WriteLine($"  [削除] {id}");
+                foreach (var id in items.Added) stdout.WriteLine($"  [追加] {id}");
+            }
+        }
         if (review is null)
         {
             stderr.WriteLine($"構造検証失敗: {result.Errors.Count} 件のエラーがあります。");
@@ -103,34 +143,14 @@ public static partial class CliApp
         }
         if (paths?.LimitReached == true)
             stderr.WriteLine("経路探索が上限に達したため、評価を完了できませんでした。対象のフローを分割してください。");
-        else if (!success)
+        if (strict && inventory?.HasRemovals == true)
+            stderr.WriteLine("前版にあったファイルまたはIDが見つかりません。削除した項目を確認してください。");
+        if (strict && (!review.Complete || paths?.UncoveredPrimePaths is > 0))
             stderr.WriteLine("網羅判定に合格しませんでした。シナリオと未確認の項目を確認してください。");
         return success ? 0 : 1;
 
         static string Ratio(int covered, int total) => total == 0 ? "対象なし" : $"{covered}/{total}";
         static string Layer(LayerCoverageSummary layer) =>
             $"(遷移={Ratio(layer.CoveredTransitions, layer.TotalTransitions)}, 連続2遷移={Ratio(layer.CoveredPairs, layer.EffectiveTotalPairs)}, 対象外={layer.ExcludedPairs})";
-    }
-
-    private static IEnumerable<string> TransitionIds(BizSpecModel model)
-    {
-        foreach (var buc in model.BusinessUseCases)
-            foreach (var t in buc.Transitions)
-                yield return $"business/use-cases/{buc.Id}/{t.Id}";
-
-        foreach (var task in model.Tasks)
-            if (task.Process is not null)
-                foreach (var t in task.Process.Transitions)
-                    yield return $"business/tasks/{task.Id}/{t.Id}";
-
-        foreach (var system in model.Systems)
-        {
-            foreach (var ui in system.UserInterfaces)
-                foreach (var t in ui.Transitions)
-                    yield return $"systems/{system.Id}/ui/{ui.Id}/{t.Id}";
-            foreach (var uc in system.SystemUseCases.Where(u => u.Kind == "service"))
-                foreach (var t in uc.Transitions)
-                    yield return $"systems/{system.Id}/use-cases/{uc.Id}/{t.Id}";
-        }
     }
 }

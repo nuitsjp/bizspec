@@ -73,6 +73,8 @@ JSON と CSV の実テスト結果には実行したテスト仕様を識別す�
 
 配布用仕様書に実テスト結果を載せるには、`export` に `--results` を指定してください。前版からの変更を確認するには、前版のモデルディレクトリーを `--baseline` に指定します。各オプションは単独でも使えます。[実テスト結果と前版比較を書き出す](docs/model-validation.md#実テスト結果と前版比較を書き出す)
 
+`bizspec validate spec --baseline previous-spec --strict` は、前版の `previous-spec` にあったファイル、遷移、テストケースがなくなった場合も不合格にします。網羅率が100%のままでも、業務を丸ごと削除したことに気付けます。
+
 ## 別のリポジトリーで使う
 
 [プレビュー版 0.1.0-preview.1](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.1) から、使うファイルと `SHA256SUMS` をダウンロードします。ファイルを置いたディレクトリーでハッシュ値を照合してください。
