@@ -1,0 +1,12 @@
+id: cli-home
+items:
+  - id: bootstrap-command
+    name: bizspec init を入力
+    kind: action
+    control: コマンド
+    transitions: [tr-open-bootstrap]
+  - id: verify-command
+    name: bizspec export-results-template を入力
+    kind: action
+    control: コマンド
+    transitions: [tr-open-verify]

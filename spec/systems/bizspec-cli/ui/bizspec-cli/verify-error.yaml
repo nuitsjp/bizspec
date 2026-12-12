@@ -1,0 +1,7 @@
+id: verify-error
+items:
+  - id: verify-tests-retry
+    name: 修正後に verify-tests を入力
+    kind: action
+    control: コマンド
+    transitions: [tr-verify-tests-retry]

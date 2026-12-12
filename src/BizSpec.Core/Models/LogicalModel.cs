@@ -27,16 +27,16 @@ public sealed class BizSpecModel
     internal BizSpecModel WithClassDiagramLayout(
         ClassDiagramLayout? layout,
         IReadOnlyDictionary<string, string> fileVersions) => new()
-    {
-        FileVersions = fileVersions,
-        Manifest = Manifest,
-        Actors = Actors,
-        Objects = Objects,
-        Tasks = Tasks,
-        BusinessUseCases = BusinessUseCases,
-        Systems = Systems,
-        ClassDiagramLayout = layout,
-    };
+        {
+            FileVersions = fileVersions,
+            Manifest = Manifest,
+            Actors = Actors,
+            Objects = Objects,
+            Tasks = Tasks,
+            BusinessUseCases = BusinessUseCases,
+            Systems = Systems,
+            ClassDiagramLayout = layout,
+        };
 }
 
 public sealed class ClassDiagramLayout
@@ -202,6 +202,9 @@ public sealed class DecisionTable
     public string? Name { get; set; }
     public List<string> Conditions { get; set; } = [];
     public List<DecisionRule> Rules { get; set; } = [];
+
+    internal string Describe(DecisionRule rule, string outcomeName) =>
+        $"{string.Join("、", Conditions.Zip(rule.When, (condition, value) => $"{condition}={value}"))} → {outcomeName}";
 }
 
 public sealed class DecisionRule
@@ -259,15 +262,19 @@ public sealed class BusinessScenarioRuleRef
     public string Rule { get; set; } = "";
 }
 
-public sealed class BusinessScenario
+public abstract class Scenario
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Purpose { get; set; } = "";
     public List<string> Preconditions { get; set; } = [];
     public List<string> Path { get; set; } = [];
-    public List<BusinessScenarioRuleRef> Rules { get; set; } = [];
     public string Expected { get; set; } = "";
+}
+
+public sealed class BusinessScenario : Scenario
+{
+    public List<BusinessScenarioRuleRef> Rules { get; set; } = [];
 }
 
 public sealed class UserInterface
@@ -431,17 +438,11 @@ public sealed class ServiceTransition
     public string To { get; set; } = "";
 }
 
-public sealed class SystemScenario
+public sealed class SystemScenario : Scenario
 {
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string Purpose { get; set; } = "";
-    public List<string> Preconditions { get; set; } = [];
     public string Outcome { get; set; } = "";
-    public List<string> Path { get; set; } = [];
     public List<string> Rules { get; set; } = [];
     public List<ScenarioInput> Inputs { get; set; } = [];
-    public string Expected { get; set; } = "";
 }
 
 /// <summary>シナリオで画面遷移を起こす前に、その時点の画面へ入力する値（ADR-45）。</summary>

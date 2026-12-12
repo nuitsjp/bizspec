@@ -58,6 +58,12 @@ public sealed class DevServerTests : IDisposable
         // 1. Initial dev HTML contains inline editing hooks
         var initialHtml = await http.GetStringAsync("/");
         Assert.Contains("data-edit-file=", initialHtml);
+        Assert.Contains("pendingReload", initialHtml);
+        Assert.Contains("refreshConflictState", initialHtml);
+        Assert.Contains("conflict-note", initialHtml);
+        Assert.Contains("aria-busy", initialHtml);
+        Assert.Contains("role=\"status\"", initialHtml);
+        Assert.Contains("aria-live=\"polite\"", initialHtml);
         Assert.Contains("ライブ反映中", initialHtml);
 
         // 2. Inline edit writes back directly to YAML & updates snapshot immediately
@@ -309,5 +315,115 @@ public sealed class DevServerTests : IDisposable
         // DisposeAsync の二重呼び出しが安全に冪等であること
         await server.DisposeAsync();
         await server.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task DevServer_WatchesNewYmlAndRecoversAfterItsRemoval()
+    {
+        var dir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(dir);
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        var extra = Path.Combine(dir, "business", "tasks", "extra.yml");
+        await File.WriteAllTextAsync(extra, "id: extra\n");
+        var broken = await WaitForValidity(false);
+        Assert.Contains("extra.yml", broken.GetProperty("errors").ToString());
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await http.GetAsync("/api/export")).StatusCode);
+        File.Delete(extra);
+        await WaitForValidity(true);
+
+        var cliCsv = Path.Combine(dir, "exported.csv");
+        Assert.Equal(0, CliApp.Run(["export-tests", dir, "-o", cliCsv], TextWriter.Null, TextWriter.Null));
+        Assert.Equal(await File.ReadAllBytesAsync(cliCsv), await http.GetByteArrayAsync("/api/export-tests"));
+
+        async Task<JsonElement> WaitForValidity(bool valid)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (true)
+            {
+                var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/snapshot", timeout.Token);
+                if (snapshot.GetProperty("ok").GetBoolean() == valid) return snapshot;
+                await Task.Delay(100, timeout.Token);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task DevServer_SerializesConcurrentSavesBeforeSnapshotAndExport()
+    {
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+
+        var manifestPath = Path.Combine(modelDir, "bizspec.yaml");
+        var actorsPath = Path.Combine(modelDir, "business", "actors.yaml");
+        var summarySave = http.PostAsJsonAsync("/api/edit", new
+        {
+            file = "bizspec.yaml",
+            expectedVersion = FileRevision.Read(manifestPath),
+            path = new[] { "summary" },
+            value = "parallel-summary",
+        });
+        var actorSave = http.PostAsJsonAsync("/api/edit", new
+        {
+            file = "business/actors.yaml",
+            expectedVersion = FileRevision.Read(actorsPath),
+            path = new[] { "actors", "id=stakeholder", "name" },
+            value = "parallel-stakeholder",
+        });
+
+        var responses = await Task.WhenAll(summarySave, actorSave);
+        foreach (var response in responses) response.EnsureSuccessStatusCode();
+
+        var snapshot = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+        Assert.True(snapshot.GetProperty("ok").GetBoolean());
+        var appHtml = snapshot.GetProperty("appHtml").GetString();
+        Assert.NotNull(appHtml);
+        Assert.Contains("parallel-summary", appHtml);
+        Assert.Contains("parallel-stakeholder", appHtml);
+
+        var exportedHtml = await http.GetStringAsync("/api/export");
+        Assert.Contains("parallel-summary", exportedHtml);
+        Assert.Contains("parallel-stakeholder", exportedHtml);
+    }
+
+    [Fact]
+    public async Task DevServer_RejectsBothExportsOnStructuralErrorAndRecoversWithCsvBom()
+    {
+        var modelDir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(modelDir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+
+        var initialHtml = await http.GetAsync("/api/export");
+        var initialCsv = await http.GetAsync("/api/export-tests");
+        initialHtml.EnsureSuccessStatusCode();
+        initialCsv.EnsureSuccessStatusCode();
+        var initialCsvBytes = await initialCsv.Content.ReadAsByteArrayAsync();
+        Assert.True(initialCsvBytes.Length >= 3);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, initialCsvBytes[..3]);
+
+        var actorsPath = Path.Combine(modelDir, "business", "actors.yaml");
+        var originalActors = await File.ReadAllTextAsync(actorsPath);
+        await File.WriteAllTextAsync(actorsPath, "actors: [unclosed\n");
+        server.ReloadAndNotify();
+
+        var brokenSnapshot = await http.GetFromJsonAsync<JsonElement>("/api/snapshot");
+        Assert.False(brokenSnapshot.GetProperty("ok").GetBoolean());
+        var brokenHtml = await http.GetAsync("/api/export");
+        var brokenCsv = await http.GetAsync("/api/export-tests");
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, brokenHtml.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, brokenCsv.StatusCode);
+
+        await File.WriteAllTextAsync(actorsPath, originalActors);
+        server.ReloadAndNotify();
+
+        (await http.GetAsync("/api/export")).EnsureSuccessStatusCode();
+        var recoveredCsv = await http.GetAsync("/api/export-tests");
+        recoveredCsv.EnsureSuccessStatusCode();
+        var recoveredCsvBytes = await recoveredCsv.Content.ReadAsByteArrayAsync();
+        Assert.True(recoveredCsvBytes.Length >= 3);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, recoveredCsvBytes[..3]);
     }
 }

@@ -16,7 +16,7 @@ objects:
   - object: coverage-report
     usage: シナリオで確かめた経路と、まだ確かめていない流れを図で見る。
 
-scope: [tr-nav-biz-top, tr-edit-biz-top, tr-open-buc, tr-edit-buc, tr-open-bsc, tr-edit-bsc, tr-sibling-bsc, tr-back-buc, tr-nav-buc, tr-nav-bsc, tr-nav-objects, tr-edit-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-nav-object, tr-open-object, tr-edit-object, tr-open-related-object, tr-back-objects, tr-open-spec-from-object, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-spec-error, tr-spec-fix]
+scope: [tr-nav-biz-top, tr-edit-biz-top, tr-open-buc, tr-edit-buc, tr-open-bsc, tr-edit-bsc, tr-sibling-bsc, tr-back-buc, tr-nav-buc, tr-nav-bsc, tr-nav-objects, tr-edit-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-nav-object, tr-open-object, tr-edit-object, tr-open-related-object, tr-back-objects, tr-open-spec-from-object, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-cancel-biz-edit, tr-spec-error, tr-spec-fix]
 entry: tr-nav-biz-top
 
 excluded_pairs:
@@ -131,11 +131,11 @@ scenarios:
     expected: 直したビジネスシナリオが表示に反映され、作業結果「設計完了」で終わる。
 
   - id: design-business-cancel
-    name: 設計の途中中止
-    purpose: 書いている途中で設計を取りやめたとき、書きかけの内容を捨てて中止できることを確かめる。
+    name: 作業の概要の編集を取り消す
+    purpose: 作業の概要に入力した文言を取り消し、設計を中止できることを確かめる。
     preconditions:
       - 対象業務の要件検討に着手している
       - ライブ UI が起動している
     outcome: cancelled
-    path: [tr-nav-biz-top, tr-edit-biz-top]
-    expected: 作業結果「中止」で終わる。
+    path: [tr-nav-biz-top, tr-text-edit-on, tr-cancel-biz-edit, tr-text-edit-off]
+    expected: 作業の概要は編集前の文言に戻る。保存済みの変更は残り、作業結果「中止」で終わる。

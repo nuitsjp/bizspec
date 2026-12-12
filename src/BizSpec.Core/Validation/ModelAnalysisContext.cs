@@ -9,6 +9,8 @@ namespace BizSpec.Core.Validation;
 internal sealed class ModelAnalysisContext
 {
     public BizSpecModel Model { get; }
+    public TestCatalog Tests { get; }
+    public IReadOnlyList<Diagnostic> Diagnostics { get; internal set; } = [];
     public Dictionary<string, Actor> ActorsById { get; }
     public Dictionary<string, BusinessObject> ObjectsById { get; }
     public Dictionary<string, BusinessTask> TasksById { get; }
@@ -27,6 +29,7 @@ internal sealed class ModelAnalysisContext
     private readonly Dictionary<BusinessTask, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _manualProcessCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _sucCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UserInterface, (UiCoverageReport Report, HashSet<string> CoveredTransitions)> _uiCoverage = new(ReferenceEqualityComparer.Instance);
+    private CoverageReview? _coverageReview;
     private ProductCoverageSummary? _productCoverage;
     private InputValidationCoverageReport? _inputValidationCoverage;
     private DecisionRuleCoverageReport? _decisionRuleCoverage;
@@ -34,6 +37,7 @@ internal sealed class ModelAnalysisContext
     public ModelAnalysisContext(BizSpecModel model)
     {
         Model = model;
+        Tests = new TestCatalog(model);
         ActorsById = model.Actors.ToFirstById(a => a.Id);
         ObjectsById = model.Objects.ToFirstById(o => o.Id);
         TasksById = model.Tasks.ToFirstById(t => t.Id);
@@ -226,6 +230,8 @@ internal sealed class ModelAnalysisContext
         }
         return result;
     }
+
+    public CoverageReview GetCoverageReview() => _coverageReview ??= new CoverageReview(this);
 
     public ProductCoverageSummary GetProductCoverage() =>
         _productCoverage ??= CoverageEvaluator.EvaluateProductCoverage(this);

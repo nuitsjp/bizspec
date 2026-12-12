@@ -98,6 +98,12 @@ items:
         object: system-use-case
         attribute: 名前
         description: 詳細化するシステムユースケースを表示する。マニュアル作業は対象外と表示する。
+  - id: cancel-edit
+    name: 取消
+    description: 作業の概要を編集中に押すと、入力中の変更を取り消す。
+    kind: action
+    control: ボタン
+    transitions: [tr-cancel-biz-edit]
   - id: product-coverage
     name: 全体の網羅状況
     kind: display

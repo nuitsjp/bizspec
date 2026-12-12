@@ -49,7 +49,8 @@ public sealed class RendererBoundaryTests
             ]);
         var buc = new BusinessUseCase
         {
-            Id = "order", Name = "受注処理",
+            Id = "order",
+            Name = "受注処理",
             Nodes =
             [
                 new BusinessNode { Id = "s", Kind = "start" },
@@ -80,7 +81,9 @@ public sealed class RendererBoundaryTests
         // 非対称並行枝の合流が誤ってループ（fl-loop）になっていないこと
         Assert.DoesNotContain("fl-loop", svg);
         // タスク→xgw 合成エッジ（data-tid なし）もハイライトされること
-        Assert.Contains("class=\"fl is-highlighted\" d=", svg);
+        Assert.Contains(System.Xml.Linq.XElement.Parse(svg).Descendants(), e => e.Name.LocalName == "path"
+            && e.Attribute("data-tid") is null && e.Attribute("d") is not null
+            && (e.Attribute("class")?.Value.Split(' ').Contains("is-highlighted") ?? false));
     }
 
     [Fact]
@@ -102,7 +105,10 @@ public sealed class RendererBoundaryTests
 
         var suc = new SystemUseCase
         {
-            Id = "check", Kind = "service", Refines = "check", Name = "多段分岐処理",
+            Id = "check",
+            Kind = "service",
+            Refines = "check",
+            Name = "多段分岐処理",
             Nodes =
             [
                 new ServiceNode { Id = "s", Kind = "start" },
@@ -142,7 +148,9 @@ public sealed class RendererBoundaryTests
         var renderer = new StateMachineSvgRenderer();
         var ui = new UserInterface
         {
-            Id = "ui", Name = "単列UI", InitialScreen = "s1",
+            Id = "ui",
+            Name = "単列UI",
+            InitialScreen = "s1",
             Screens =
             [
                 new Screen { Id = "s1", Name = "画面1" },
@@ -179,7 +187,9 @@ public sealed class RendererBoundaryTests
             }
             return new UserInterface
             {
-                Id = "ui", Name = "メニュー付きUI", InitialScreen = "s1",
+                Id = "ui",
+                Name = "メニュー付きUI",
+                InitialScreen = "s1",
                 Screens = [new Screen { Id = "s1", Name = "画面1" }, new Screen { Id = "s2", Name = "画面2" }],
                 Transitions = transitions,
             };
@@ -208,7 +218,9 @@ public sealed class RendererBoundaryTests
         // a→c と c→a は同じ列の 2 段離れた画面を結び、ラベルの第一候補が同じ段になる
         var ui = new UserInterface
         {
-            Id = "ui", Name = "長い遷移", InitialScreen = "a",
+            Id = "ui",
+            Name = "長い遷移",
+            InitialScreen = "a",
             Screens =
             [
                 new Screen { Id = "a", Name = "画面A" },
@@ -329,7 +341,9 @@ public sealed class RendererBoundaryTests
     {
         var ui = new UserInterface
         {
-            Id = "ui", Name = "未確認遷移UI", InitialScreen = "s1",
+            Id = "ui",
+            Name = "未確認遷移UI",
+            InitialScreen = "s1",
             Screens =
             [
                 new Screen { Id = "s1", Name = "画面1" },

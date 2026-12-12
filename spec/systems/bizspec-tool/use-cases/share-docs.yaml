@@ -30,14 +30,14 @@ excluded_pairs:
 
 scenarios:
   - id: share-docs-happy
-    name: テストを確かめて仕様書を渡す
-    purpose: テスト章で網羅状況・対象外理由と個別のテスト仕様を確かめ、関係者向けの仕様書（単一 HTML）を書き出して渡せることを確かめる。
+    name: テストを確かめて仕様書とCSVを渡す
+    purpose: テスト章で網羅状況・対象外理由と個別のテスト仕様を確かめ、関係者向けの仕様書（単一 HTML）と抽象テストケース（CSV）を書き出して渡せることを確かめる。
     preconditions:
       - 仕様に構造エラーがない
       - ライブ UI が起動している
     outcome: shared
-    path: [tr-nav-tests, tr-open-test-detail, tr-back-tests, tr-export-html]
-    expected: テスト仕様を確認したうえで最新の仕様書が書き出され、作業結果「共有済み」で終わる。
+    path: [tr-nav-tests, tr-open-test-detail, tr-back-tests, tr-export-html, tr-export-tests]
+    expected: テスト仕様を確認したうえで単一 HTML 仕様書と抽象テストケース CSV が書き出され、作業結果「共有済み」で終わる。
 
   - id: share-docs-export-tests
     name: テストCSVもあわせて書き出す

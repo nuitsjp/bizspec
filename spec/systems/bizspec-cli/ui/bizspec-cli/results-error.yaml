@@ -1,0 +1,7 @@
+id: results-error
+items:
+  - id: export-results-template-retry
+    name: export-results-template の再実行
+    kind: action
+    control: コマンド
+    transitions: [tr-results-template-retry]

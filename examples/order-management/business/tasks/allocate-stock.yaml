@@ -7,10 +7,12 @@ preconditions:
   - 受注が登録されている
 objects:
   - object: order
-    access: [read]
+    access: [read, update]
   - object: order-item
     access: [read]
   - object: shipment
+    access: [create]
+  - object: shortage-notification
     access: [create]
 outcomes:
   - id: allocated
@@ -20,4 +22,5 @@ outcomes:
   - id: shortage
     name: 在庫不足
     postconditions:
-      - 在庫は引き当てられず、欠品が記録されている
+      - 在庫は引き当てられず、受注が在庫不足として記録されている
+      - 欠品内容が記録され、営業担当へ在庫不足通知が作成されている

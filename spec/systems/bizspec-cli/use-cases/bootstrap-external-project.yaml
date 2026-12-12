@@ -1,0 +1,97 @@
+id: bootstrap-external-project
+kind: user
+refines: bootstrap-external-project
+ui: bizspec-cli
+name: bizspecを導入する
+summary: 外部プロジェクトで bizspec init を実行し、JSON Schema と VS Code 設定を作成したうえで、CLI の更新に合わせてスキーマ一式を更新する。
+trigger: 外部プロジェクトで bizspec を使い始める。
+preconditions:
+  - 外部プロジェクトの作業場所が用意されている
+  - CLI を実行できる
+objects:
+  - object: logical-model
+    usage: init が作成する最小モデル雛形を編集対象にする。
+  - object: schema-bundle
+    usage: init で JSON Schema と VS Code 設定を作る。export-schemas では JSON Schema だけを更新する。
+
+scope: [tr-open-bootstrap, tr-init, tr-init-failed, tr-init-retry, tr-schema-update, tr-schema-update-failed, tr-schema-update-retry]
+entry: tr-open-bootstrap
+
+excluded_pairs:
+  - first: tr-schema-update
+    second: tr-open-bootstrap
+    reason: スキーマの更新後、別のプロジェクトに導入する操作は新しい作業に当たる。
+  - first: tr-schema-update-retry
+    second: tr-open-bootstrap
+    reason: スキーマの更新をやり直した後も、別のプロジェクトへの導入は新しい作業に当たる。
+
+scenarios:
+  - id: bootstrap-cli-happy
+    name: init とスキーマ更新に成功する
+    purpose: init と export-schemas が成功し、外部プロジェクトでモデルを編集できることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+      - CLI を実行できる
+    outcome: completed
+    path: [tr-open-bootstrap, tr-init, tr-schema-update]
+    expected: 最小モデル、JSON Schema、VS Code 設定がそろい、作業結果「初期導入完了」で終わる。
+
+  - id: bootstrap-init-failed
+    name: init の失敗を確認する
+    purpose: init が失敗したとき、失敗内容を確認して初期導入失敗で終わることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+      - CLI を実行できる
+    outcome: failed
+    path: [tr-open-bootstrap, tr-init-failed]
+    expected: init の失敗内容を確認し、作業結果「初期導入失敗」で終わる。
+
+  - id: bootstrap-init-retry
+    name: init を再実行して導入する
+    purpose: init の失敗内容を直して init を再実行し、続けてスキーマを更新できることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+      - CLI を実行できる
+    outcome: completed
+    path: [tr-open-bootstrap, tr-init-failed, tr-init-retry, tr-init, tr-schema-update]
+    expected: init を再実行した結果、スキーマ更新まで完了し、作業結果「初期導入完了」で終わる。
+
+  - id: bootstrap-init-retry-pending
+    name: init の再実行が失敗する
+    purpose: 競合が残っている場合は、再実行しても既存のファイルを上書きしないことを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+      - CLI を実行できる
+    outcome: failed
+    path: [tr-open-bootstrap, tr-init-failed, tr-init-retry, tr-init-failed]
+    expected: 再び競合箇所が表示される。既存のファイルは変わらず、作業結果「初期導入失敗」で終わる。
+
+  - id: bootstrap-init-retry-outcome
+    name: init の再実行を準備する
+    purpose: 失敗の原因を直してから、導入先を再確認できることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+      - CLI を実行できる
+    outcome: retry
+    path: [tr-open-bootstrap, tr-init-failed, tr-init-retry]
+    expected: init を入力し直して導入先を確認する。作業結果は「再実行の準備完了」となる。
+
+  - id: bootstrap-schema-failed
+    name: スキーマ更新の失敗を確認する
+    purpose: export-schemas が失敗したとき、失敗内容を確認して初期導入失敗で終わることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+      - CLI を実行できる
+    outcome: failed
+    path: [tr-open-bootstrap, tr-init, tr-schema-update-failed]
+    expected: スキーマ更新の失敗内容を確認し、作業結果「初期導入失敗」で終わる。
+
+  - id: bootstrap-schema-retry
+    name: スキーマ更新を再実行して導入する
+    purpose: export-schemas の失敗内容を直して再実行し、スキーマ一式を更新できることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+      - CLI を実行できる
+    outcome: completed
+    path: [tr-open-bootstrap, tr-init, tr-schema-update-failed, tr-schema-update-retry]
+    expected: スキーマ更新を再実行した結果、作業結果「初期導入完了」で終わる。

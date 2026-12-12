@@ -422,6 +422,84 @@ public sealed class ActivitySvgRenderer
             routedBackward.Add(new RoutedEdge(tr, IsLoop: true, pts, (startX + endX) / 2.0, trackY - 11, i));
         }
 
+        // Place guard labels after all routes are known so labels from different
+        // decision nodes can be separated deterministically. The initial route
+        // position remains the first candidate; later candidates move only when
+        // a node or an already placed label would be covered.
+        var nodeObstacles = new List<(double X1, double Y1, double X2, double Y2)>();
+        foreach (var node in nodes.Values)
+        {
+            nodeObstacles.Add((
+                node.Cx - node.W / 2.0,
+                node.Cy - node.H / 2.0,
+                node.Cx + node.W / 2.0,
+                node.Cy + node.H / 2.0));
+            if (node.Node.Kind == "end" && !string.IsNullOrWhiteSpace(node.Label))
+            {
+                nodeObstacles.Add(SvgHelper.LabelRect(node.Cx, node.Cy + 26, node.Label));
+            }
+        }
+
+        static bool Inside(
+            (double X1, double Y1, double X2, double Y2) rect,
+            double width,
+            double height) =>
+            rect.X1 >= 4 && rect.Y1 >= 4 && rect.X2 <= width - 4 && rect.Y2 <= height - 4;
+
+        var placedLabelRects = new List<(double X1, double Y1, double X2, double Y2)>();
+        var labelPositions = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
+        var labelEdges = routedForward
+            .Concat(routedBackward)
+            .Where(edge => !string.IsNullOrWhiteSpace(edge.Transition.Guard))
+            .OrderBy(edge => edge.Transition.Id, StringComparer.Ordinal)
+            .ThenBy(edge => edge.TrackIndex)
+            .ToList();
+
+        foreach (var edge in labelEdges)
+        {
+            var label = $"[{edge.Transition.Guard}]";
+            var candidates = new List<(double X, double Y)>
+            {
+                (edge.LabelX, edge.LabelY),
+                (edge.LabelX, edge.LabelY - 24),
+                (edge.LabelX, edge.LabelY + 24),
+                (edge.LabelX, edge.LabelY - 48),
+                (edge.LabelX, edge.LabelY + 48),
+                (edge.LabelX - 36, edge.LabelY),
+                (edge.LabelX + 36, edge.LabelY),
+                (edge.LabelX - 36, edge.LabelY - 24),
+                (edge.LabelX + 36, edge.LabelY - 24),
+                (edge.LabelX - 36, edge.LabelY + 24),
+                (edge.LabelX + 36, edge.LabelY + 24),
+            };
+
+            var chosen = candidates.FirstOrDefault(candidate =>
+            {
+                var rect = SvgHelper.LabelRect(candidate.X, candidate.Y, label);
+                return Inside(rect, totalW, totalH)
+                    && nodeObstacles.All(obstacle => !SvgHelper.RectOverlaps(rect, obstacle, 4))
+                    && placedLabelRects.All(previous => !SvgHelper.RectOverlaps(rect, previous, 6));
+            }, (X: edge.LabelX, Y: edge.LabelY));
+            var chosenRect = SvgHelper.LabelRect(chosen.X, chosen.Y, label);
+            labelPositions[edge.Transition.Id] = chosen;
+            placedLabelRects.Add(chosenRect);
+        }
+
+        for (var i = 0; i < routedForward.Count; i++)
+        {
+            if (labelPositions.TryGetValue(routedForward[i].Transition.Id, out var position))
+            {
+                routedForward[i] = routedForward[i] with { LabelX = position.X, LabelY = position.Y };
+            }
+        }
+        for (var i = 0; i < routedBackward.Count; i++)
+        {
+            if (labelPositions.TryGetValue(routedBackward[i].Transition.Id, out var position))
+            {
+                routedBackward[i] = routedBackward[i] with { LabelX = position.X, LabelY = position.Y };
+            }
+        }
+
         // Pre-render static nodes
         var nodesSb = new StringBuilder();
         foreach (var ln in nodes.Values)
@@ -497,12 +575,11 @@ public sealed class ActivitySvgRenderer
             sb.Append("</defs>");
         }
 
-        var hasScenarios = layout.Suc.Scenarios.Count > 0;
         var labels = new List<string>();
 
         (string EdgeClass, string Marker) ResolveEdgeStyle(string tid, bool isLoop)
         {
-            var uncovered = hasScenarios && !layout.CoveredTransitions.Contains(tid);
+            var uncovered = !layout.CoveredTransitions.Contains(tid);
             var cls = isLoop ? "fl fl-loop" : "fl";
             var mk = uncovered ? markerUncId : markerId;
             if (uncovered) cls += " fl-uncovered";
@@ -534,10 +611,11 @@ public sealed class ActivitySvgRenderer
             foreach (var r in ordered)
             {
                 var (edgeCls, mk) = ResolveEdgeStyle(r.Transition.Id, r.IsLoop);
-                sb.Append(SvgHelper.PolylinePath(r.Points, edgeCls, mk, r.Transition.Id));
+                var coverage = layout.CoveredTransitions.Contains(r.Transition.Id) ? "covered" : "uncovered";
+                sb.Append(SvgHelper.PolylinePath(r.Points, edgeCls, mk, r.Transition.Id, coverage));
                 if (!string.IsNullOrWhiteSpace(r.Transition.Guard))
                 {
-                    labels.Add(SvgHelper.LabelPill(r.LabelX, r.LabelY, $"[{r.Transition.Guard}]", ResolveLabelClass(labelBaseCls, r.Transition.Id)));
+                    labels.Add(SvgHelper.LabelPill(r.LabelX, r.LabelY, $"[{r.Transition.Guard}]", ResolveLabelClass(labelBaseCls, r.Transition.Id), coverage));
                 }
             }
         }

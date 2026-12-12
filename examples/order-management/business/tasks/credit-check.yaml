@@ -2,9 +2,10 @@ id: credit-check
 name: 与信を自動審査する
 kind: service
 actor: order-system
-summary: 顧客区分と受注合計金額の組み合わせから、自動承認・上長承認要・却下を判定する。
+summary: 顧客区分、取引状態、受注合計金額の組み合わせから、自動承認・上長承認要・却下を判定する。
 preconditions:
   - 受注が登録されている
+  - 取引停止中の顧客からの受注は登録できない
 objects:
   - object: customer
     access: [read]
@@ -13,27 +14,28 @@ objects:
 decision_table:
   conditions:
     - 顧客区分
+    - 取引状態
     - 合計金額
   rules:
     - id: r1
-      when: [既存, 100万円未満]
+      when: [既存, 取引中, 100万円未満]
       outcome: approved
     - id: r2
-      when: [既存, 100万円以上]
+      when: [既存, 取引中, 100万円以上]
       outcome: needs-approval
     - id: r3
-      when: [新規, 10万円未満]
+      when: [新規, 取引中, 10万円未満]
       outcome: approved
     - id: r4
-      when: [新規, 10万円以上100万円未満]
+      when: [新規, 取引中, 10万円以上100万円未満]
       outcome: needs-approval
     - id: r5
-      when: [新規, 100万円以上]
+      when: [新規, 取引中, 100万円以上]
       outcome: rejected
     - id: r6
-      when: [既存（取引停止中）, 任意]
+      when: [既存, 取引停止中, 任意]
       outcome: rejected
-      excluded: 取引停止中の顧客は受注登録画面で選択できないため、自動与信審査のシナリオでは確認対象外とする。
+      excluded: 受注登録時に取引停止中の顧客を検出し、登録を拒む。この受注は自動与信審査に進まない。
 outcomes:
   - id: approved
     name: 自動承認

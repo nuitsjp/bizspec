@@ -109,9 +109,13 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append(RenderDiagramCard(
             $"bpmn {task.Name}",
             _bpmn.RenderPrepared(preparedBpmn, highlightTransitions: null, markerSuffix: $"manual-{task.Id}", useSharedMarkers: true),
-            ""));
+            RenderCoverageBadges(coverage, ctx.DecisionRuleCoverage.ForTask(task.Id))));
+        sb.Append(RenderCoverageDetails(coverage, task.SourceFile, false, "経由する処理・節点"));
+        if (task.DecisionTable is not null)
+            sb.Append(RenderDecisionTableSection(task, ctx.DecisionRuleCoverage.ForTask(task.Id), ctx.IsDevMode, includeTaskPrefixInHeading: false));
 
         sb.Append("<h2>シナリオと手順</h2>");
+        sb.Append($"<p><a href=\"#/tests/business/tasks/{SvgHelper.Esc(task.Id)}\">テストケースと期待結果を開く</a></p>");
         if (proc.Scenarios.Count == 0)
         {
             sb.Append("<p class=\"note\">この独立プロセスにはシナリオがまだ定義されていません。</p>");
@@ -124,6 +128,10 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append($"<h3>{SvgHelper.Esc(sc.Name)}</h3>");
                 if (!string.IsNullOrWhiteSpace(sc.Purpose))
                     sb.Append($"<p>{SvgHelper.Esc(sc.Purpose)}</p>");
+                if (sc.Preconditions.Count != 0)
+                    sb.Append($"<p>事前条件：{string.Join("<br>", sc.Preconditions.Select(SvgHelper.Esc))}</p>");
+                if (sc.Rules.Count != 0)
+                    sb.Append($"<p>確認する判断規則：{RenderSystemScenarioRuleSummary(task, sc)}</p>");
                 var steps = TestCaseCsvBuilder.DeriveServiceSteps(graph, outcomesById, sc);
                 sb.Append(RenderTable(
                     ["#", "処理・分岐", "条件・内容", "次へ"],
@@ -185,14 +193,14 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append("<div class=\"diagram-tabs\" data-tab-group>");
             sb.Append("<div class=\"tab-bar\" role=\"tablist\" aria-label=\"クラス図の表示範囲\">");
-            sb.Append("<button type=\"button\" class=\"tab-btn is-active\" role=\"tab\" aria-selected=\"true\" data-tab-target=\"all\" data-tab-key=\"all\">全体</button>");
+            sb.Append("<button type=\"button\" class=\"tab-btn is-active\" role=\"tab\" id=\"tab-all\" aria-controls=\"panel-all\" aria-selected=\"true\" data-tab-target=\"all\" data-tab-key=\"all\">全体</button>");
             for (var i = 0; i < groups.Count; i++)
             {
-                sb.Append($"<button type=\"button\" class=\"tab-btn\" role=\"tab\" aria-selected=\"false\" data-tab-target=\"g{i}\" data-tab-key=\"{SvgHelper.Esc(ClassDiagramSvgRenderer.GroupViewKey(groups[i]))}\">{SvgHelper.Esc(groups[i])}</button>");
+                sb.Append($"<button type=\"button\" class=\"tab-btn\" role=\"tab\" id=\"tab-g{i}\" aria-controls=\"panel-g{i}\" tabindex=\"-1\" aria-selected=\"false\" data-tab-target=\"g{i}\" data-tab-key=\"{SvgHelper.Esc(ClassDiagramSvgRenderer.GroupViewKey(groups[i]))}\">{SvgHelper.Esc(groups[i])}</button>");
             }
             sb.Append("</div>");
 
-            sb.Append("<div class=\"tab-panel is-active\" data-tab-panel=\"all\">");
+            sb.Append("<div class=\"tab-panel is-active\" role=\"tabpanel\" id=\"panel-all\" aria-labelledby=\"tab-all\" data-tab-panel=\"all\">");
             sb.Append(RenderDiagramCard(
                 $"class {model.Manifest.Name}",
                 _classDiagram.RenderCore(model, groupFilter: null, markerSuffix: "all", includeLayoutHandles: isDevMode, useSharedMarkers: true, objectsById: objectsById),
@@ -204,7 +212,7 @@ public sealed partial class SingleFileHtmlBuilder
             for (var i = 0; i < groups.Count; i++)
             {
                 var g = groups[i];
-                sb.Append($"<div class=\"tab-panel\" data-tab-panel=\"g{i}\" hidden>");
+                sb.Append($"<div class=\"tab-panel\" role=\"tabpanel\" id=\"panel-g{i}\" aria-labelledby=\"tab-g{i}\" data-tab-panel=\"g{i}\" hidden>");
                 sb.Append(RenderDiagramCard(
                     $"class {g}",
                     _classDiagram.RenderCore(model, groupFilter: g, markerSuffix: $"g{i}", includeLayoutHandles: isDevMode, useSharedMarkers: true, objectsById: objectsById),
@@ -566,7 +574,7 @@ public sealed partial class SingleFileHtmlBuilder
             ? string.Join("、", distinctEnds.Select(n => (n!.Name ?? "—") + (n.Terminate ? "（全体終了）" : "")))
             : "—";
         var pathSet = analysis.ExecutedTransitions.ToHashSet(StringComparer.Ordinal);
-        var highlightedSvg = _bpmn.RenderPrepared(preparedBpmn, pathSet, markerSuffix: sc.Id, useSharedMarkers: true);
+
 
         var sb = new StringBuilder();
         sb.Append(RenderScenarioTopNav(parentHref, buc.Name, index + 1, buc.Scenarios.Count, prevHref, nextHref));
@@ -589,7 +597,8 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<dt>テスト仕様</dt><dd><a href=\"#/tests/business/{SvgHelper.Esc(buc.Id)}\">{SvgHelper.Esc(buc.Name)}のビジネスユースケーステストを開く →</a></dd>");
         sb.Append("</dl>");
 
-        sb.Append(RenderDiagramCard($"bpmn {buc.Name}", highlightedSvg, ""));
+        sb.Append(RenderScenarioDiagram(ctx, parentHref, pathSet, () =>
+            RenderDiagramCard($"bpmn {buc.Name}", _bpmn.RenderPrepared(preparedBpmn, pathSet, useSharedMarkers: true), "")));
 
         sb.Append("<h2>手順（作業の流れ）</h2>");
         sb.Append(RenderBusinessScenarioStepsTable(ctx, buc, analysis));
@@ -642,7 +651,7 @@ public sealed partial class SingleFileHtmlBuilder
             var rule = table.Rules.FirstOrDefault(r => string.Equals(r.Id, rref.Rule, StringComparison.Ordinal));
             if (rule is null) continue;
             var ocName = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, rule.Outcome, StringComparison.Ordinal))?.Name ?? rule.Outcome;
-            items.Add($"<li><b>{SvgHelper.Esc(task.Name)}</b>：{SvgHelper.Esc(TestCaseCsvBuilder.FormatRuleSummary(table, rule, ocName))}</li>");
+            items.Add($"<li><b>{SvgHelper.Esc(task.Name)}</b>：{SvgHelper.Esc(table.Describe(rule, ocName))}</li>");
         }
         return items.Count == 0 ? "—" : $"<ul class=\"plain\">{string.Concat(items)}</ul>";
     }

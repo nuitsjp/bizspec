@@ -11,6 +11,52 @@ items:
       - id: customer-code-required
         rule: 必須入力
         message: err-customer-required
+      - id: customer-active
+        rule: 取引状態が取引中であること
+        message: err-customer-stopped
+  - id: order-items
+    name: 受注明細
+    kind: display
+    control: 繰り返し表
+    object: order-item
+    description: 商品ごとに商品コード、数量、単価を1行ずつ入力する。
+    items:
+      - id: item-product-code
+        name: 商品コード
+        kind: input
+        control: テキスト入力
+        object: order-item
+        attribute: 商品コード
+        type: 文字列
+        required: true
+        validations:
+          - id: product-code-required
+            rule: 必須入力
+            message: err-product-required
+      - id: item-quantity
+        name: 数量
+        kind: input
+        control: 数値入力
+        object: order-item
+        attribute: 数量
+        type: 整数
+        required: true
+        validations:
+          - id: quantity-required
+            rule: 必須入力
+            message: err-quantity-required
+      - id: item-unit-price
+        name: 単価
+        kind: input
+        control: 数値入力
+        object: order-item
+        attribute: 単価
+        type: 金額
+        required: true
+        validations:
+          - id: unit-price-required
+            rule: 必須入力
+            message: err-unit-price-required
   - id: total-amount
     name: 合計金額
     kind: input
@@ -47,6 +93,18 @@ messages:
   - id: err-customer-required
     text: 顧客コードを入力してください。
     condition: 顧客コードが未入力のまま登録を押したとき
+  - id: err-customer-stopped
+    text: 取引停止中の顧客からの受注は登録できません。
+    condition: 取引停止中の顧客コードを入力して登録を押したとき
+  - id: err-product-required
+    text: 商品コードを入力してください。
+    condition: 商品コードを入力せずに登録を押したとき
+  - id: err-quantity-required
+    text: 数量を入力してください。
+    condition: 数量を入力せずに登録を押したとき
+  - id: err-unit-price-required
+    text: 単価を入力してください。
+    condition: 単価を入力せずに登録を押したとき
   - id: err-amount-positive
     text: 合計金額は1円以上で入力してください。
     condition: 合計金額が0円以下のまま登録を押したとき

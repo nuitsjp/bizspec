@@ -3,7 +3,7 @@ kind: user
 refines: register-order
 ui: order-portal
 name: 受注を登録する
-summary: 受注一覧から新規受注画面を開き、顧客コード・合計金額・配送先住所を入力して受注を登録する。
+summary: 受注一覧から新規受注画面を開き、顧客コード・受注明細（商品コード・数量・単価）・合計金額・配送先住所を入力して受注を登録する。
 trigger: 営業担当が顧客からの注文内容を受注ポータルへ入力し始める。
 preconditions:
   - 営業担当が受注ポータルにログインしている
@@ -13,7 +13,7 @@ objects:
   - object: order
     usage: 合計金額と配送先住所を含む受注を保存する。
   - object: order-item
-    usage: 注文明細を受注に紐づけて保存する。
+    usage: 商品コード・数量・単価を受注明細として受注に紐づけて保存する。
 
 scope: [tr-open-form, tr-submit-ok, tr-submit-err, tr-cancel-form]
 entry: tr-open-form
@@ -38,6 +38,9 @@ scenarios:
       - transition: tr-submit-ok
         values:
           - { item: customer-code, value: "C-1001" }
+          - { item: item-product-code, value: "P-1001" }
+          - { item: item-quantity, value: 5 }
+          - { item: item-unit-price, value: 100000 }
           - { item: total-amount, value: 500000 }
           - { item: shipping-address, value: "東京都千代田区丸の内1-1-1" }
     expected: 受注が保存され、受注一覧画面へ戻って作業結果「登録完了」で終わる。
@@ -53,7 +56,7 @@ scenarios:
 
   - id: register-validation-recovery
     name: 入力不備を直して受注を登録する
-    purpose: 顧客コード未入力・合計金額0円・配送先未入力の各入力チェックが働き、正しい値へ直して登録完了できることを確かめる。
+    purpose: 顧客コード、明細、配送先を空欄にし、合計金額に0円を入力して、エラーの内容を確かめる。値を直して登録できることも確認する。
     preconditions:
       - 受注一覧画面を開いている
     outcome: registered
@@ -62,11 +65,36 @@ scenarios:
       - transition: tr-submit-err
         values:
           - { item: customer-code, value: "", violates: customer-code-required }
+          - { item: item-product-code, value: "", violates: product-code-required }
+          - { item: item-quantity, value: "", violates: quantity-required }
+          - { item: item-unit-price, value: "", violates: unit-price-required }
           - { item: total-amount, value: 0, violates: total-amount-positive }
           - { item: shipping-address, value: "", violates: shipping-address-required }
       - transition: tr-submit-ok
         values:
           - { item: customer-code, value: "C-1002" }
+          - { item: item-product-code, value: "P-1002" }
+          - { item: item-quantity, value: 2 }
+          - { item: item-unit-price, value: 60000 }
           - { item: total-amount, value: 120000 }
           - { item: shipping-address, value: "大阪府大阪市北区梅田1-1-1" }
     expected: 1回目は各入力チェックのエラーメッセージが表示され、値を直した2回目で受注が保存されて作業結果「登録完了」で終わる。
+
+  - id: register-stopped-customer
+    name: 取引停止中の顧客の受注を拒む
+    purpose: 取引停止中の顧客コードを入力すると、登録できない理由が表示されることを確かめる。
+    preconditions:
+      - 受注一覧画面を開いている
+      - 取引停止中の顧客 C-9006 が顧客マスタに存在する
+    outcome: cancelled
+    path: [tr-open-form, tr-submit-err, tr-cancel-form]
+    inputs:
+      - transition: tr-submit-err
+        values:
+          - { item: customer-code, value: "C-9006", violates: customer-active }
+          - { item: item-product-code, value: "P-1001" }
+          - { item: item-quantity, value: 5 }
+          - { item: item-unit-price, value: 100000 }
+          - { item: total-amount, value: 500000 }
+          - { item: shipping-address, value: "東京都千代田区丸の内1-1-1" }
+    expected: 「取引停止中の顧客からの受注は登録できません。」と表示される。中止を押すと、受注を保存せずに一覧へ戻る。

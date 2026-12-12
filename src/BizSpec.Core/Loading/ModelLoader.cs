@@ -60,28 +60,30 @@ public sealed class ModelLoader
                 return (null, diagnostics);
             }
 
-            var manifestPath = Path.Combine(fullRoot, "bizspec.yaml");
-            if (!File.Exists(manifestPath) && !HasOverride("bizspec.yaml"))
+            var manifestPath = ResolveModelFile(fullRoot, "bizspec.yaml", diagnostics, out var manifestAlternative);
+            if (manifestPath is null && !HasOverride("bizspec.yaml") && !manifestAlternative)
             {
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "bizspec.yaml", "", "ルートマニフェスト bizspec.yaml が見つかりません。"));
                 return (null, diagnostics);
             }
 
-            var manifest = DeserializeFile<Manifest>("bizspec.yaml", manifestPath, diagnostics);
+            var manifest = manifestPath is not null || HasOverride("bizspec.yaml")
+                ? DeserializeFile<Manifest>("bizspec.yaml", manifestPath ?? Path.Combine(fullRoot, "bizspec.yaml"), diagnostics)
+                : null;
             if (manifest is not null)
             {
                 manifest.SourceFile = "bizspec.yaml";
             }
 
-            var actorsPath = Path.Combine(fullRoot, "business", "actors.yaml");
+            var actorsPath = ResolveModelFile(fullRoot, "business/actors.yaml", diagnostics, out var actorsAlternative);
             var actors = new List<Actor>();
-            if (!File.Exists(actorsPath) && !HasOverride("business/actors.yaml"))
+            if (actorsPath is null && !HasOverride("business/actors.yaml") && !actorsAlternative)
             {
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "business/actors.yaml", "", "business/actors.yaml が見つかりません。"));
             }
-            else
+            else if (actorsPath is not null || HasOverride("business/actors.yaml"))
             {
-                var file = DeserializeFile<ActorsFile>("business/actors.yaml", actorsPath, diagnostics);
+                var file = DeserializeFile<ActorsFile>("business/actors.yaml", actorsPath ?? Path.Combine(fullRoot, "business", "actors.yaml"), diagnostics);
                 if (file is not null)
                 {
                     foreach (var a in file.Actors)
@@ -92,15 +94,15 @@ public sealed class ModelLoader
                 }
             }
 
-            var objectsPath = Path.Combine(fullRoot, "business", "objects.yaml");
+            var objectsPath = ResolveModelFile(fullRoot, "business/objects.yaml", diagnostics, out var objectsAlternative);
             var objects = new List<BusinessObject>();
-            if (!File.Exists(objectsPath) && !HasOverride("business/objects.yaml"))
+            if (objectsPath is null && !HasOverride("business/objects.yaml") && !objectsAlternative)
             {
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "business/objects.yaml", "", "business/objects.yaml が見つかりません。"));
             }
-            else
+            else if (objectsPath is not null || HasOverride("business/objects.yaml"))
             {
-                var file = DeserializeFile<ObjectsFile>("business/objects.yaml", objectsPath, diagnostics);
+                var file = DeserializeFile<ObjectsFile>("business/objects.yaml", objectsPath ?? Path.Combine(fullRoot, "business", "objects.yaml"), diagnostics);
                 if (file is not null)
                 {
                     foreach (var o in file.Objects)
@@ -128,12 +130,16 @@ public sealed class ModelLoader
             var systems = LoadSystems(fullRoot, diagnostics);
 
             ClassDiagramLayout? classLayout = null;
-            var classLayoutPath = Path.Combine(fullRoot, "layouts", "class-diagram.yaml");
-            if (File.Exists(classLayoutPath) || HasOverride("layouts/class-diagram.yaml"))
+            var classLayoutPath = ResolveModelFile(fullRoot, "layouts/class-diagram.yaml", diagnostics, out _);
+            if (classLayoutPath is not null || HasOverride("layouts/class-diagram.yaml"))
             {
                 // レイアウトは論理モデル SSOT から分離された任意のビュー設定のため、
                 // 読み込み失敗時は警告に留め、論理モデルの検証・HTML 出力を阻害しない。
-                classLayout = DeserializeFile<ClassDiagramLayout>("layouts/class-diagram.yaml", classLayoutPath, diagnostics, DiagnosticSeverity.Warning);
+                classLayout = DeserializeFile<ClassDiagramLayout>(
+                    "layouts/class-diagram.yaml",
+                    classLayoutPath ?? Path.Combine(fullRoot, "layouts", "class-diagram.yaml"),
+                    diagnostics,
+                    DiagnosticSeverity.Warning);
             }
 
             if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) || manifest is null)
@@ -170,11 +176,12 @@ public sealed class ModelLoader
             foreach (var sysDir in dirs)
             {
                 var dirName = Path.GetFileName(sysDir);
-                var sysManifestPath = Path.Combine(sysDir, "system.yaml");
-                var relManifest = ToRelativePosix(fullRoot, sysManifestPath);
+                var expectedSysManifestPath = Path.Combine(sysDir, "system.yaml");
+                var relManifest = ToRelativePosix(fullRoot, expectedSysManifestPath);
+                var sysManifestPath = ResolveModelFile(fullRoot, relManifest, diagnostics, out var manifestAlternative);
 
                 SystemDefinition? sys = null;
-                if (!File.Exists(sysManifestPath) && !HasOverride(relManifest))
+                if (sysManifestPath is null && !HasOverride(relManifest) && !manifestAlternative)
                 {
                     diagnostics.Add(new Diagnostic(
                         DiagnosticSeverity.Error,
@@ -182,9 +189,9 @@ public sealed class ModelLoader
                         "",
                         $"システム定義ファイル systems/{dirName}/system.yaml が見つかりません。"));
                 }
-                else
+                else if (sysManifestPath is not null || HasOverride(relManifest))
                 {
-                    sys = DeserializeFile<SystemDefinition>(relManifest, sysManifestPath, diagnostics);
+                    sys = DeserializeFile<SystemDefinition>(relManifest, sysManifestPath ?? expectedSysManifestPath, diagnostics);
                     if (sys is not null)
                     {
                         sys.SourceFile = relManifest;
@@ -343,7 +350,18 @@ public sealed class ModelLoader
                 return results;
             }
 
-            var files = Directory.GetFiles(dirPath, "*.yaml", SearchOption.TopDirectoryOnly);
+            var files = Directory.GetFiles(dirPath, "*", SearchOption.TopDirectoryOnly)
+                .Where(path =>
+                {
+                    var fileName = Path.GetFileName(path);
+                    if (IsCanonicalYamlFileName(fileName)) return true;
+                    if (IsYamlModelFileName(fileName))
+                    {
+                        ReportWrongYamlExtension(fullRoot, path, diagnostics);
+                    }
+                    return false;
+                })
+                .ToArray();
             Array.Sort(files, (a, b) => StringComparer.Ordinal.Compare(Path.GetFileName(a), Path.GetFileName(b)));
             yamlFileNames = new HashSet<string>(files.Length, StringComparer.Ordinal);
 
@@ -352,15 +370,6 @@ public sealed class ModelLoader
                 var fileName = Path.GetFileName(filePath);
                 yamlFileNames.Add(fileName);
                 var rel = ToRelativePosix(fullRoot, filePath);
-                if (!fileName.EndsWith(".yaml", StringComparison.Ordinal))
-                {
-                    diagnostics.Add(new Diagnostic(
-                        DiagnosticSeverity.Error,
-                        rel,
-                        "",
-                        "モデルファイルの拡張子は小文字の '.yaml' にしてください。"));
-                    continue;
-                }
                 var entity = DeserializeFile<T>(rel, filePath, diagnostics);
                 if (entity is null) continue;
 
@@ -408,6 +417,60 @@ public sealed class ModelLoader
                 diagnostics.Add(new Diagnostic(errorSeverity, rel, "", $"読み込みエラー: {ex.Message}"));
                 return null;
             }
+        }
+
+        private static string? ResolveModelFile(
+            string fullRoot,
+            string relativePath,
+            List<Diagnostic> diagnostics,
+            out bool alternativeFound)
+        {
+            alternativeFound = false;
+            var normalized = relativePath.Replace('/', Path.DirectorySeparatorChar);
+            var expectedName = Path.GetFileName(normalized);
+            var parent = Path.Combine(fullRoot, Path.GetDirectoryName(normalized) ?? string.Empty);
+            if (!Directory.Exists(parent)) return null;
+
+            var expectedStem = Path.GetFileNameWithoutExtension(expectedName);
+            string? exactFile = null;
+            foreach (var file in Directory.EnumerateFiles(parent))
+            {
+                var fileName = Path.GetFileName(file);
+                if (fileName == expectedName)
+                {
+                    exactFile = file;
+                    continue;
+                }
+                if (!IsYamlModelFileName(fileName)
+                    || !string.Equals(Path.GetFileNameWithoutExtension(fileName), expectedStem, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                alternativeFound = true;
+                if (IsCanonicalYamlFileName(fileName))
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, ToRelativePosix(fullRoot, file), "",
+                        $"ファイル名の大文字と小文字を '{expectedName}' に合わせてください。"));
+                else
+                    ReportWrongYamlExtension(fullRoot, file, diagnostics);
+            }
+            return exactFile;
+        }
+
+        private static bool IsCanonicalYamlFileName(string fileName) =>
+            fileName.Length > ".yaml".Length
+            && fileName.EndsWith(".yaml", StringComparison.Ordinal);
+
+        private static bool IsYamlModelFileName(string fileName) =>
+            fileName.Length > ".yml".Length
+            && (fileName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith(".yml", StringComparison.OrdinalIgnoreCase));
+
+        private static void ReportWrongYamlExtension(string fullRoot, string path, List<Diagnostic> diagnostics)
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticSeverity.Error,
+                ToRelativePosix(fullRoot, path),
+                "",
+                "モデルファイルの拡張子は小文字の '.yaml' にしてください。"));
         }
 
         private static string ToRelativePosix(string root, string path) =>

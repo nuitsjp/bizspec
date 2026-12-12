@@ -700,7 +700,7 @@ public sealed partial class SingleFileHtmlBuilder
                 _stateMachine.RenderPrepared(
                     preparedStm,
                     scopeSet,
-                    suc.Scenarios.Count > 0 ? coveredSet : null,
+                    coveredSet,
                     markerSuffix: suc.Id,
                     useSharedMarkers: true,
                     screenRoutePrefix: $"#/systems/{sys.Id}/ui/{targetUi.Id}/screens/"),
@@ -813,29 +813,14 @@ public sealed partial class SingleFileHtmlBuilder
         var nextHref = index + 1 < suc.Scenarios.Count ? $"{baseHref}/scenarios/{SvgHelper.Esc(suc.Scenarios[index + 1].Id)}" : null;
 
         var pathSet = ctx.Analysis.AnalyzeSystemScenario(sys, suc, sc, targetUi, scopeSet).ExecutedTransitions.ToHashSet(StringComparer.Ordinal);
-        string diagramSvg;
-        string sysFrameTitle;
-        if (suc.Kind == "service" && preparedActivity is not null)
+        string RenderScenarioCard()
         {
-            diagramSvg = _activity.RenderPrepared(preparedActivity, pathSet, markerSuffix: sc.Id, useSharedMarkers: true);
-            sysFrameTitle = $"act {suc.Name}";
-        }
-        else if (targetUi is not null && preparedStm is not null)
-        {
-            diagramSvg = _stateMachine.RenderPrepared(
-                preparedStm,
-                scopeSet,
-                coveredSet,
-                pathSet,
-                markerSuffix: $"{suc.Id}-{sc.Id}",
-                useSharedMarkers: true,
-                screenRoutePrefix: $"#/systems/{sys.Id}/ui/{targetUi.Id}/screens/");
-            sysFrameTitle = $"stm {targetUi.Name}";
-        }
-        else
-        {
-            diagramSvg = "";
-            sysFrameTitle = suc.Name;
+            if (preparedActivity is not null)
+                return RenderDiagramCard($"act {suc.Name}", _activity.RenderPrepared(preparedActivity,
+                    pathSet, useSharedMarkers: true), "");
+            var svg = _stateMachine.RenderPrepared(preparedStm!, scopeSet, coveredSet, pathSet, useSharedMarkers: true,
+                screenRoutePrefix: $"#/systems/{sys.Id}/ui/{targetUi!.Id}/screens/");
+            return RenderDiagramCard($"stm {targetUi.Name}", svg, "");
         }
 
         var sb = new StringBuilder();
@@ -859,7 +844,7 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<dt>テスト仕様</dt><dd><a href=\"#/tests/systems/{SvgHelper.Esc(sys.Id)}/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}のシステムユースケーステストを開く →</a></dd>");
         sb.Append("</dl>");
 
-        sb.Append(RenderDiagramCard(sysFrameTitle, diagramSvg, ""));
+        sb.Append(RenderScenarioDiagram(ctx, parentHref, pathSet, RenderScenarioCard));
 
         if (suc.Kind == "user" && targetUi is not null)
         {
@@ -869,7 +854,7 @@ public sealed partial class SingleFileHtmlBuilder
         else if (suc.Kind == "service")
         {
             sb.Append("<h2>手順（処理の流れ）</h2>");
-            sb.Append(RenderServiceScenarioStepsTable(ctx, suc, task, sc));
+            sb.Append(RenderServiceScenarioStepsTable(ctx.Analysis.GetServiceGraph(suc), task, sc));
         }
 
         sb.Append("<h2>期待結果と終わり方</h2>");
@@ -953,12 +938,10 @@ public sealed partial class SingleFileHtmlBuilder
     }
 
     private static string RenderServiceScenarioStepsTable(
-        HtmlRenderContext ctx,
-        SystemUseCase suc,
+        ServiceFlowGraph graph,
         BusinessTask task,
         SystemScenario sc)
     {
-        var graph = ctx.Analysis.GetServiceGraph(suc);
         var outcomeNames = task.Outcomes.ToDictionary(o => o.Id, o => o.Name, StringComparer.Ordinal);
         string NodeName(string id) =>
             graph.Nodes.TryGetValue(id, out var n)
@@ -992,7 +975,7 @@ public sealed partial class SingleFileHtmlBuilder
         {
             if (!rulesById.TryGetValue(rid, out var rule)) continue;
             var ocName = outcomeNames.TryGetValue(rule.Outcome, out var oc) ? oc.Name : rule.Outcome;
-            items.Add($"<li>{SvgHelper.Esc(TestCaseCsvBuilder.FormatRuleSummary(table, rule, ocName))}</li>");
+            items.Add($"<li>{SvgHelper.Esc(table.Describe(rule, ocName))}</li>");
         }
         return items.Count == 0 ? "—" : $"<ul class=\"plain\">{string.Concat(items)}</ul>";
     }

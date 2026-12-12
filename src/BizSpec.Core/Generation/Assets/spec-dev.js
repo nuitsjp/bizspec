@@ -13,9 +13,80 @@ function showToast(msg){
   el._timer = setTimeout(function(){ el.hidden = true; }, 2400);
 }
 
+function findEditableSpan(root, file, path){
+  var candidates = (root || document).querySelectorAll('.editable[data-edit-file]');
+  var expectedPath = JSON.stringify(path || []);
+  for (var i = 0; i < candidates.length; i++){
+    var candidate = candidates[i];
+    if (candidate.getAttribute('data-edit-file') !== file) continue;
+    var rawPath = candidate.getAttribute('data-edit-path') || '[]';
+    try {
+      if (JSON.stringify(JSON.parse(rawPath)) === expectedPath) return candidate;
+    } catch (_err) {}
+  }
+  return null;
+}
+
+function updateConflictNotice(wrap, latestValue, modelIsInvalid){
+  if (!wrap) return;
+  var notice = wrap.querySelector('.conflict-note');
+  if (!notice){
+    notice = document.createElement('span');
+    notice.className = 'conflict-note';
+    notice.setAttribute('role', 'status');
+    wrap.insertBefore(notice, wrap.firstChild);
+  }
+  notice.textContent = modelIsInvalid
+    ? '保存先の仕様に構造エラーがあります。入力は保持しています。エラーを直してから保存してください。'
+    : '保存先の最新値: ' + (latestValue || '（空）') + '。入力内容を確認して保存してください。';
+}
+
+function refreshConflictState(file, path, wrap){
+  var reqSeq = ++snapshotSeq;
+  var saveButton = wrap ? wrap.querySelector('.save-btn') : null;
+  if (saveButton) saveButton.disabled = true;
+  if (wrap) wrap.setAttribute('aria-busy', 'true');
+  fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
+    if (reqSeq !== snapshotSeq) return;
+    if (saveButton) saveButton.disabled = false;
+    if (wrap) wrap.setAttribute('aria-busy', 'false');
+    renderErrors(data.errors || []);
+    renderWarnings(data.warnings || []);
+    renderInfos(data.infos || []);
+    pendingReload = true;
+    if (!data.ok || !data.appHtml){
+      updateConflictNotice(wrap, '', true);
+      showToast('競合しました。入力を保持しています。構造エラーを直してから保存してください');
+      return;
+    }
+
+    var holder = document.createElement('div');
+    holder.innerHTML = data.appHtml;
+    var versions = JSON.parse(holder.querySelector('[data-file-versions]').dataset.fileVersions);
+    var latest = findEditableSpan(holder, file, path);
+    var latestValue = latest && latest.getAttribute('data-empty') !== '1' ? latest.textContent : '';
+    if (latest) wrap._setServerValue(latestValue, versions[file]);
+    updateConflictNotice(wrap, latestValue, !latest);
+    showToast('競合しました。入力を保持しています。最新値を確認して保存してください');
+  }).catch(function(){
+    if (reqSeq !== snapshotSeq) return;
+    if (saveButton) saveButton.disabled = false;
+    if (wrap) wrap.setAttribute('aria-busy', 'false');
+    pendingReload = true;
+    updateConflictNotice(wrap, '', true);
+    showToast('最新状態を取得できませんでした。入力は保持しています');
+  });
+}
+
 function isEditingActive(){
   return !!document.querySelector('.inline-editor, .is-layout-edit');
 }
+
+window.addEventListener('beforeunload', function(e){
+  if (!isEditingActive()) return;
+  e.preventDefault();
+  e.returnValue = true;
+});
 
 function syncFileVersionsFromDom(root){
   var holder = (root || document).querySelector('[data-file-versions]');
@@ -42,6 +113,17 @@ function escapeHtml(s){
 
 function syncEditModeUI(){
   document.body.classList.toggle('is-edit-mode', isEditMode);
+  document.querySelectorAll('.editable').forEach(function(el){
+    if (isEditMode){
+      el.tabIndex = 0;
+      el.setAttribute('role', 'button');
+      if (el.hasAttribute('data-empty')) el.setAttribute('aria-label', '未入力の文言を編集');
+    } else {
+      el.removeAttribute('tabindex');
+      el.removeAttribute('role');
+      el.removeAttribute('aria-label');
+    }
+  });
   document.querySelectorAll('[data-edit-toggle]').forEach(function(btn){
     btn.textContent = isEditMode ? '文言編集モード：ON' : '文言編集モード：OFF';
     btn.classList.toggle('is-on', isEditMode);
@@ -147,12 +229,12 @@ function renderInfos(infos){
 
 function flushPendingReload(){
   if (pendingReload && !isEditingActive()){
-    refreshSnapshot(true, function(){ showToast('仕様の変更を反映しました'); });
+    refreshSnapshot(function(){ showToast('仕様の変更を反映しました'); });
   }
 }
 
-function refreshSnapshot(force, onUpdated){
-  if (!force && isEditingActive()){ pendingReload = true; return false; }
+function refreshSnapshot(onUpdated){
+  if (isEditingActive()){ pendingReload = true; return false; }
   var reqSeq = ++snapshotSeq;
   var activeTabBtn = document.querySelector('.view.is-active [data-tab-group] .tab-btn.is-active');
   var activeTabKey = activeTabBtn ? activeTabBtn.getAttribute('data-tab-key') : null;
@@ -180,7 +262,7 @@ function refreshSnapshot(force, onUpdated){
   });
   fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(data){
     if (reqSeq !== snapshotSeq) return;
-    if (!force && isEditingActive()){ pendingReload = true; return; }
+    if (isEditingActive()){ pendingReload = true; return; }
     pendingReload = false;
     renderErrors(data.errors || []);
     renderWarnings(data.warnings || []);
@@ -258,6 +340,37 @@ function bindLayoutEditing(root){
     var editing = false;
     var busy = false;
     var offsets = {};
+    var layoutVersion = fileVersion('layouts/class-diagram.yaml');
+    async function compareLayout(){
+      pendingReload = true;
+      setBusy(true);
+      try {
+        var snapshot = await (await fetch('/api/snapshot')).json();
+        if (!snapshot.ok) throw new Error();
+        var holder = document.createElement('div');
+        holder.innerHTML = snapshot.appHtml;
+        var fresh = Array.from(holder.querySelectorAll('[data-layout-view]')).find(function(c){
+          return c.dataset.layoutView === viewKey;
+        });
+        var latest = fresh && fresh.querySelector('svg[data-cd-view]');
+        if (!latest) throw new Error();
+        var versions = JSON.parse(holder.querySelector('[data-file-versions]').dataset.fileVersions);
+        layoutVersion = versions['layouts/class-diagram.yaml'] || 'missing';
+        var preview = card.querySelector('.layout-conflict') || document.createElement('details');
+        preview.className = 'layout-conflict';
+        var summary = document.createElement('summary');
+        summary.textContent = '別の編集者が保存した配置です。編集中の配置と比較し、上書きする場合だけ再度保存してください。';
+        latest.inert = true;
+        preview.replaceChildren(summary, latest);
+        preview.open = true;
+        card.querySelector('.diagram-frame-bar').after(preview);
+        showToast('配置が競合しました。編集中の位置を保持しています');
+      } catch (error) {
+        showToast('最新の配置を取得できませんでした。編集中の位置を保持しています');
+      } finally {
+        setBusy(false);
+      }
+    }
     var reusablePt = svg.createSVGPoint();
 
     function syncLayoutUI(){
@@ -273,6 +386,7 @@ function bindLayoutEditing(root){
       if (saveBtn) saveBtn.disabled = flag;
       if (resetBtn) resetBtn.disabled = flag;
       toggleBtn.disabled = flag;
+      card.setAttribute('aria-busy', flag ? 'true' : 'false');
     }
     function resetOffsets(){
       offsets = {};
@@ -283,8 +397,16 @@ function bindLayoutEditing(root){
 
     toggleBtn.addEventListener('click', function(){
       if (busy) return;
+      if (!editing && isEditingActive()){
+        showToast('編集中の内容を保存または取り消してから配置を変更してください');
+        return;
+      }
+      if (editing && Object.keys(offsets).length && !confirm('保存していない配置を破棄しますか？')) return;
       editing = !editing;
-      if (!editing) resetOffsets();
+      if (!editing){
+        resetOffsets();
+        card.querySelector('.layout-conflict')?.remove();
+      }
       syncLayoutUI();
       showToast(editing ? 'レイアウト編集 ON：クラスをドラッグして配置し「配置を保存」を押してください' : 'レイアウト編集 OFF');
       if (!editing) flushPendingReload();
@@ -349,7 +471,7 @@ function bindLayoutEditing(root){
           nodes[id] = { x: Math.round(bx + off.dx), y: Math.round(by + off.dy) };
         });
         setBusy(true);
-        var layoutVersion = fileVersion('layouts/class-diagram.yaml');
+        showToast('クラス図の配置を保存中です');
         fetch('/api/layout/class-diagram', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-BizSpec-Client': clientId },
@@ -357,23 +479,20 @@ function bindLayoutEditing(root){
         }).then(function(r){ return r.json(); }).then(function(res){
           setBusy(false);
           if (!res.ok){
-            alert('レイアウト保存エラー: ' + (res.error || '不明なエラー'));
-            if (res.conflict){
-              editing = false;
-              resetOffsets();
-              syncLayoutUI();
-              refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
-            }
+            showToast(res.conflict ? '配置の競合です。最新の配置を確認してください' : 'クラス図の配置を保存できませんでした');
+            if (res.conflict) compareLayout();
+            else alert('レイアウト保存エラー: ' + (res.error || '不明なエラー'));
           } else {
             setFileVersion('layouts/class-diagram.yaml', res.version);
             editing = false;
             resetOffsets();
             syncLayoutUI();
             showToast('クラス図の配置を保存しました');
-            refreshSnapshot(true);
+            refreshSnapshot();
           }
         }).catch(function(err){
           setBusy(false);
+          showToast('クラス図の配置を保存できませんでした');
           alert('通信エラー: ' + err);
         });
       });
@@ -384,7 +503,7 @@ function bindLayoutEditing(root){
         if (busy) return;
         if (!confirm('「' + viewLabel + '」の手動配置を削除して自動レイアウトへ戻しますか？')) return;
         setBusy(true);
-        var layoutVersion = fileVersion('layouts/class-diagram.yaml');
+        showToast('クラス図の配置を保存中です');
         fetch('/api/layout/class-diagram', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-BizSpec-Client': clientId },
@@ -392,23 +511,20 @@ function bindLayoutEditing(root){
         }).then(function(r){ return r.json(); }).then(function(res){
           setBusy(false);
           if (!res.ok){
-            alert('リセットエラー: ' + (res.error || '不明なエラー'));
-            if (res.conflict){
-              editing = false;
-              resetOffsets();
-              syncLayoutUI();
-              refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
-            }
+            showToast(res.conflict ? '配置の競合です。最新の配置を確認してください' : 'クラス図の配置を保存できませんでした');
+            if (res.conflict) compareLayout();
+            else alert('リセットエラー: ' + (res.error || '不明なエラー'));
           } else {
             setFileVersion('layouts/class-diagram.yaml', res.version);
             editing = false;
             resetOffsets();
             syncLayoutUI();
             showToast('自動レイアウトへ戻しました');
-            refreshSnapshot(true);
+            refreshSnapshot();
           }
         }).catch(function(err){
           setBusy(false);
+          showToast('クラス図の配置を保存できませんでした');
           alert('通信エラー: ' + err);
         });
       });
@@ -416,26 +532,25 @@ function bindLayoutEditing(root){
   });
 }
 
-function closeAllInlineEditors(root){
-  (root || document).querySelectorAll('.inline-editor').forEach(function(ed){
-    if (typeof ed._cancel === 'function') ed._cancel();
-  });
-}
-
 function openInlineEditor(span){
-  if (span.querySelector('.inline-editor')) return;
+  if (isEditingActive()){
+    showToast('編集中の内容を保存または取り消してから、次の項目を編集してください');
+    return;
+  }
   var isEmpty = span.getAttribute('data-empty') === '1';
   var original = isEmpty ? '' : span.textContent;
   var file = span.getAttribute('data-edit-file');
-  var expectedVersion = fileVersion(file);
   var editPath = JSON.parse(span.getAttribute('data-edit-path'));
-  var isLong = original.length > 48 || original.indexOf('\n') !== -1;
+  var expectedVersion = fileVersion(file);
+  var isLong = original.length > 48 || original.includes('\n');
   var wrap = document.createElement('span');
   wrap.className = 'inline-editor';
+  wrap.setAttribute('aria-busy', 'false');
   var input = document.createElement(isLong ? 'textarea' : 'input');
   if (!isLong) input.type = 'text';
   else input.rows = Math.max(3, Math.min(8, original.split('\n').length + 1));
   input.value = original;
+  input.setAttribute('aria-label', '文言を編集');
   var save = document.createElement('button');
   save.type = 'button'; save.className = 'save-btn'; save.textContent = '保存';
   var cancel = document.createElement('button');
@@ -448,43 +563,52 @@ function openInlineEditor(span){
   input.focus();
   function restore(val, skipFlush){
     span.textContent = val;
+    span.setAttribute('role', 'button');
+    span.tabIndex = 0;
+    span.focus({ preventScroll: true });
     if (!val){ span.classList.add('is-empty'); span.setAttribute('data-empty', '1'); }
     else { span.classList.remove('is-empty'); span.removeAttribute('data-empty'); }
     if (!skipFlush) flushPendingReload();
   }
-  wrap._cancel = function(){ restore(original, false); };
+  wrap._setServerValue = function(value, version){ original = value; expectedVersion = version; };
   function commit(ev){
     if (ev) ev.stopPropagation();
     if (save.disabled) return;
     var next = input.value;
     if (next === original){ restore(original, false); return; }
-    save.disabled = true;
+    input.readOnly = cancel.disabled = save.disabled = true;
+    wrap.setAttribute('aria-busy', 'true');
+    showToast('文言を保存中です');
     fetch('/api/edit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-BizSpec-Client': clientId },
       body: JSON.stringify({ file: file, path: editPath, value: next, expectedVersion: expectedVersion })
     }).then(function(r){ return r.json(); }).then(function(res){
       if (!res.ok){
-        save.disabled = false;
-        alert('文言を保存できませんでした: ' + (res.error || '不明なエラー'));
+        input.readOnly = cancel.disabled = save.disabled = false;
+        wrap.setAttribute('aria-busy', 'false');
+        showToast(res.conflict ? '競合しました。入力を保持しています。最新値を確認してください' : '文言を保存できませんでした');
+        if (!res.conflict) alert('文言を保存できませんでした: ' + (res.error || '不明なエラー'));
         if (res.conflict){
-          restore(original, true);
-          refreshSnapshot(true, function(){ showToast('最新の内容へ更新しました'); });
+          refreshConflictState(file, editPath, wrap);
         } else {
           input.focus();
         }
       } else {
         setFileVersion(file, res.version);
+        wrap.setAttribute('aria-busy', 'false');
         restore(next, true);
         showToast('文言を保存しました');
         if (isEditingActive()){
           pendingReload = true;
         } else {
-          refreshSnapshot(true);
+          refreshSnapshot();
         }
       }
     }).catch(function(err){
-      save.disabled = false;
+      input.readOnly = cancel.disabled = save.disabled = false;
+      wrap.setAttribute('aria-busy', 'false');
+      showToast('文言を保存できませんでした');
       alert('通信エラー: ' + err);
       input.focus();
     });
@@ -492,7 +616,7 @@ function openInlineEditor(span){
   save.addEventListener('click', commit);
   cancel.addEventListener('click', function(ev){ ev.stopPropagation(); restore(original, false); });
   input.addEventListener('keydown', function(ev){
-    if (ev.isComposing || ev.keyCode === 229) return;
+    if (cancel.disabled || ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === 'Escape'){ ev.stopPropagation(); restore(original, false); }
     else if (ev.key === 'Enter' && (!isLong || ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); commit(); }
   });
@@ -502,8 +626,15 @@ function openInlineEditor(span){
 appRoot.addEventListener('click', function(e){
   var toggleBtn = e.target.closest('[data-edit-toggle]');
   if (toggleBtn){
+    var editor = document.querySelector('.inline-editor');
+    if (editor){
+      var route = editor.closest('[data-route]');
+      if (route) location.hash = '#' + route.dataset.route;
+      editor.querySelector('input,textarea').focus();
+      showToast('入力を保持しています。保存または取消を選んでください');
+      return;
+    }
     isEditMode = !isEditMode;
-    if (!isEditMode) closeAllInlineEditors(document);
     syncEditModeUI();
     showToast(isEditMode ? '文言編集モード ON：点線下線の文言をクリックして編集できます' : '文言編集モード OFF（閲覧モード）');
     return;
@@ -515,6 +646,12 @@ appRoot.addEventListener('click', function(e){
   e.preventDefault();
   e.stopPropagation();
   openInlineEditor(span);
+});
+
+appRoot.addEventListener('keydown', function(e){
+  if (!isEditMode || !e.target.matches('.editable') || !['Enter', ' '].includes(e.key)) return;
+  e.preventDefault();
+  openInlineEditor(e.target);
 });
 
 function bindDevEditing(root){
@@ -549,8 +686,8 @@ es.addEventListener('reload', function(ev){
   } catch (_err) {}
   if (isEditingActive()){
     pendingReload = true;
-    showToast('仕様が変更されました（文言の編集を終えると反映します）');
+    showToast('仕様が変更されました。編集中・保存中の入力は保持しています。編集を終えると反映します');
     return;
   }
-  refreshSnapshot(false, function(){ showToast('仕様の変更を反映しました'); });
+  refreshSnapshot(function(){ showToast('仕様の変更を反映しました'); });
 });

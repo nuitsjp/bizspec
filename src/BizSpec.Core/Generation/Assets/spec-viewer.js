@@ -4,6 +4,7 @@ var navLinkByRoute = new Map();
 var firstViewEl = null;
 var activeViewEl = null;
 var activeNavLinkEl = null;
+var documentTitle = document.title;
 
 function currentRoute(){
   var h = location.hash || '#/';
@@ -72,6 +73,7 @@ function applyRoute(preserveScroll){
   }
   if (nextView){
     nextView.classList.add('is-active');
+    bindDiagrams(nextView);
   }
   activeViewEl = nextView;
 
@@ -83,13 +85,23 @@ function applyRoute(preserveScroll){
   }
   if (activeNavLinkEl && activeNavLinkEl !== nextLink){
     activeNavLinkEl.classList.remove('is-active');
+    activeNavLinkEl.removeAttribute('aria-current');
   }
   if (nextLink){
     nextLink.classList.add('is-active');
+    nextLink.setAttribute('aria-current', 'page');
     expandAncestors(nextLink);
   }
   activeNavLinkEl = nextLink;
-  if (!preserveScroll) window.scrollTo(0, 0);
+  var heading = nextView && nextView.querySelector('h1');
+  document.title = heading ? heading.textContent + ' — ' + documentTitle : documentTitle;
+  if (!preserveScroll){
+    window.scrollTo(0, 0);
+    if (heading){
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
 }
 
 // 静的なイベント委譲（DOM 差し替えのたびに要素ごとのリスナーを張り直さない）
@@ -120,6 +132,7 @@ appRoot.addEventListener('click', function(e){
       tg.querySelectorAll('[data-tab-target]').forEach(function(b){
         var on = b === tabBtn;
         b.classList.toggle('is-active', on);
+        b.tabIndex = on ? 0 : -1;
         b.setAttribute('aria-selected', on ? 'true' : 'false');
       });
       tg.querySelectorAll('[data-tab-panel]').forEach(function(p){
@@ -140,6 +153,17 @@ appRoot.addEventListener('click', function(e){
 });
 
 appRoot.addEventListener('keydown', function(e){
+  var tab = e.target.closest('[data-tab-target]');
+  if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)){
+    e.preventDefault();
+    var tabs = Array.from(tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]'));
+    var index = tabs.indexOf(tab);
+    var target = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
+      (index + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+    tabs[target].click();
+    tabs[target].focus();
+    return;
+  }
   if (e.key !== 'Enter' && e.key !== ' ') return;
   var navEl = e.target.closest('[data-nav]');
   if (!navEl) return;
@@ -206,42 +230,89 @@ function bindNavSearch(root){
 function bindInteractions(root){
   indexDom(root);
   bindNavSearch(root);
+  bindDevEditing(root);
+}
 
+// 使うページを開いたときだけ、図を展開して操作を有効にする。
+function bindDiagrams(root){
+  root.querySelectorAll('[data-diagram-ref]').forEach(function(host){
+    if (!host.firstChild) host.appendChild(document.getElementById(host.dataset.diagramRef).content.cloneNode(true));
+  });
   root.querySelectorAll('[data-diagram]').forEach(function(card){
+    if (card._getViewState) return;
     var vp = card.querySelector('[data-viewport]');
     var stage = card.querySelector('[data-stage]');
     var label = card.querySelector('[data-zoom-label]');
     var fsBtn = card.querySelector('[data-action="fullscreen"]');
-    var scale = 1, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
-
-    function apply(scaleChanged){
-      stage.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
-      if (scaleChanged) label.textContent = Math.round(scale * 100) + '%';
+    var svg = stage.querySelector('.diagram-svg');
+    var width = svg ? svg.viewBox.baseVal.width : 0;
+    var intrinsic = svg && parseFloat(svg.style.maxWidth);
+    if (svg && svg.querySelector('[data-nav]')) svg.setAttribute('role', 'group');
+    var scale = 1, dragging = false, sx = 0, sy = 0;
+    // viewBox 上の 10px の文字が初期表示で 12px 以上になる幅を確保する。
+    function apply(){
+      if (intrinsic){
+        svg.style.maxWidth = intrinsic * scale + 'px';
+        stage.style.width = Math.ceil(intrinsic * scale + 24) + 'px';
+      } else {
+        stage.style.width = 'max(' + (100 * scale) + '%, ' + Math.ceil(width * scale * 1.2 + 24) + 'px)';
+      }
+      label.textContent = Math.round(scale * 100) + '%';
     }
     function zoomBy(factor, cx, cy){
-      var next = Math.min(4, Math.max(0.3, scale * factor));
+      var next = Math.min(4, Math.max(0.1, scale * factor));
       var ratio = next / scale;
-      tx = cx - (cx - tx) * ratio;
-      ty = cy - (cy - ty) * ratio;
+      var x = (vp.scrollLeft + cx) * ratio - cx;
+      var y = (vp.scrollTop + cy) * ratio - cy;
       scale = next;
-      apply(true);
+      apply();
+      vp.scrollTo(x, y);
     }
-    function reset(){ scale = 1; tx = 0; ty = 0; apply(true); }
-    card._getViewState = function(){ return { scale: scale, tx: tx, ty: ty }; };
+    function reset(){ scale = 1; apply(); vp.scrollTo(0, 0); }
+    card._getViewState = function(){ return { scale: scale, tx: vp.scrollLeft, ty: vp.scrollTop }; };
     card._setViewState = function(st){
       if (!st) return;
-      scale = Math.min(4, Math.max(0.3, Number(st.scale) || 1));
-      tx = Number(st.tx) || 0;
-      ty = Number(st.ty) || 0;
-      apply(true);
+      scale = Math.min(4, Math.max(0.1, Number(st.scale) || 1));
+      apply();
+      vp.scrollTo(st.tx, st.ty);
     };
     function toggleFs(force){
       var active = typeof force === 'boolean' ? force : !card.classList.contains('is-fullscreen');
       card.classList.toggle('is-fullscreen', active);
       fsBtn.textContent = active ? '通常表示' : '全画面';
+      fsBtn.setAttribute('aria-pressed', String(active));
       document.body.style.overflow = active ? 'hidden' : '';
-      if (!active) reset();
+      for (var el = card; el && el !== appRoot; el = el.parentElement){
+        Array.from(el.parentElement.children).forEach(function(other){
+          if (other !== el) other.inert = active;
+        });
+      }
+      (active ? vp : fsBtn).focus({ preventScroll: true });
     }
+    apply();
+    var uncovered = card.querySelector('[data-action="uncovered"]');
+    if (uncovered) uncovered.addEventListener('click', function(){
+      var on = card.classList.toggle('show-uncovered');
+      uncovered.setAttribute('aria-pressed', String(on));
+    });
+    card.querySelector('[data-action="fit"]').addEventListener('click', function(){
+      if (!svg || !width) return;
+      var baseWidth = intrinsic || Math.max(width * 1.2, vp.clientWidth - 24);
+      var baseHeight = svg.viewBox.baseVal.height * baseWidth / width;
+      scale = Math.min(1, (vp.clientWidth - 24) / baseWidth, (window.innerHeight * 0.68 - 18) / baseHeight);
+      apply();
+      vp.scrollTo(0, 0);
+    });
+    vp.addEventListener('keydown', function(e){
+      if (e.target !== vp || e.ctrlKey || e.metaKey || e.altKey) return;
+      var movement = { ArrowUp: [0,-64], ArrowDown: [0,64], ArrowLeft: [-64,0], ArrowRight: [64,0] };
+      if (movement[e.key]) vp.scrollBy(...movement[e.key]);
+      else if (e.key === '+' || e.key === '=' || e.key === '-')
+        zoomBy(e.key === '-' ? 0.8 : 1.25, vp.clientWidth / 2, vp.clientHeight / 2);
+      else if (e.key === '0') reset();
+      else return;
+      e.preventDefault();
+    });
     card._exitFullscreen = function(){ toggleFs(false); };
 
     card.querySelector('[data-action="zoom-in"]').addEventListener('click', function(){
@@ -264,17 +335,15 @@ function bindInteractions(root){
       if (e.button !== 0) return;
       if (e.target.closest('[data-nav]')) return;
       if (card.classList.contains('is-layout-edit') && e.target.closest('.cd-box[data-node-id]')) return;
-      dragging = true; sx = e.clientX - tx; sy = e.clientY - ty;
+      dragging = true; sx = vp.scrollLeft + e.clientX; sy = vp.scrollTop + e.clientY;
       vp.classList.add('is-dragging');
       vp.setPointerCapture(e.pointerId);
     });
     vp.addEventListener('pointermove', function(e){
       if (!dragging) return;
-      tx = e.clientX - sx; ty = e.clientY - sy; apply(false);
+      vp.scrollTo(sx - e.clientX, sy - e.clientY);
     });
     vp.addEventListener('pointerup', function(){ dragging = false; vp.classList.remove('is-dragging'); });
     vp.addEventListener('pointercancel', function(){ dragging = false; vp.classList.remove('is-dragging'); });
   });
-
-  bindDevEditing(root);
 }

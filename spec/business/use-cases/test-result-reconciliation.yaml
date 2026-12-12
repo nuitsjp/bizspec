@@ -1,0 +1,58 @@
+id: test-result-reconciliation
+name: 実テスト結果を突き合わせる
+summary: 開発者が結果テンプレートを生成して実テスト結果を入力し、モデルから導出したテストケース ID と突き合わせて、未対応や失敗を確認する。
+trigger: モデルに対応する実テストを実行し、結果をモデルと照合する必要が生じた。
+preconditions:
+  - 対象モデルの抽象テストケースが生成できる
+
+nodes:
+  - id: start
+    kind: start
+  - id: n-verify
+    kind: task
+    task: verify-test-results
+  - id: end-completed
+    kind: end
+    name: 突合完了
+  - id: end-failed
+    kind: end
+    name: 突合失敗
+
+transitions:
+  - { id: t-start, from: start, to: n-verify }
+  - { id: t-completed, from: n-verify, outcome: completed, to: end-completed }
+  - { id: t-failed, from: n-verify, outcome: failed, to: end-failed }
+  - { id: t-retry, from: n-verify, outcome: retry, to: n-verify }
+
+excluded_pairs:
+  - first: t-retry
+    second: t-failed
+    reason: 突合を再実行した直後に失敗終了する経路は、失敗を確認するシナリオで代表するため個別に確認しない。
+  - first: t-retry
+    second: t-retry
+    reason: 突合の再実行を連続して繰り返す経路は、1回の再実行で代表するため個別に確認しない。
+
+scenarios:
+  - id: verify-results-happy
+    name: 実テスト結果の突合に成功する
+    purpose: 結果テンプレートに入力した実テスト結果がモデルのテストケース ID と対応し、突合を完了できることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースが生成できる
+    path: [t-start, t-completed]
+    expected: 全テストケースに合格の記録が1件ずつあり、余分な結果がない。作業結果は「突合完了」となる。
+
+  - id: verify-results-failed
+    name: 実テスト結果の不一致を確認する
+    purpose: 未対応 ID、孤立 ID、失敗、スキップ、重複のいずれかがあるとき、突合失敗で終わることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースが生成できる
+    path: [t-start, t-failed]
+    expected: 不一致の内容を確認し、作業結果「突合失敗」で終わる。
+
+  - id: verify-results-retry
+    name: 実テスト結果を直して突合を再実行する
+    purpose: 実テスト結果またはモデルの不一致を直して突合を再実行し、対応を確認できることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースが生成できる
+    path: [t-start, t-retry, t-completed]
+    expected: 不一致を直して再実行した結果、実テスト結果とモデルのテストケース ID が対応し、作業結果「突合完了」で終わる。

@@ -18,16 +18,17 @@ run = "dotnet pack src/BizSpec.Cli/BizSpec.Cli.csproj --configuration Release --
 [tasks.ci]
 description = "CI と同等のビルド・テスト・仕様検証・HTML 出力・用語検査を一括実行する"
 run = [
-  "dotnet restore bizspec.slnx",
+  "dotnet restore bizspec.slnx -p:NuGetAuditMode=all -warnaserror:NU1901,NU1902,NU1903,NU1904",
   "dotnet build bizspec.slnx --no-restore --configuration Release",
   "dotnet test bizspec.slnx --no-build --configuration Release --verbosity normal",
-  "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate spec",
+  "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate spec --strict",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export spec -o out/spec.html",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export-tests spec -o out/test-cases.csv",
-  "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate examples/order-management",
+  "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- validate examples/order-management --strict",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export examples/order-management -o out/example-order-management.html",
   "dotnet run --no-build --configuration Release --project src/BizSpec.Cli -- export-tests examples/order-management -o out/example-order-management-tests.csv",
   "python scripts/check-terms.py",
+  "python scripts/check-links.py",
 ]
 
 [tasks."spec:validate"]
@@ -58,9 +59,28 @@ run = "npm ci"
 
 [tasks."spec:screens"]
 description = "自己モデルの画面イメージ（spec/systems/bizspec-tool/ui/bizspec-cli-viewer/*.png）をライブ UI から撮り直す"
-depends = ["build", "npm:install"]
-run = "node scripts/capture-screens.mjs"
+depends = ["npm:install"]
+run = ["dotnet build bizspec.slnx --configuration Release", "node scripts/capture-screens.mjs"]
 
 [tasks."docs:check"]
-description = "文書・仕様モデルに禁止用語が含まれていないか検査する"
-run = "python scripts/check-terms.py"
+description = "文書と仕様モデルの用語、文書内のリンクを検査する"
+run = ["python scripts/check-terms.py", "python scripts/check-links.py"]
+
+[tasks."lint:actions"]
+description = "GitHub Actions のワークフローを検査する"
+tools = { actionlint = "1.7.12" }
+run = "actionlint"
+
+[tasks."test:package"]
+description = "インストールした .NET ツールと展開した単体実行版を検査する"
+run = "python scripts/smoke-package.py --pack"
+
+[tasks."test:browser"]
+description = "1600×900 と 1920×1080 で仕様書の表示と操作を検査する"
+depends = ["npm:install"]
+run = ["dotnet build bizspec.slnx --configuration Release", "node scripts/test-browser.mjs"]
+
+[tasks.benchmark]
+description = "シナリオ数ごとに検証、HTML 生成、初期表示、保存の性能を計測する"
+depends = ["npm:install"]
+run = ["dotnet build bizspec.slnx --configuration Release", "node scripts/benchmark.mjs"]

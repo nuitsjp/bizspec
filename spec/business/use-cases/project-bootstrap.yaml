@@ -1,0 +1,58 @@
+id: project-bootstrap
+name: bizspecを導入する
+summary: 開発者が外部プロジェクトで bizspec init を実行して最小モデルと編集環境を作り、CLI の更新に合わせて JSON Schema を更新する。
+trigger: 外部プロジェクトで bizspec を使い始める必要が生じた。
+preconditions:
+  - 外部プロジェクトの作業場所が用意されている
+
+nodes:
+  - id: start
+    kind: start
+  - id: n-bootstrap
+    kind: task
+    task: bootstrap-external-project
+  - id: end-completed
+    kind: end
+    name: 初期導入完了
+  - id: end-failed
+    kind: end
+    name: 初期導入失敗
+
+transitions:
+  - { id: t-start, from: start, to: n-bootstrap }
+  - { id: t-completed, from: n-bootstrap, outcome: completed, to: end-completed }
+  - { id: t-failed, from: n-bootstrap, outcome: failed, to: end-failed }
+  - { id: t-retry, from: n-bootstrap, outcome: retry, to: n-bootstrap }
+
+excluded_pairs:
+  - first: t-retry
+    second: t-failed
+    reason: 初期導入を再実行した直後に失敗終了する経路は、失敗を確認するシナリオで代表するため個別に確認しない。
+  - first: t-retry
+    second: t-retry
+    reason: 初期導入の再実行を連続して繰り返す経路は、1回の再実行で代表するため個別に確認しない。
+
+scenarios:
+  - id: bootstrap-happy
+    name: bizspecの導入に成功する
+    purpose: init とスキーマ更新が成功し、外部プロジェクトでモデルを書き始められることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+    path: [t-start, t-completed]
+    expected: 最小モデルと編集環境がそろい、作業結果「初期導入完了」で終わる。
+
+  - id: bootstrap-failed
+    name: 初期導入の失敗を確認する
+    purpose: init またはスキーマ更新が失敗したとき、失敗内容を確認して初期導入失敗で終わることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+    path: [t-start, t-failed]
+    expected: 失敗内容を確認し、作業結果「初期導入失敗」で終わる。
+
+  - id: bootstrap-retry
+    name: 初期導入を再実行して完了する
+    purpose: 初期導入の失敗内容を直して init またはスキーマ更新を再実行し、導入を完了できることを確かめる。
+    preconditions:
+      - 外部プロジェクトの作業場所が用意されている
+    path: [t-start, t-retry, t-completed]
+    expected: 失敗内容を直して再実行した結果、最小モデルと編集環境がそろい、作業結果「初期導入完了」で終わる。

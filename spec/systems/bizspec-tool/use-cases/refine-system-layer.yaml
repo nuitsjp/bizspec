@@ -14,7 +14,7 @@ objects:
   - object: coverage-report
     usage: シナリオで確かめた経路と、まだ確かめていない画面遷移や入力チェックを見る。
 
-scope: [tr-nav-systems, tr-edit-systems, tr-open-sys-detail, tr-edit-sys-detail, tr-nav-sys-detail, tr-open-ui, tr-nav-ui, tr-edit-ui, tr-back-sys-detail, tr-open-suc, tr-nav-suc, tr-edit-suc, tr-open-ssc, tr-nav-ssc, tr-edit-ssc, tr-sibling-ssc, tr-back-suc, tr-back-buc-from-suc, tr-open-screen-spec, tr-nav-screen-spec, tr-edit-screen-spec, tr-open-other-screen, tr-back-ui-from-spec, tr-open-suc-from-spec, tr-open-ssc-from-spec, tr-open-spec-from-ssc, tr-open-ssc-from-ui, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-spec-error, tr-spec-fix]
+scope: [tr-nav-systems, tr-edit-systems, tr-open-sys-detail, tr-edit-sys-detail, tr-nav-sys-detail, tr-open-ui, tr-nav-ui, tr-edit-ui, tr-back-sys-detail, tr-open-suc, tr-nav-suc, tr-edit-suc, tr-open-ssc, tr-nav-ssc, tr-edit-ssc, tr-sibling-ssc, tr-back-suc, tr-back-buc-from-suc, tr-open-screen-spec, tr-nav-screen-spec, tr-edit-screen-spec, tr-open-other-screen, tr-back-ui-from-spec, tr-open-suc-from-spec, tr-open-ssc-from-spec, tr-open-spec-from-ssc, tr-open-ssc-from-ui, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-cancel-system-edit, tr-spec-error, tr-spec-fix]
 entry: tr-nav-systems
 
 excluded_pairs:
@@ -159,11 +159,11 @@ scenarios:
     expected: 直したシステムシナリオが表示に反映され、作業結果「詳細化完了」で終わる。
 
   - id: refine-system-cancel
-    name: 詳細化の途中中止
-    purpose: 書いている途中で詳細化を取りやめたとき、書きかけの内容を捨てて中止できることを確かめる。
+    name: システムの概要の編集を取り消す
+    purpose: システムの概要に入力した文言を取り消し、詳細化を中止できることを確かめる。
     preconditions:
       - 業務の仕様に構造エラーがない
       - ライブ UI が起動している
     outcome: cancelled
-    path: [tr-nav-systems, tr-edit-systems]
-    expected: 作業結果「中止」で終わる。
+    path: [tr-nav-systems, tr-text-edit-on, tr-cancel-system-edit, tr-text-edit-off]
+    expected: システムの概要は編集前の文言に戻る。保存済みの変更は残り、作業結果「中止」で終わる。

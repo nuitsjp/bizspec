@@ -44,22 +44,22 @@ public sealed partial class SingleFileHtmlBuilder
     private static string FormatLayerCoverageCell(LayerCoverageSummary cov)
     {
         if (cov.TotalTransitions == 0 && cov.EffectiveTotalPairs == 0 && cov.ExcludedPairs == 0) return "—";
-        var parts = new List<string>(2) { $"遷移 {cov.CoveredTransitions}/{cov.TotalTransitions}" };
+        var parts = new List<string>(2) { $"遷移 {Ratio(cov.CoveredTransitions, cov.TotalTransitions)}" };
         if (cov.EffectiveTotalPairs > 0 || cov.ExcludedPairs > 0)
         {
             var exText = cov.ExcludedPairs > 0 ? $"・対象外 {cov.ExcludedPairs}" : "";
-            parts.Add($"連続2遷移 {cov.CoveredPairs}/{cov.EffectiveTotalPairs}{exText}");
+            parts.Add($"連続2遷移 {Ratio(cov.CoveredPairs, cov.EffectiveTotalPairs)}{exText}");
         }
         return $"<span class=\"nowrap\">{SvgHelper.Esc(string.Join(" / ", parts))}</span>";
     }
 
     private static string FormatUiCoverageSummaryCell(UseCaseCoverageReport cov, int ucCount, int unscopedCount)
     {
-        var parts = new List<string>(3) { $"遷移 {cov.CoveredTransitions}/{cov.TotalTransitions}" };
+        var parts = new List<string>(3) { $"遷移 {Ratio(cov.CoveredTransitions, cov.TotalTransitions)}" };
         if (cov.Pairs.Count > 0)
         {
             var exText = cov.ExcludedPairs > 0 ? $"・対象外 {cov.ExcludedPairs}" : "";
-            parts.Add($"連続2遷移 {cov.CoveredPairs}/{cov.EffectiveTotalPairs}{exText}");
+            parts.Add($"連続2遷移 {Ratio(cov.CoveredPairs, cov.EffectiveTotalPairs)}{exText}");
         }
         if (unscopedCount > 0)
         {
@@ -74,7 +74,7 @@ public sealed partial class SingleFileHtmlBuilder
         var hasGap = product.CoveredTransitions < product.TotalTransitions || product.UncoveredPairs > 0;
         var openAttr = hasGap ? " open" : "";
         var totalExText = product.ExcludedPairs > 0 ? $"・対象外 {product.ExcludedPairs}" : "";
-        var summary = $"全体の網羅状況（遷移 {product.CoveredTransitions}/{product.TotalTransitions} / 連続2遷移 {product.CoveredPairs}/{product.EffectiveTotalPairs}{totalExText}）";
+        var summary = $"全体の網羅状況（遷移 {Ratio(product.CoveredTransitions, product.TotalTransitions)} / 連続2遷移 {Ratio(product.CoveredPairs, product.EffectiveTotalPairs)}{totalExText}）";
 
         var rows = new List<string[]>
         {
@@ -108,21 +108,21 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string FormatRatioBadge(int covered, int total)
-    {
-        if (total == 0) return "—";
-        var pct = (int)Math.Round(covered * 100.0 / total);
-        var cls = covered == total ? "cov-badge cov-ok" : "cov-badge cov-warn";
-        return $"<span class=\"{cls}\">{covered}/{total} ({pct}%)</span>";
-    }
+    private static string Ratio(int covered, int total) => total == 0 ? "対象なし" : $"{covered}/{total}";
 
-    private static string FormatPairRatioBadge(int covered, int effectiveTotal, int uncovered, int excluded)
+    private static string FormatRatioBadge(int covered, int total) =>
+        FormatPairRatioBadge(covered, total, total - covered, 0);
+
+    private static string FormatPairRatioBadge(int covered, int effectiveTotal, int uncovered, int excluded,
+        string label = "", string title = "")
     {
-        if (effectiveTotal == 0 && excluded == 0) return "—";
-        var pct = effectiveTotal > 0 ? (int)Math.Round(covered * 100.0 / effectiveTotal) : 100;
-        var cls = uncovered == 0 ? "cov-badge cov-ok" : "cov-badge cov-warn";
+        var hint = title == "" ? "" : $" title=\"{title}\"";
         var exText = excluded > 0 ? $"・対象外 {excluded}" : "";
-        return $"<span class=\"{cls}\">{covered}/{effectiveTotal} ({pct}%{exText})</span>";
+        if (effectiveTotal == 0)
+            return $"<span class=\"cov-badge cov-muted\"{hint}>{label}対象なし{exText}</span>";
+        var pct = uncovered == 0 ? 100 : Math.Min(99, (int)Math.Round(covered * 100.0 / effectiveTotal));
+        var cls = uncovered == 0 ? "cov-badge cov-ok" : "cov-badge cov-warn";
+        return $"<span class=\"{cls}\"{hint}>{label}{covered}/{effectiveTotal} ({pct}%{exText})</span>";
     }
 
     private static string FormatCoverageLinks(IReadOnlyList<CoverageLinkRef>? links, IReadOnlyList<string> fallbackNames)
@@ -145,11 +145,11 @@ public sealed partial class SingleFileHtmlBuilder
         var openAttr = hasGap ? " open" : "";
         var summaryParts = new List<string>(4)
         {
-            $"遷移 {report.CoveredTransitions}/{report.TotalTransitions}",
+            $"遷移 {Ratio(report.CoveredTransitions, report.TotalTransitions)}",
         };
         if (report.Pairs.Count > 0)
         {
-            summaryParts.Add($"連続する2遷移 {report.CoveredPairs}/{report.EffectiveTotalPairs}（対象外 {report.ExcludedPairs}・未確認 {report.UncoveredPairs}）");
+            summaryParts.Add($"連続する2遷移 {Ratio(report.CoveredPairs, report.EffectiveTotalPairs)}（対象外 {report.ExcludedPairs}・未確認 {report.UncoveredPairs}）");
         }
         if (uiCov.UnscopedTransitions.Count > 0)
         {
@@ -236,11 +236,11 @@ public sealed partial class SingleFileHtmlBuilder
 
     private static string FormatCoverageSummaryCell(UseCaseCoverageReport cov, int scenarioCount)
     {
-        var parts = new List<string>(2) { $"遷移 {cov.CoveredTransitions}/{cov.TotalTransitions}" };
+        var parts = new List<string>(2) { $"遷移 {Ratio(cov.CoveredTransitions, cov.TotalTransitions)}" };
         if (cov.Pairs.Count > 0)
         {
             var exText = cov.ExcludedPairs > 0 ? $"・対象外 {cov.ExcludedPairs}" : "";
-            parts.Add($"連続2遷移 {cov.CoveredPairs}/{cov.EffectiveTotalPairs}{exText}");
+            parts.Add($"連続2遷移 {Ratio(cov.CoveredPairs, cov.EffectiveTotalPairs)}{exText}");
         }
         return $"<span class=\"nowrap\">{SvgHelper.Esc(string.Join(" / ", parts))}（シナリオ {scenarioCount}）</span>";
     }
@@ -252,32 +252,19 @@ public sealed partial class SingleFileHtmlBuilder
         var sb = new StringBuilder();
         sb.Append("<span class=\"diagram-status\" data-diagram-status>");
         if (report.TotalTransitions > 0)
-        {
-            var pct = (int)Math.Round(report.CoveredTransitions * 100.0 / report.TotalTransitions);
-            var cls = report.CoveredTransitions == report.TotalTransitions ? "cov-badge cov-ok" : "cov-badge cov-warn";
-            sb.Append($"<span class=\"{cls}\" title=\"単一遷移網羅（0-switch）：シナリオで確認済みの遷移数 / 全遷移数\">遷移 {report.CoveredTransitions}/{report.TotalTransitions} ({pct}%)</span>");
-        }
+            sb.Append(FormatPairRatioBadge(report.CoveredTransitions, report.TotalTransitions,
+                report.TotalTransitions - report.CoveredTransitions, 0, "遷移 ", "単一遷移網羅（0-switch）：シナリオで確認済みの遷移数 / 全遷移数"));
         if (report.Pairs.Count > 0)
-        {
-            var eff = report.EffectiveTotalPairs;
-            var pct = eff > 0 ? (int)Math.Round(report.CoveredPairs * 100.0 / eff) : 100;
-            var cls = report.UncoveredPairs == 0 ? "cov-badge cov-ok" : "cov-badge cov-warn";
-            var exText = report.ExcludedPairs > 0 ? $"・対象外 {report.ExcludedPairs}" : "";
-            sb.Append($"<span class=\"{cls}\" title=\"連続する2遷移網羅（1-switch）：確認済み / 対象（理由付き対象外を除く）\">連続2遷移 {report.CoveredPairs}/{eff} ({pct}%{exText})</span>");
-        }
+            sb.Append(FormatPairRatioBadge(report.CoveredPairs, report.EffectiveTotalPairs, report.UncoveredPairs,
+                report.ExcludedPairs, "連続2遷移 ", "連続する2遷移網羅（1-switch）：確認済み / 対象（理由付き対象外を除く）"));
         if (report.TotalOutcomes > 0)
         {
             var cls = report.CoveredOutcomes == report.TotalOutcomes ? "cov-badge cov-ok" : "cov-badge cov-warn";
             sb.Append($"<span class=\"{cls}\" title=\"詳細化先作業の全作業結果に対するシナリオ到達数\">作業結果 {report.CoveredOutcomes}/{report.TotalOutcomes}</span>");
         }
         if (hasRules)
-        {
-            var eff = decisionRules!.EffectiveTotal;
-            var pct = eff > 0 ? (int)Math.Round(decisionRules.Covered * 100.0 / eff) : 100;
-            var cls = decisionRules.Uncovered == 0 ? "cov-badge cov-ok" : "cov-badge cov-warn";
-            var exText = decisionRules.Excluded > 0 ? $"・対象外 {decisionRules.Excluded}" : "";
-            sb.Append($"<span class=\"{cls}\" title=\"判断規則（決定表）のルール確認数 / 対象（理由付き対象外を除く）\">判断規則 {decisionRules.Covered}/{eff} ({pct}%{exText})</span>");
-        }
+            sb.Append(FormatPairRatioBadge(decisionRules!.Covered, decisionRules.EffectiveTotal, decisionRules.Uncovered,
+                decisionRules.Excluded, "判断規則 ", "判断規則（決定表）のルール確認数 / 対象（理由付き対象外を除く）"));
         sb.Append("</span>");
         return sb.ToString();
     }
@@ -295,7 +282,7 @@ public sealed partial class SingleFileHtmlBuilder
         var summaryParts = new List<string>(2);
         if (report.Pairs.Count > 0)
         {
-            summaryParts.Add($"連続する2遷移 {report.CoveredPairs}/{report.EffectiveTotalPairs}（対象外 {report.ExcludedPairs}・未確認 {report.UncoveredPairs}）");
+            summaryParts.Add($"連続する2遷移 {Ratio(report.CoveredPairs, report.EffectiveTotalPairs)}（対象外 {report.ExcludedPairs}・未確認 {report.UncoveredPairs}）");
         }
         if (report.TotalOutcomes > 0)
         {
@@ -419,6 +406,21 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
+    // 同じユースケースで強調する遷移の集合が等しければ、図を一度だけ生成する。
+    private static string RenderScenarioDiagram(HtmlRenderContext ctx, string parentHref, HashSet<string> path,
+        Func<string> render)
+    {
+        var key = (parentHref, string.Join('\n', path.Order(StringComparer.Ordinal)));
+        var template = "";
+        if (!ctx.ScenarioDiagrams.TryGetValue(key, out var id))
+        {
+            id = ctx.ScenarioDiagrams.Count;
+            ctx.ScenarioDiagrams.Add(key, id);
+            template = $"<template id=\"diagram-{id}\">{render()}</template>";
+        }
+        return $"{template}<div data-diagram-ref=\"diagram-{id}\"></div>";
+    }
+
     private static string RenderDiagramCard(
         string frameTitle,
         string svgHtml,
@@ -441,7 +443,9 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append("<button type=\"button\" class=\"layout-btn\" data-layout-toggle aria-pressed=\"false\" title=\"クラスをドラッグして配置を整える\">レイアウト編集：OFF</button>\n        <button type=\"button\" class=\"layout-btn layout-save\" data-layout-save hidden>配置を保存</button>\n        <button type=\"button\" class=\"layout-btn\" data-layout-reset hidden title=\"手動配置を解除して自動レイアウトへ戻す\">自動配置に戻す</button>\n        <span class=\"toolbar-sep\"></span>\n        ");
         }
-        sb.Append("<button type=\"button\" data-action=\"zoom-out\" title=\"縮小\">−</button>\n        <span class=\"diagram-zoom\" data-zoom-label>100%</span>\n        <button type=\"button\" data-action=\"zoom-in\" title=\"拡大\">＋</button>\n        <button type=\"button\" data-action=\"reset\" title=\"表示をリセット\">リセット</button>\n        <button type=\"button\" data-action=\"fullscreen\" title=\"全画面表示の切替\">全画面</button>\n      </div>\n    </div>\n  </div>\n  <div class=\"diagram-viewport\" data-viewport>\n    <div class=\"diagram-stage\" data-stage>");
+        if (svgHtml.Contains("fl-uncovered", StringComparison.Ordinal) || svgHtml.Contains("stm-it-uncovered", StringComparison.Ordinal))
+            sb.Append("<button type=\"button\" data-action=\"uncovered\" aria-pressed=\"false\" title=\"破線の未確認遷移を強調し、確認済みの遷移を薄くします\">未確認を強調</button>");
+        sb.Append("<button type=\"button\" data-action=\"zoom-out\" aria-label=\"縮小\" title=\"縮小\">−</button>\n        <span class=\"diagram-zoom\" data-zoom-label aria-live=\"polite\">100%</span>\n        <button type=\"button\" data-action=\"zoom-in\" aria-label=\"拡大\" title=\"拡大\">＋</button>\n        <button type=\"button\" data-action=\"fit\">図全体</button>\n        <button type=\"button\" data-action=\"reset\" title=\"表示をリセット\">リセット</button>\n        <button type=\"button\" data-action=\"fullscreen\" aria-pressed=\"false\" title=\"全画面表示の切替\">全画面</button>\n      </div>\n    </div>\n  </div>\n  <div class=\"diagram-viewport\" data-viewport tabindex=\"0\" role=\"region\" aria-label=\"図の表示領域。矢印キーで移動、プラスとマイナスで拡大縮小、0でリセット\">\n    <div class=\"diagram-stage\" data-stage>");
         sb.Append(svgHtml);
         sb.Append("</div>\n  </div>\n</div>");
         return sb.ToString();

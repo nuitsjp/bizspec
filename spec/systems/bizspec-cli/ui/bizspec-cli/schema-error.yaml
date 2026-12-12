@@ -1,0 +1,7 @@
+id: schema-error
+items:
+  - id: export-schemas-retry
+    name: bizspec export-schemas の再実行
+    kind: action
+    control: コマンド
+    transitions: [tr-schema-update-retry]

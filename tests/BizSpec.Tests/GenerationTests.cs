@@ -533,9 +533,10 @@ public sealed class GenerationTests : IDisposable
         Assert.True(actionX < decisionCx, $"Expected Check order ({actionX}) to be left of decision ({decisionCx}).");
 
         // 後退辺 tr-retry が fl-loop クラスかつ actionTopY より上側を通ること
-        var retryEdge = System.Text.RegularExpressions.Regex.Match(svg, "<path class=\"[^\"]*fl-loop[^\"]*\" data-tid=\"tr-retry\" d=\"([^\"]+)\"");
-        Assert.True(retryEdge.Success, "Retry back-edge should be rendered with fl-loop class.");
-        var yMatches = System.Text.RegularExpressions.Regex.Matches(retryEdge.Groups[1].Value, "[ML][0-9.]+ ([0-9.]+)");
+        var retryEdge = Assert.Single(System.Xml.Linq.XElement.Parse(svg).Descendants(),
+            e => e.Name.LocalName == "path" && (string?)e.Attribute("data-tid") == "tr-retry");
+        Assert.Contains("fl-loop", retryEdge.Attribute("class")!.Value.Split(' '));
+        var yMatches = System.Text.RegularExpressions.Regex.Matches(retryEdge.Attribute("d")!.Value, "[ML][0-9.]+ ([0-9.]+)");
         var minY = yMatches.Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).Min();
         Assert.True(minY < actionTopY, $"Expected retry loop track ({minY}) to route above action box ({actionTopY}).");
     }

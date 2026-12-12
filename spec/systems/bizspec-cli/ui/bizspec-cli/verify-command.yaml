@@ -1,0 +1,7 @@
+id: verify-command
+items:
+  - id: verify-tests
+    name: verify-tests
+    kind: action
+    control: コマンド
+    transitions: [tr-verify-tests, tr-verify-tests-failed]

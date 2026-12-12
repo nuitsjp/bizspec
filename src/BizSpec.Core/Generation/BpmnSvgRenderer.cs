@@ -132,7 +132,7 @@ public sealed class BpmnSvgRenderer
         foreach (var tr in proc.Transitions)
         {
             if (!vNodes.ContainsKey(tr.From) || !vNodes.ContainsKey(tr.To)) continue;
-            var uncovered = proc.Scenarios.Count > 0 && !coveredTids.Contains(tr.Id);
+            var uncovered = !coveredTids.Contains(tr.Id);
             vEdges.Add(new VEdge(tr.From, tr.To, tr.Guard ?? "", tr.Id, uncovered));
         }
 
@@ -268,7 +268,7 @@ public sealed class BpmnSvgRenderer
                     var linkedTids = outgoingByNode.TryGetValue(n.Id, out var taskOuts)
                         ? taskOuts.Select(tr => tr.Id).ToList()
                         : [];
-                    var allUncovered = buc.Scenarios.Count > 0 && linkedTids.Count > 0 && linkedTids.All(tid => !coveredTids.Contains(tid));
+                    var allUncovered = linkedTids.Count > 0 && linkedTids.All(tid => !coveredTids.Contains(tid));
                     vEdges.Add(new VEdge(n.Id, gwId, "", null, allUncovered, linkedTids));
                 }
             }
@@ -298,7 +298,7 @@ public sealed class BpmnSvgRenderer
         foreach (var tr in buc.Transitions)
         {
             if (!vNodes.ContainsKey(tr.From) || !vNodes.ContainsKey(tr.To)) continue;
-            var uncovered = buc.Scenarios.Count > 0 && !coveredTids.Contains(tr.Id);
+            var uncovered = !coveredTids.Contains(tr.Id);
             if (gatewayForTask.TryGetValue(tr.From, out var gwId))
             {
                 var task = tasksById[nodesById[tr.From].Task!];
@@ -692,11 +692,12 @@ public sealed class BpmnSvgRenderer
 
         (string EdgeClass, string Marker) ResolveEdgeStyle(string baseCls, VEdge e)
         {
-            var cls = e.IsUncovered ? baseCls + " fl-uncovered" : baseCls;
+            var highlighted = IsHighlighted(e);
+            var cls = e.IsUncovered && !highlighted ? baseCls + " fl-uncovered" : baseCls;
             var mk = e.IsUncovered ? markerUncId : markerId;
             if (HasHighlightScope(e))
             {
-                if (IsHighlighted(e))
+                if (highlighted)
                 {
                     cls += " is-highlighted";
                     mk = markerHiId;
@@ -736,10 +737,13 @@ public sealed class BpmnSvgRenderer
             foreach (var r in ordered)
             {
                 var (edgeClass, mk) = ResolveEdgeStyle(baseCls, r.Edge);
-                sb.Append(SvgHelper.PolylinePath(r.Points, edgeClass, mk, r.Edge.TransitionId));
+                var coverage = !string.IsNullOrEmpty(r.Edge.TransitionId)
+                    ? (r.Edge.IsUncovered ? "uncovered" : "covered")
+                    : (r.Edge.IsUncovered ? "uncovered" : null);
+                sb.Append(SvgHelper.PolylinePath(r.Points, edgeClass, mk, r.Edge.TransitionId, coverage));
                 if (!string.IsNullOrEmpty(r.Edge.Label))
                 {
-                    labels.Add(SvgHelper.LabelPill(r.LabelX, r.LabelY, r.Edge.Label, ResolveLabelClass(labelBaseCls, r.Edge)));
+                    labels.Add(SvgHelper.LabelPill(r.LabelX, r.LabelY, r.Edge.Label, ResolveLabelClass(labelBaseCls, r.Edge), coverage));
                 }
             }
         }

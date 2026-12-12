@@ -7,17 +7,28 @@ items:
     control: 見出し
     type: 文字列
     initial: テスト
+  - id: model-summary
+    name: モデルの規模と構造検証の結果
+    kind: display
+    control: テキスト
+    description: ビジネスユースケース、作業、システムユースケース、テストケースの件数を示す。構造検証のエラー、警告、情報の件数も示す。
   - id: coverage-summary
     name: 全体の網羅状況
     kind: display
     control: 表
     object: coverage-report
-    description: ビジネスとシステムの遷移・連続2遷移・入力チェック確認・判断規則確認の件数と割合を表示する。
+    description: 遷移、連続する2遷移、作業結果、入力チェック、判断規則の確認状況を示す。確認する項目がなければ「対象なし」と表示する。
+  - id: uncovered-table
+    name: 未確認の項目
+    kind: display
+    control: 表
+    object: coverage-report
+    description: 確認が必要な項目を種類と対象ごとに示す。対象の名前から該当する仕様を開ける。
   - id: exclusions-table
     name: 対象外の理由一覧
     kind: display
     control: 表
-    description: モデル全体に書かれた対象外（連続2遷移の対象外、判断規則の対象外、操作項目なし、画面遷移なし）を種別と理由ごとにまとめて表示する。
+    description: 連続する2遷移、入力チェック、判断規則を対象外にした理由を示す。操作項目や画面遷移を省いた理由も区別して示す。
   - id: business-tests-list
     name: ビジネスユースケーステスト一覧
     kind: display
@@ -32,6 +43,24 @@ items:
         type: 文字列
         transitions: [tr-open-test-detail]
       - id: business-test-count
+        name: テストケース数
+        kind: display
+        type: 整数
+  - id: manual-tests-list
+    name: マニュアル作業のテスト一覧
+    kind: display
+    control: 表
+    description: 独立した手順を持つマニュアル作業があるときに表示する。
+    items:
+      - id: manual-test-name
+        name: マニュアル作業
+        kind: action
+        control: リンク
+        object: task
+        attribute: 名前
+        type: 文字列
+        transitions: [tr-open-test-detail]
+      - id: manual-test-count
         name: テストケース数
         kind: display
         type: 整数

@@ -1,0 +1,98 @@
+id: verify-test-results
+kind: user
+refines: verify-test-results
+ui: bizspec-cli
+name: 実テスト結果を突き合わせる
+summary: 結果テンプレートを生成して実テスト結果を入力し、verify-tests でモデルのテストケース ID と突き合わせる。
+trigger: モデルに対応する実テスト結果を確認する。
+preconditions:
+  - 対象モデルの抽象テストケースを生成できる
+  - CLI を実行できる
+objects:
+  - object: logical-model
+    usage: 突合対象のモデルとテストケース ID を提供する。
+  - object: test-cases
+    usage: 結果テンプレートに並べるテストケース ID を提供する。
+  - object: test-results
+    usage: export-results-template で全行を skipped に初期化し、実テストの結果を入力する JSON または CSV。
+  - object: verification-report
+    usage: verify-tests を実行した端末で、ID の過不足や重複、失敗、未実行を確認する。
+
+scope: [tr-open-verify, tr-results-template, tr-results-template-failed, tr-results-template-retry, tr-verify-tests, tr-verify-tests-failed, tr-verify-tests-retry]
+entry: tr-open-verify
+
+excluded_pairs:
+  - first: tr-verify-tests
+    second: tr-open-verify
+    reason: 突合を完了したあとに別の突合作業を始める操作は、今回の結果確認の範囲外である。
+
+scenarios:
+  - id: verify-cli-happy
+    name: 実テスト結果を突き合わせる
+    purpose: 結果テンプレートを生成して実テスト結果を入力し、モデルのテストケース ID と一致することを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースを生成できる
+      - CLI を実行できる
+    outcome: completed
+    path: [tr-open-verify, tr-results-template, tr-verify-tests]
+    expected: 全テストケースを skipped で初期化したテンプレートに実結果を入力し、全件が合格して作業結果「突合完了」で終わる。
+
+  - id: verify-template-failed
+    name: 結果テンプレート生成の失敗を確認する
+    purpose: 結果テンプレートを生成できないとき、失敗内容を確認して突合失敗で終わることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースを生成できる
+      - CLI を実行できる
+    outcome: failed
+    path: [tr-open-verify, tr-results-template-failed]
+    expected: 結果テンプレート生成の失敗内容を確認し、作業結果「突合失敗」で終わる。
+
+  - id: verify-template-retry
+    name: 結果テンプレートを再生成して突き合わせる
+    purpose: 結果テンプレート生成の失敗内容を直して再実行し、実テスト結果を突き合わせられることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースを生成できる
+      - CLI を実行できる
+    outcome: completed
+    path: [tr-open-verify, tr-results-template-failed, tr-results-template-retry, tr-verify-tests]
+    expected: 結果テンプレートを再生成して実結果を入力し、作業結果「突合完了」で終わる。
+
+  - id: verify-template-retry-pending
+    name: 結果テンプレートを再生成して不一致を確認する
+    purpose: 結果テンプレートを再生成したあとに実テスト結果の不一致を検出したとき、失敗内容を確認できることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースを生成できる
+      - CLI を実行できる
+    outcome: failed
+    path: [tr-open-verify, tr-results-template-failed, tr-results-template-retry, tr-verify-tests-failed, tr-verify-tests-retry, tr-verify-tests-failed]
+    expected: 再実行後も残っている不一致の内容を確認し、作業結果「突合失敗」で終わる。
+
+  - id: verify-results-retry-outcome
+    name: 突合の再実行を準備する
+    purpose: 不一致を解消し、突合するファイルを再確認できることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースを生成できる
+      - CLI を実行できる
+    outcome: retry
+    path: [tr-open-verify, tr-results-template, tr-verify-tests-failed, tr-verify-tests-retry]
+    expected: verify-tests を入力し直してファイルを確認する。作業結果は「再実行の準備完了」となる。
+
+  - id: verify-results-failed
+    name: 実テスト結果の不一致を確認する
+    purpose: 未対応 ID、孤立 ID、失敗、スキップ、重複のいずれかを検出したとき、突合失敗で終わることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースを生成できる
+      - CLI を実行できる
+    outcome: failed
+    path: [tr-open-verify, tr-results-template, tr-verify-tests-failed]
+    expected: 不一致の内容を確認し、作業結果「突合失敗」で終わる。
+
+  - id: verify-results-retry
+    name: 実テスト結果を直して突合を再実行する
+    purpose: 実テスト結果またはモデルを直して verify-tests を再実行し、ID の対応を確認できることを確かめる。
+    preconditions:
+      - 対象モデルの抽象テストケースを生成できる
+      - CLI を実行できる
+    outcome: completed
+    path: [tr-open-verify, tr-results-template, tr-verify-tests-failed, tr-verify-tests-retry, tr-verify-tests]
+    expected: 不一致を解消し、再実行して全件が合格した結果、作業結果「突合完了」で終わる。

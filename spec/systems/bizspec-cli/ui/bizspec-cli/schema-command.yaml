@@ -1,0 +1,7 @@
+id: schema-command
+items:
+  - id: export-schemas
+    name: bizspec export-schemas
+    kind: action
+    control: コマンド
+    transitions: [tr-schema-update, tr-schema-update-failed]

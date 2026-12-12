@@ -1,0 +1,25 @@
+id: bootstrap-external-project
+name: bizspecを導入する
+kind: user
+actor: developer
+summary: 外部プロジェクトで bizspec init を実行し、生成された JSON Schema と VS Code 設定を確認して、CLI の更新に合わせてスキーマ一式を更新する。
+preconditions:
+  - 外部プロジェクトで bizspec を使い始めることが決まっている
+objects:
+  - object: logical-model
+    access: [create, read]
+  - object: schema-bundle
+    access: [create, update]
+outcomes:
+  - id: completed
+    name: 初期導入完了
+    postconditions:
+      - 外部プロジェクトに最小モデル雛形、JSON Schema、VS Code 設定がそろっている
+  - id: failed
+    name: 初期導入失敗
+    postconditions:
+      - init またはスキーマ更新の失敗内容を確認して作業を止めている
+  - id: retry
+    name: 再実行の準備完了
+    postconditions:
+      - 失敗の原因を直し、もう一度実行するコマンドの入力を終えている

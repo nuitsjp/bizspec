@@ -2,76 +2,90 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
-        description: "パッケージおよびバイナリのバージョン（例: 0.1.0）"
+        description: "パッケージと実行ファイルのバージョン（例 0.1.0）"
         required: true
+        type: string
         default: "0.1.0"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-pack:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      value: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Validate the tag or manual input
+        id: check
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then PACKAGE_VERSION="${GITHUB_REF_NAME#v}"; fi
+          if [[ ! "$PACKAGE_VERSION" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$ ]]; then
+            echo "Invalid package version" >&2
+            exit 1
+          fi
+          echo "version=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.value }}
+
+  assemble:
+    needs: [version, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup mise
-        uses: jdx/mise-action@v5
-
-      - name: Resolve version
-        id: ver
-        shell: bash
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: assets
+      - name: Check package inventory and calculate SHA-256 digests
+        working-directory: assets
+        env:
+          PACKAGE_VERSION: ${{ needs.version.outputs.value }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
+          sha256sum "BizSpec.$PACKAGE_VERSION.nupkg" \
+            "bizspec-$PACKAGE_VERSION-win-x64.zip" \
+            "bizspec-$PACKAGE_VERSION-linux-x64.tar.gz" \
+            "bizspec-$PACKAGE_VERSION-osx-arm64.tar.gz" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bizspec-${{ needs.version.outputs.value }}
+          path: assets/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, assemble]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bizspec-${{ needs.version.outputs.value }}
+          path: assets
+      - name: Verify artifacts
+        working-directory: assets
+        run: sha256sum --check SHA256SUMS
+      - name: Push to NuGet when a key is configured
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [[ -n "$NUGET_API_KEY" ]]; then
+            dotnet nuget push assets/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
           fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Run CI tasks
-        run: mise run ci
-
-      - name: Pack .NET Tool
-        run: dotnet pack src/BizSpec.Cli/BizSpec.Cli.csproj --configuration Release -p:Version=${{ steps.ver.outputs.version }} --output out/release/nupkg
-
-      - name: Publish self-contained binaries
-        shell: bash
-        run: |
-          for rid in win-x64 linux-x64 osx-arm64; do
-            dotnet publish src/BizSpec.Cli/BizSpec.Cli.csproj \
-              --configuration Release \
-              --runtime "$rid" \
-              --self-contained true \
-              -p:PublishSingleFile=true \
-              -p:Version=${{ steps.ver.outputs.version }} \
-              --output "out/release/bin-$rid"
-          done
-          mkdir -p out/release/assets
-          cp out/release/nupkg/*.nupkg out/release/assets/
-          (cd out/release/bin-win-x64 && zip -r "../assets/bizspec-${{ steps.ver.outputs.version }}-win-x64.zip" bizspec.exe)
-          tar -C out/release/bin-linux-x64 -czf "out/release/assets/bizspec-${{ steps.ver.outputs.version }}-linux-x64.tar.gz" bizspec
-          tar -C out/release/bin-osx-arm64 -czf "out/release/assets/bizspec-${{ steps.ver.outputs.version }}-osx-arm64.tar.gz" bizspec
-
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: bizspec-${{ steps.ver.outputs.version }}
-          path: out/release/assets/*
-
-      - name: Push to NuGet (when NUGET_API_KEY is configured)
-        if: startsWith(github.ref, 'refs/tags/v') && secrets.NUGET_API_KEY != ''
-        run: dotnet nuget push out/release/assets/*.nupkg --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
-
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: out/release/assets/*
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

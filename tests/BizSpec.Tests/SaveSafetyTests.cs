@@ -177,6 +177,11 @@ public sealed class SaveSafetyTests : IDisposable
         Assert.Contains("data-file-versions", initial);
         Assert.Contains("warning-banner", initial);
         Assert.Contains("pendingReload", initial);
+        Assert.Contains("refreshConflictState", initial);
+        Assert.Contains("conflict-note", initial);
+        Assert.Contains("aria-busy", initial);
+        Assert.Contains("role=\"status\"", initial);
+        Assert.Contains("aria-live=\"polite\"", initial);
         Assert.Contains("expectedVersion: expectedVersion", initial);
         Assert.Contains("expectedVersion: layoutVersion", initial);
         var path = Path.Combine(_root, "bizspec.yaml");
