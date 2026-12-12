@@ -142,6 +142,18 @@ async function checkBusinessDiagram(page, base, route) {
   check(await diagram.locator("path[data-tid=t-registered].diagram-linked-transition").count() === 1,
     "Direct path link did not highlight both arrows");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "The workspace has page-level horizontal overflow");
+  const keptSearch = await page.evaluate(route => new Promise(resolve => {
+    window.addEventListener("hashchange", () => {
+      const search = document.querySelector("[data-nav-search]");
+      search.focus();
+      search.value = "受注を登録する";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      requestAnimationFrame(() => resolve(document.activeElement === search
+        && search.value === "受注を登録する" && document.querySelector("[data-results] a") !== null));
+    }, { once: true });
+    location.hash = "#" + route + "?transition=t-registered";
+  }), route);
+  check(keptSearch, "A pending diagram update interrupted search");
   await page.goto(base + "#/tests/business/order-fulfillment?case=happy-auto-approved");
   const testSteps = page.locator('.view.is-active [data-case="happy-auto-approved"] table');
   await testSteps.waitFor();
@@ -215,7 +227,8 @@ async function checkReviewLinks(page, base) {
     }
     const keys = link.path.length > 0 ? link.path : [link.transition];
     await page.waitForFunction(() => document.activeElement.hasAttribute("data-viewport"));
-    const result = await page.evaluate(keys => {
+    const result = await page.evaluate(async keys => {
+      await new Promise(requestAnimationFrame);
       const viewport = document.activeElement;
       const limits = viewport.getBoundingClientRect();
       const drawn = Array.from(viewport.querySelectorAll(".diagram-linked-transition[data-tid]"));
