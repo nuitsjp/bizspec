@@ -249,7 +249,8 @@ public sealed class ConformanceTests
                   - id: submitted
                     name: 提出完了
                     postconditions:
-                      - 経費申請が提出済みになっている
+                      - id: pc-1
+                        text: 経費申請が提出済みになっている
                 """);
             Write("business/tasks/review-expense.yaml", """
                 id: review-expense
@@ -263,11 +264,13 @@ public sealed class ConformanceTests
                   - id: approved
                     name: 承認
                     postconditions:
-                      - 経費申請が承認済みになっている
+                      - id: pc-1
+                        text: 経費申請が承認済みになっている
                   - id: returned
                     name: 差戻し
                     postconditions:
-                      - 経費申請が申請者へ差し戻されている
+                      - id: pc-1
+                        text: 経費申請が申請者へ差し戻されている
                 """);
             Write("business/use-cases/approve-expense.yaml", """
                 id: approve-expense

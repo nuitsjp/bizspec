@@ -81,7 +81,7 @@ public sealed partial class SingleFileHtmlBuilder
             endingConditions.Append($"<li><b>{Editable(end.Name ?? "", buc.SourceFile, ["nodes", $"id={end.Id}", "name"], ctx.IsDevMode)}</b>");
             if (end.Terminate) endingConditions.Append("<span class=\"term-badge\">全体終了</span>");
             if (end.Postconditions.Count > 0)
-                endingConditions.Append(RenderEditableList(end.Postconditions, buc.SourceFile, ["nodes", $"id={end.Id}", "postconditions"], ctx.IsDevMode));
+                endingConditions.Append(RenderPostconditions(end.Postconditions, buc.SourceFile, ["nodes", $"id={end.Id}", "postconditions"], ctx.IsDevMode));
             endingConditions.Append("</li>");
         }
         endingConditions.Append("</ul>");
@@ -178,7 +178,7 @@ public sealed partial class SingleFileHtmlBuilder
         }
         foreach (var end in useCase.Nodes.Where(n => n.Kind == "end"))
         {
-            var result = string.Join("、", end.Postconditions.Select(SvgHelper.Esc));
+            var result = string.Join("、", end.Postconditions.Select(p => SvgHelper.Esc(p.Text)));
             sb.Append($"<tr data-flow-row=\"{SvgHelper.Esc(end.Id)}\"><td></td><td>{FlowStepButton(ctx, end)}</td><td>{result}</td><td></td></tr>");
         }
         sb.Append("</tbody>");
@@ -209,7 +209,7 @@ public sealed partial class SingleFileHtmlBuilder
                     var path = new[] { "outcomes", $"id={outcome.Id}" };
                     results.Append($"<li><b>{Editable(outcome.Name, task.SourceFile, [.. path, "name"], ctx.IsDevMode)}</b>");
                     if (outcome.Postconditions.Count > 0)
-                        results.Append($"<div class=\"flow-outcome-postconditions\">{RenderEditableList(outcome.Postconditions, task.SourceFile, [.. path, "postconditions"], ctx.IsDevMode)}</div>");
+                        results.Append($"<div class=\"flow-outcome-postconditions\">{RenderPostconditions(outcome.Postconditions, task.SourceFile, [.. path, "postconditions"], ctx.IsDevMode)}</div>");
                     results.Append("</li>");
                 }
                 AppendFlowFact(sb, "作業結果", results.Append("</ul>").ToString());
@@ -221,7 +221,7 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append("</dl>");
         }
         if (node.Postconditions.Count > 0)
-            sb.Append($"<ul class=\"plain\">{string.Concat(node.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p)}</li>"))}</ul>");
+            sb.Append($"<ul class=\"plain\">{string.Concat(node.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p.Text)}</li>"))}</ul>");
         sb.Append("<div data-flow-related hidden><h4>関連シナリオとテスト</h4><ul class=\"plain\"></ul></div>");
         sb.Append("</section>");
     }

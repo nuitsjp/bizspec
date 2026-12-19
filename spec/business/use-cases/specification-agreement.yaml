@@ -24,14 +24,18 @@ nodes:
     kind: end
     name: 合意完了
     postconditions:
-      - 仕様に構造エラーがなく、関係者が合意している
-      - 対象とした遷移と連続する2遷移をシナリオで確認し、対象から外した組の理由を関係者が確認している
-      - 合意した仕様とテスト仕様を載せた仕様書が関係者に渡っている
+      - id: pc-1
+        text: 仕様に構造エラーがなく、関係者が合意している
+      - id: pc-2
+        text: 対象とした遷移と連続する2遷移をシナリオで確認し、対象から外した組の理由を関係者が確認している
+      - id: pc-3
+        text: 合意した仕様とテスト仕様を載せた仕様書が関係者に渡っている
   - id: creation-cancelled
     kind: end
     name: 作成中止
     postconditions:
-      - 仕様およびテスト十分性の合意は行われず、今回の作成・更新作業が終了している
+      - id: pc-1
+        text: 仕様およびテスト十分性の合意は行われず、今回の作成・更新作業が終了している
 
 transitions:
   - { id: start-design,       from: start,                 to: design-business-layer }
@@ -63,6 +67,15 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, spec-agreed]
+    evidence:
+      - { end: spec-agreed, condition: pc-1, transition: business-completed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: system-completed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: spec-agreed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: business-completed, occurrence: 1, check: pc-2 }
+      - { end: spec-agreed, condition: pc-2, transition: system-completed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: spec-agreed, occurrence: 1, check: coverage }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 1, check: pc-2 }
     expected: 関係者が仕様とテスト十分性に合意し、その仕様を載せた仕様書が渡った状態で、「合意完了」で終わる。
 
   - id: revisit-business-during-refinement
@@ -71,6 +84,15 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, revisit-business, business-completed, system-completed, docs-shared, spec-agreed]
+    evidence:
+      - { end: spec-agreed, condition: pc-1, transition: business-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: system-completed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: spec-agreed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: business-completed, occurrence: 2, check: pc-2 }
+      - { end: spec-agreed, condition: pc-2, transition: system-completed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: spec-agreed, occurrence: 1, check: coverage }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 1, check: pc-2 }
     expected: 業務とシステムの仕様が食い違わない状態で関係者が合意し、「合意完了」で終わる。
 
   - id: revise-business-after-review
@@ -79,6 +101,15 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, revise-business, business-completed, system-completed, docs-shared, spec-agreed]
+    evidence:
+      - { end: spec-agreed, condition: pc-1, transition: business-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: system-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: spec-agreed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: business-completed, occurrence: 2, check: pc-2 }
+      - { end: spec-agreed, condition: pc-2, transition: system-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: spec-agreed, occurrence: 1, check: coverage }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 2, check: pc-2 }
     expected: 指摘を反映した仕様書に関係者が合意し、「合意完了」で終わる。
 
   - id: revise-system-after-review
@@ -87,6 +118,15 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, revise-system, system-completed, docs-shared, spec-agreed]
+    evidence:
+      - { end: spec-agreed, condition: pc-1, transition: business-completed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: system-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: spec-agreed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: business-completed, occurrence: 1, check: pc-2 }
+      - { end: spec-agreed, condition: pc-2, transition: system-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: spec-agreed, occurrence: 1, check: coverage }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 2, check: pc-2 }
     expected: 指摘を反映した仕様書に関係者が合意し、「合意完了」で終わる。
 
   - id: revise-system-to-revisit-business
@@ -95,6 +135,15 @@ scenarios:
     preconditions:
       - 対象業務・システムの要件が把握されている
     path: [start-design, business-completed, system-completed, docs-shared, revise-system, revisit-business, business-completed, system-completed, docs-shared, spec-agreed]
+    evidence:
+      - { end: spec-agreed, condition: pc-1, transition: business-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: system-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-1, transition: spec-agreed, occurrence: 1, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: business-completed, occurrence: 2, check: pc-2 }
+      - { end: spec-agreed, condition: pc-2, transition: system-completed, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-2, transition: spec-agreed, occurrence: 1, check: coverage }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 2, check: pc-1 }
+      - { end: spec-agreed, condition: pc-3, transition: docs-shared, occurrence: 2, check: pc-2 }
     expected: 業務とシステムの両方に修正を反映した仕様書に関係者が合意し、「合意完了」で終わる。
 
   - id: cancel-creation
@@ -103,6 +152,8 @@ scenarios:
     preconditions:
       - 対象業務の要件検討に着手している
     path: [start-design, business-cancelled]
+    evidence:
+      - { end: creation-cancelled, condition: pc-1, transition: business-cancelled, occurrence: 1, check: pc-1 }
     expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。
 
   - id: cancel-refinement
@@ -111,6 +162,8 @@ scenarios:
     preconditions:
       - 対象業務の要件が把握されている
     path: [start-design, business-completed, system-cancelled]
+    evidence:
+      - { end: creation-cancelled, condition: pc-1, transition: system-cancelled, occurrence: 1, check: pc-1 }
     expected: 仕様書と図の共有・合意は行われず、「作成中止」で終わる。
 
   - id: cancel-after-business-review
@@ -119,4 +172,6 @@ scenarios:
     preconditions:
       - 初版を確認する関係者が決まっている
     path: [start-design, business-completed, system-completed, docs-shared, revise-business, business-completed, system-cancelled]
+    evidence:
+      - { end: creation-cancelled, condition: pc-1, transition: system-cancelled, occurrence: 1, check: pc-1 }
     expected: 業務の修正後に詳細化を中止すると、修正版を共有せずに作業が終わる。仕様とテストの十分性については合意しない。

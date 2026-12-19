@@ -1,0 +1,64 @@
+id: purchase
+name: 備品購入の承認を受ける
+trigger: 申請者が購入する備品の見積書を受け取った。
+nodes:
+  - { id: start, kind: start }
+  - { id: apply, kind: task, task: apply }
+  - { id: decide, kind: task, task: decide }
+  - { id: revise, kind: task, task: revise }
+  - { id: view, kind: task, task: view }
+  - id: end
+    kind: end
+    name: 承認結果の確認完了
+    postconditions:
+      - id: same-request
+        text: 申請者が申請した番号で承認結果を確認できる
+      - id: read-only
+        text: 申請者は承認された申請を変更できない
+      - id: no-repeat
+        text: 承認者は同じ申請を再び決裁できない
+transitions:
+  - { id: begin, from: start, to: apply }
+  - { id: submit, from: apply, outcome: pending, to: decide }
+  - { id: approve, from: decide, outcome: approved, to: view }
+  - { id: return, from: decide, outcome: returned, to: revise }
+  - { id: resubmit, from: revise, outcome: pending, to: decide }
+  - { id: finish, from: view, outcome: viewed, to: end }
+scenarios:
+  - id: b-01
+    name: 申請から承認まで
+    purpose: 見積書と申請額が一致する申請を承認し、同じ番号で結果を照会できることを確かめる。
+    path: [begin, submit, approve, finish]
+    evidence:
+      - { end: end, condition: same-request, transition: submit, occurrence: 1, check: issued }
+      - { end: end, condition: same-request, transition: approve, occurrence: 1, check: approved }
+      - { end: end, condition: same-request, transition: finish, occurrence: 1, check: details }
+      - { end: end, condition: read-only, transition: finish, occurrence: 1, check: read-only }
+      - { end: end, condition: no-repeat, transition: approve, occurrence: 1, check: no-repeat }
+    expected: 申請者が承認済みの明細を読み取り専用で確認できる。
+  - id: b-02
+    name: 差し戻し後の再申請
+    purpose: 見積書と異なる申請額を修正し、同じ申請番号で承認を受けられることを確かめる。
+    path: [begin, submit, return, resubmit, approve, finish]
+    evidence:
+      - { end: end, condition: same-request, transition: resubmit, occurrence: 1, check: resubmitted }
+      - { end: end, condition: same-request, transition: submit, occurrence: 1, check: issued }
+      - { end: end, condition: same-request, transition: approve, occurrence: 1, check: approved }
+      - { end: end, condition: same-request, transition: finish, occurrence: 1, check: details }
+      - { end: end, condition: read-only, transition: finish, occurrence: 1, check: read-only }
+      - { end: end, condition: no-repeat, transition: approve, occurrence: 1, check: no-repeat }
+    expected: 申請者が修正後の金額で承認された明細を確認できる。
+
+  - id: b-03
+    name: 再申請を再び差し戻す
+    purpose: 再申請の後で見積書が更新されたとき、同じ申請をもう一度差し戻せることを確かめる。
+    path: [begin, submit, return, resubmit, return, resubmit, approve, finish]
+    evidence:
+      - { end: end, condition: same-request, transition: submit, occurrence: 1, check: issued }
+      - { end: end, condition: same-request, transition: resubmit, occurrence: 1, check: resubmitted }
+      - { end: end, condition: same-request, transition: resubmit, occurrence: 2, check: resubmitted }
+      - { end: end, condition: same-request, transition: approve, occurrence: 1, check: approved }
+      - { end: end, condition: same-request, transition: finish, occurrence: 1, check: details }
+      - { end: end, condition: read-only, transition: finish, occurrence: 1, check: read-only }
+      - { end: end, condition: no-repeat, transition: approve, occurrence: 1, check: no-repeat }
+    expected: 申請番号は変わらず、更新された見積書の金額で承認される。

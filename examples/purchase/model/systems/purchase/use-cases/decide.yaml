@@ -1,0 +1,34 @@
+id: decide
+kind: user
+refines: decide
+ui: desktop
+name: 申請を決裁する
+scope: [open-queue, review, approve, return, missing, return-menu]
+entry: open-queue
+scenarios:
+  - id: f-04
+    name: 申請を承認する
+    outcome: approved
+    path: [open-queue, review, approve, return-menu]
+    expected: 申請が承認され、決裁ボタンが消える。
+  - id: f-05
+    name: 理由を添えて差し戻す
+    outcome: returned
+    path: [open-queue, review, return, return-menu]
+    inputs:
+      - transition: return
+        values:
+          - { item: reason, value: 申請額が見積書と異なります。見積書に合わせて修正してください。 }
+    expected: 差し戻し理由が保存される。
+  - id: f-06
+    name: 差し戻し理由の必須入力を確認する
+    outcome: returned
+    path: [open-queue, review, missing, return, return-menu]
+    inputs:
+      - transition: missing
+        values:
+          - { item: reason, value: "", violates: reason-required }
+      - transition: return
+        values:
+          - { item: reason, value: 申請額が見積書と異なります。見積書に合わせて修正してください。 }
+    expected: 空欄では承認待ちのままになり、理由を入力すると差し戻せる。

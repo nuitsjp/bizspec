@@ -31,6 +31,10 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     private readonly string _modelDir;
     private readonly bool _primePaths;
+    private readonly string? _definitions;
+    private readonly string? _results;
+    private readonly List<FileSystemWatcher> _testWatchers = [];
+    private HashSet<string> _testWatchTargets = [];
     private readonly YamlTextPatcher _patcher = new();
     private readonly ClassDiagramLayoutPatcher _layoutPatcher = new();
 
@@ -60,11 +64,13 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     public string Url { get; private set; } = "";
 
-    public BizSpecDevServer(string modelDir, bool primePaths = false)
+    public BizSpecDevServer(string modelDir, bool primePaths = false, string? definitions = null, string? results = null)
     {
         _primePaths = primePaths;
         _modelDir = Path.GetFullPath(modelDir);
-        _latest = YamlModelValidator.LoadAndValidate(_modelDir);
+        _definitions = definitions == null ? null : Path.GetFullPath(definitions);
+        _results = results == null ? null : Path.GetFullPath(results);
+        _latest = LoadTests(YamlModelValidator.LoadAndValidate(_modelDir));
         if (_latest.IsValid)
         {
             _latest.Analysis!.GetCoverageReview();
@@ -166,13 +172,13 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
         app.MapGet("/api/export", async (HttpRequest request, CancellationToken ct) =>
         {
-            var result = await ReadForExportAsync(ct);
+            var result = LoadTests(await ReadForExportAsync(ct));
             if (!result.IsValid || result.Model is null)
             {
-                return Results.Problem("有効な論理モデルがないため単一 HTML を書き出せません。", statusCode: 400);
+                return Results.Problem("単一 HTML を書き出せません。" + result.Errors.FirstOrDefault()?.Message, statusCode: 400);
             }
             var target = result.Model;
-            var parts = Mode(request).Builder.ExportParts(target, result.Analysis);
+            var parts = Mode(request).Builder.ExportParts(target, result.Analysis, result.Analysis!.Concrete?.Report);
             var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
             return HtmlResponse(parts, $"{safeName}-spec.html");
         });
@@ -235,6 +241,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         Url = addresses?.Addresses.FirstOrDefault() ?? $"http://127.0.0.1:{port}";
 
         StartFileWatcher();
+        WatchTests(_latest);
     }
 
     private static ScreenImage? FindScreenImage(BizSpecModel? model, string systemId, string uiId, string fileName)
@@ -269,7 +276,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         public ViewerDocument Pages(BizSpecModel model, ModelAnalysisContext analysis, string revision)
         {
             if (_current?.Revision == revision) return _current.Document;
-            var pages = Builder.BuildPages(model, isDevMode: true, analysis, previous: _current?.Document);
+            var pages = Builder.BuildPages(model, isDevMode: true, analysis, analysis.Concrete?.Report, previous: _current?.Document);
             _previous = _current;
             _current = new(revision, pages);
             return pages;
@@ -327,6 +334,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     private void ApplyStateAndNotify(ValidationResult next, string? sourceClient)
     {
+        WatchTests(next);
         lock (_stateLock)
         {
             CommitStateLocked(next);
@@ -442,6 +450,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         await _reloadLock.WaitAsync();
         _reloadLock.Release();
         _reloadLock.Dispose();
+        foreach (var watcher in _testWatchers) watcher.Dispose();
 
         await _shutdownCts.CancelAsync();
         foreach (var client in _clients.Values) client.Channel.Writer.TryComplete();

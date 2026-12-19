@@ -58,8 +58,9 @@ def smoke(executable, work, version):
     run(executable, "init", cwd=work)
     run(executable, "validate", "spec", cwd=work)
     model = ROOT / "examples/order-management"
-    run(executable, "validate", model, "--strict", cwd=work)
-    run(executable, "export", model, "-o", "example.html", cwd=work)
+    definitions = ROOT / "out/order-management/definitions.json"
+    run(executable, "validate", model, "--strict", "--definitions", definitions, cwd=work)
+    run(executable, "export", model, "--definitions", definitions, "-o", "example.html", cwd=work)
     run(executable, "export-bpmn", model, "--definitions", "shipping", "-o", "shipping.bpmn", cwd=work)
     run(executable, "render-bpmn", "shipping.bpmn", "-o", "shipping.svg", cwd=work)
     run(executable, "export-uml", model, "-o", "model.xmi", cwd=work)
@@ -95,6 +96,7 @@ def smoke(executable, work, version):
 
 def build(version, rid, pack, temp, output):
     output.mkdir(parents=True, exist_ok=True)
+    run("dotnet", "run", "-c", "Release", "--project", "tests/Specifications", "--", "examples/order-management")
     options = ["--configuration", "Release", f"-p:Version={version}"]
     if pack:
         run("dotnet", "pack", PROJECT, *options, "--output", temp / "packages")

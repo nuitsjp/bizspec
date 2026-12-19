@@ -7,7 +7,10 @@ public sealed record ScenarioFlowAnalysis(
     IReadOnlyList<(string First, string Second)> CausalPairs,
     IReadOnlyList<string> EndNodes,
     string? Outcome,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors)
+{
+    internal IReadOnlyList<(int From, int To)> Causes { get; init; } = [];
+}
 
 internal sealed class ServiceFlowGraph
 {
@@ -128,9 +131,10 @@ public static class ScenarioFlowAnalyzer
         }
         if (errors.Count > 0) return new([], [], [], null, errors);
 
-        var result = BusinessFlowSimulator.Simulate(scenario, graph);
+        List<(int From, int To)> causes = [];
+        var result = BusinessFlowSimulator.Simulate(scenario, graph, causes);
         return result.Errors.Count == 0
-            ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors)
+            ? new(result.ExecutedTransitions, result.CausalPairs, result.EndNodes, null, result.Errors) { Causes = causes }
             : new([], [], [], null, result.Errors);
     }
 

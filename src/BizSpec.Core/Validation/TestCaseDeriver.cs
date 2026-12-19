@@ -107,6 +107,15 @@ internal static class TestCaseDeriver
             };
         }
 
+        if (scenario is BusinessScenario { Evidence.Count: > 0 } businessScenario)
+            behavior = new
+            {
+                Flow = behavior,
+                Evidence = businessScenario.Evidence.OrderBy(e => e.End, StringComparer.Ordinal)
+                    .ThenBy(e => e.Condition, StringComparer.Ordinal).ThenBy(e => e.Transition, StringComparer.Ordinal)
+                    .ThenBy(e => e.Occurrence).ThenBy(e => e.Check, StringComparer.Ordinal),
+            };
+
         var content = JsonSerializer.SerializeToUtf8Bytes(new
         {
             Preconditions = Ordered(preconditions),
@@ -133,6 +142,9 @@ internal static class TestCaseDeriver
                 Outcome = OutcomeContract(task.Outcomes.FirstOrDefault(outcome => outcome.Id == rule.Outcome)),
             }
             : null;
+
+    private static IEnumerable<Postcondition> Ordered(IEnumerable<Postcondition> conditions) =>
+        conditions.OrderBy(condition => condition.Id, StringComparer.Ordinal);
 
     private static IEnumerable<string> Ordered(IEnumerable<string> values) => values.Order(StringComparer.Ordinal);
 
@@ -165,7 +177,7 @@ internal static class TestCaseDeriver
         SystemUseCase? RefinedSuc,
         string WorkLabel,
         string OutcomeLabel,
-        IReadOnlyList<string> Postconditions,
+        IReadOnlyList<Postcondition> Postconditions,
         string NextNodeLabel,
         string ResponseAndPostconditions);
 
@@ -215,12 +227,12 @@ internal static class TestCaseDeriver
             var postconditions = outcome?.Postconditions ?? [];
 
             var responses = new List<string>();
-            responses.AddRange(postconditions);
+            responses.AddRange(postconditions.Select(p => p.Text));
             var nextLabel = FormatNode(tr.To);
             if (graph.Nodes.TryGetValue(tr.To, out var toNode) && toNode.Kind == "end")
             {
                 responses.Add($"終了：{nextLabel}");
-                responses.AddRange(toNode.Postconditions);
+                responses.AddRange(toNode.Postconditions.Select(p => p.Text));
             }
             else
             {
@@ -356,7 +368,7 @@ internal static class TestCaseDeriver
         var name = outcome?.Name ?? fallbackOutcomeId;
         var head = $"作業結果「{name}」";
         if (outcome is null || outcome.Postconditions.Count == 0) return head;
-        return $"{head}\n事後条件：{string.Join("／", outcome.Postconditions)}";
+        return $"{head}\n事後条件：{string.Join("／", outcome.Postconditions.Select(p => p.Text))}";
     }
 
     private static string FormatBusinessEnding(IReadOnlyList<string> endIds, Dictionary<string, BusinessNode> nodes)
@@ -369,7 +381,7 @@ internal static class TestCaseDeriver
             lines.Add(name);
             if (end.Postconditions.Count > 0)
             {
-                lines.Add($"事後条件：{string.Join("／", end.Postconditions)}");
+                lines.Add($"事後条件：{string.Join("／", end.Postconditions.Select(p => p.Text))}");
             }
         }
         return string.Join("\n", lines);

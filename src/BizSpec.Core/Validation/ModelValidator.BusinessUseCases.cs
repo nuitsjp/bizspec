@@ -56,6 +56,7 @@ public sealed partial class ModelValidator
                 Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"節点 ID '{node.Id}' が重複しています。");
                 continue;
             }
+            ValidatePostconditions(node.Postconditions, buc.SourceFile, $"node:{node.Id}", diagnostics);
             if (!ValidBucNodeKinds.Contains(node.Kind))
             {
                 Error(diagnostics, buc.SourceFile, $"node:{node.Id}", $"節点種別 '{node.Kind}' は無効です。");
@@ -237,6 +238,39 @@ public sealed partial class ModelValidator
             if (sim.Errors.Count == 0)
             {
                 foreach (var pair in sim.CausalPairs) coveredPairs.Add(pair);
+                // A check must be on a branch that actually leads to the specified end.
+                var causes = sc.Evidence.Count == 0 ? null : sim.Causes.ToLookup(pair => pair.To, pair => pair.From);
+                bool LeadsToEnd(ConditionEvidence link)
+                {
+                    var index = Enumerable.Range(0, sc.Path.Count).Where(i => sc.Path[i] == link.Transition)
+                        .Skip(link.Occurrence - 1).FirstOrDefault(-1);
+                    if (index < 0) return false;
+                    var pending = new Stack<int>(Enumerable.Range(index, sc.Path.Count - index)
+                        .Where(i => transitions[sc.Path[i]].To == link.End));
+                    var seen = new HashSet<int>();
+                    while (pending.TryPop(out var i))
+                    {
+                        if (!seen.Add(i)) continue;
+                        if (i == index) return true;
+                        foreach (var previous in causes![i])
+                            if (previous >= index) pending.Push(previous);
+                    }
+                    return false;
+                }
+                foreach (var link in sc.Evidence)
+                {
+                    if (!sim.EndNodes.Contains(link.End) || !nodes.TryGetValue(link.End, out var end)
+                        || !end.Postconditions.Any(p => p.Id == link.Condition)
+                        || link.Occurrence < 1 || !LeadsToEnd(link)
+                        || !transitions.TryGetValue(link.Transition, out var edge)
+                        || !nodes.TryGetValue(edge.From, out var source) || source.Task is null
+                        || !tasks.TryGetValue(source.Task, out var task)
+                        || !(link.Check.StartsWith("end/", StringComparison.Ordinal)
+                            ? end.Terminate && edge.To == link.End && link.Check == "end/" + link.Condition
+                            : task.Outcomes.Any(o => o.Id == edge.Outcome && o.Postconditions.Any(p => p.Id == link.Check))))
+                        Error(diagnostics, buc.SourceFile, $"scenario:{sc.Id}",
+                            $"事後条件 {link.End}/{link.Condition} の確認先 {link.Transition}（{link.Occurrence}回目）/{link.Check} が経路と一致しません。");
+                }
             }
             foreach (var err in sim.Errors)
             {

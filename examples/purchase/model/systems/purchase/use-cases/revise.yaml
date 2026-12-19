@@ -1,0 +1,17 @@
+id: revise
+kind: user
+refines: revise
+ui: desktop
+name: 金額を修正して再申請する
+scope: [mine, correct, resubmit, return-menu]
+entry: mine
+scenarios:
+  - id: f-07
+    name: 金額を修正して再申請する
+    outcome: pending
+    path: [mine, correct, resubmit, return-menu]
+    inputs:
+      - transition: resubmit
+        values:
+          - { item: amount, value: 35800 }
+    expected: 同じ申請番号で修正後の金額が承認待ちになる。

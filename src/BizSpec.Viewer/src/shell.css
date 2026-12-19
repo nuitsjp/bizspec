@@ -117,7 +117,13 @@ tbody tr:hover {background:#f8fbfc}
 .diagram-controls {flex-wrap:wrap}
 .diagram-controls button {font-size:13px;padding:4px 9px}
 .diagram-viewport {overscroll-behavior-x:contain}
-.metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:20px 0 24px}
+[data-evidence] {color:var(--accent);border:1px solid var(--line);background:white;border-radius:5px;padding:2px 8px;cursor:pointer}
+[data-evidence]:hover {background:var(--accent-soft)}
+.evidence-dialog {border:0;border-radius:10px;padding:12px;max-width:96vw}
+.evidence-dialog::backdrop {background:rgb(10 24 45 / 65%)}
+.evidence-dialog button {display:block;margin:0 0 8px auto;cursor:pointer}
+.evidence-dialog :is(img,video) {display:block;max-width:90vw;max-height:80vh}
+.metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:14px;margin:20px 0 24px}
 .coverage-strip {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--line);background:var(--line);border-radius:10px;gap:1px;overflow:hidden;margin:-8px 0 22px}
 .coverage-strip a {display:flex;flex-direction:column;gap:3px;background:white;padding:10px 14px;color:var(--muted);font-size:13px}
 .coverage-strip strong {color:var(--tone);font-variant-numeric:tabular-nums;font-size:16px}

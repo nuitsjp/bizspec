@@ -7,6 +7,7 @@ namespace BizSpec.Document;
 internal sealed class ViewerDocument(string sidebar, string toolbar, IReadOnlyDictionary<string, string>? versions)
 {
     private readonly string _sidebar = sidebar;
+    internal string[] Evidence { get; set; } = [];
     private sealed record Page(string Attributes, string Body, string? Section);
     private readonly Dictionary<string, Page> _pages = new(StringComparer.Ordinal);
 
@@ -43,6 +44,12 @@ internal sealed class ViewerDocument(string sidebar, string toolbar, IReadOnlyDi
     {
         if (versions is not null)
             yield return $"<span hidden data-file-versions=\"{SvgHelper.Esc(JsonSerializer.Serialize(versions))}\"></span>";
+        if (previous is null ? versions is not null || Evidence.Length != 0 : !previous.Evidence.SequenceEqual(Evidence))
+        {
+            yield return "<div hidden data-evidence-library>";
+            foreach (var template in Evidence) yield return template;
+            yield return "</div>";
+        }
         if (previous?._sidebar != _sidebar) yield return _sidebar;
         if (previous is null) yield return toolbar;
         yield return "<main class=\"content-area\" tabindex=\"-1\">";

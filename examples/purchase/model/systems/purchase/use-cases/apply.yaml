@@ -1,0 +1,51 @@
+id: apply
+kind: user
+refines: apply
+ui: desktop
+name: 新規申請を提出する
+scope: [mine, new, submit, invalid, return-menu]
+entry: mine
+scenarios:
+  - id: f-01
+    name: 新規申請を提出する
+    outcome: pending
+    path: [mine, new, submit, return-menu]
+    inputs:
+      - transition: submit
+        values:
+          - { item: item, value: "27インチ 液晶モニター" }
+          - { item: amount, value: 38500 }
+          - { item: purpose, value: 会議室で資料を共有するため }
+    expected: 申請番号が発行され、承認待ちになる。
+  - id: f-02
+    name: 品名の未入力を検出する
+    outcome: pending
+    path: [mine, new, invalid, submit, return-menu]
+    inputs:
+      - transition: invalid
+        values:
+          - { item: item, value: "", violates: item-required }
+          - { item: amount, value: 38500 }
+          - { item: purpose, value: 会議室で資料を共有するため }
+      - transition: submit
+        values:
+          - { item: item, value: "27インチ 液晶モニター" }
+          - { item: amount, value: 38500 }
+          - { item: purpose, value: 会議室で資料を共有するため }
+    expected: 品名の必須エラーが表示され、品名を補うと申請できる。
+  - id: f-03
+    name: 金額の下限を確認する
+    outcome: pending
+    path: [mine, new, invalid, submit, return-menu]
+    inputs:
+      - transition: invalid
+        values:
+          - { item: item, value: "27インチ 液晶モニター" }
+          - { item: amount, value: 0, violates: positive }
+          - { item: purpose, value: 会議室で資料を共有するため }
+      - transition: submit
+        values:
+          - { item: item, value: "27インチ 液晶モニター" }
+          - { item: amount, value: 1 }
+          - { item: purpose, value: 会議室で資料を共有するため }
+    expected: 0円では申請できず、1円に直すと申請できる。

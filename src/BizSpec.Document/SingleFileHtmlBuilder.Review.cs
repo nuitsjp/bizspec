@@ -101,6 +101,9 @@ public sealed partial class SingleFileHtmlBuilder
         Metric("/tests", "シナリオ", $"{review.Scenarios} 件", $"業務 {review.Scenarios - systemCases} 件 · システム {systemCases} 件", "");
         Metric("/review?anchor=uncovered", "通常検査で未確認", review.Product.TotalTransitions == 0 && open == 0 ? "評価対象なし" : $"{open} 件",
             $"対象外 {review.Excluded.Count} 件 · 省略 {review.Omissions.Count} 件", review.Complete ? "good" : "attention");
+        if (ctx.Analysis.Concrete is { } concrete)
+            Metric("/review?anchor=concrete", "具体的なテスト仕様", $"{concrete.Covered}/{concrete.Cases.Count} 件",
+                $"未作成・確認漏れ {concrete.Cases.Count - concrete.Covered} 件", concrete.Complete ? "good" : "attention");
         if (results is null) Metric("/tests", "実テスト", "結果未取込", "テスト仕様を確認", "neutral");
         else Metric("/tests?anchor=executions", "実テスト",
             results.Expected.Count == 0 ? "対象なし" : $"{results.Passed.Count} / {results.Expected.Count} 件合格",
@@ -109,9 +112,11 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append(RenderCoverageStrip(ctx, review));
         if (ctx.Changes is { } changes)
             sb.Append($"<a class=\"change-link\" href=\"#/review?anchor=changes\"><strong>前版からの変更</strong><span>{ChangeSummary(changes)}</span><span aria-hidden=\"true\">→</span></a>");
-        if (warnings > 0 || !review.Complete || results is { IsSuccess: false })
+        if (warnings > 0 || !review.Complete || results is { IsSuccess: false } || ctx.Analysis.Concrete is { Complete: false })
         {
             sb.Append("<div class=\"review-callout\"><a href=\"#/review\">確認が必要な事項を見る →</a>");
+            if (ctx.Analysis.Concrete is { Complete: false } gaps)
+                sb.Append($"<p><a href=\"#/review?anchor=concrete\">具体的なテスト仕様に未作成・確認漏れが {gaps.Cases.Count - gaps.Covered} 件あります。</a></p>");
             if (open > 0) sb.Append($"<p>{IssueLink(review.Uncovered[0])} に未確認の項目があります。</p>");
             if (results is not null)
             {
@@ -205,11 +210,22 @@ public sealed partial class SingleFileHtmlBuilder
         var sb = new StringBuilder("<header class=\"hero\"><h1>確認事項</h1><nav class=\"review-links\" aria-label=\"確認事項の目次\">");
         if (ctx.Results is { } results && (ctx.Executions.Values.Any(e => e.Tone != "good") || results.Unexpected.Count > 0))
             sb.Append("<a href=\"#/review?anchor=executions\">実テストの問題</a>");
+        if (ctx.Analysis.Concrete is { } tests)
+            sb.Append($"<a href=\"#/review?anchor=concrete\">具体的なテスト仕様 · 未作成・確認漏れ {tests.Cases.Count - tests.Covered} 件</a>");
         if (ctx.Changes is not null) sb.Append("<a href=\"#/review?anchor=changes\">前版からの変更</a>");
         if (ctx.Analysis.Diagnostics.Count != 0) sb.Append("<a href=\"#/review?anchor=diagnostics\">構造検証の指摘</a>");
         sb.Append($"<a href=\"#/review?anchor=uncovered\">通常検査で未確認 {review.Uncovered.Count} 件</a>");
         sb.Append($"<a href=\"#/review?anchor=prime-paths\">長い経路 · {PrimeStatus(ctx.Paths)}</a>");
         sb.Append("<a href=\"#/review?anchor=exclusions\">対象外・省略理由</a></nav></header>");
+        if (ctx.Analysis.Concrete is { } concrete)
+        {
+            sb.Append($"<h2 data-anchor=\"concrete\">具体化済み {concrete.Covered}/{concrete.Cases.Count} 件</h2>");
+            var gaps = concrete.Cases.Values.Where(c => c.Missing.Length != 0).Select(c => new[]
+            {
+                $"<a href=\"{TestLink(c.Id)}\">{Esc(c.Id)}</a>", c.Status, string.Join("<br>", c.Missing.Select(Esc))
+            }).ToList();
+            if (gaps.Count != 0) sb.Append(RenderTable(["ケース", "状態", "不足している確認"], gaps));
+        }
         sb.Append(RenderExecutions(ctx, issuesOnly: true));
         if (ctx.Changes is { } changes) sb.Append(RenderChanges(ctx, changes));
         var diagnostics = ctx.Analysis.Diagnostics.Select(d =>

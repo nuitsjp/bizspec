@@ -85,6 +85,15 @@ public sealed partial class ModelValidator
         return actors;
     }
 
+    private static void ValidatePostconditions(List<Postcondition> conditions, string file, string element,
+        List<Diagnostic> diagnostics)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var condition in conditions)
+            if (string.IsNullOrWhiteSpace(condition.Id) || !ids.Add(condition.Id))
+                Error(diagnostics, file, element, $"事後条件 ID '{condition.Id}' が空または重複しています。");
+    }
+
     private static void Error(List<Diagnostic> diagnostics, string file, string element, string message) =>
         diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, file, element, message));
 }

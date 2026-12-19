@@ -19,26 +19,33 @@ nodes:
     kind: end
     name: 出荷完了
     postconditions:
-      - 商品が顧客へ発送され、出荷指示に出荷日が記録されている
+      - id: pc-1
+        text: 商品が顧客へ発送され、出荷指示に出荷日が記録されている
   - id: end-cancelled
     kind: end
     name: 登録中止
     postconditions:
-      - 受注は登録されず処理が終わっている
+      - id: pc-1
+        text: 受注は登録されず処理が終わっている
   - id: end-rejected
     kind: end
     name: 与信却下
     postconditions:
-      - 与信却下により受注処理が終了している
+      - id: pc-1
+        text: 与信却下により受注処理が終了している
   - id: end-shortage
     kind: end
     name: 在庫不足
     terminate: true
     postconditions:
-      - 在庫不足により受注処理が全体終了している
-      - 受注の処理状態が在庫不足になっている
-      - 出荷に進まず、処理中の帳票準備があれば中止している
-      - 営業担当へ在庫不足通知が届いている
+      - id: pc-1
+        text: 在庫不足により受注処理が全体終了している
+      - id: pc-2
+        text: 受注の処理状態が在庫不足になっている
+      - id: pc-3
+        text: 出荷に進まず、処理中の帳票準備があれば中止している
+      - id: pc-4
+        text: 営業担当へ在庫不足通知が届いている
 
 transitions:
   - { id: t-start, from: start, to: n-register }
@@ -66,6 +73,8 @@ scenarios:
     rules:
       - { task: credit-check, rule: r1 }
     path: [t-start, t-registered, t-credit-approved, t-fork-allocate, t-fork-invoice, t-stock-allocated, t-invoice-prepared, t-join-ship, t-shipped]
+    evidence:
+      - { end: end-shipped, condition: pc-1, transition: t-shipped, occurrence: 1, check: pc-1 }
     expected: 自動承認のあと在庫引当と帳票準備が合流し、出荷が完了する。
 
   - id: happy-manual-approved
@@ -76,6 +85,8 @@ scenarios:
     rules:
       - { task: credit-check, rule: r2 }
     path: [t-start, t-registered, t-credit-approval, t-approval-approved, t-fork-allocate, t-fork-invoice, t-stock-allocated, t-invoice-prepared, t-join-ship, t-shipped]
+    evidence:
+      - { end: end-shipped, condition: pc-1, transition: t-shipped, occurrence: 1, check: pc-1 }
     expected: 上長承認のあと在庫引当と帳票準備が合流し、出荷が完了する。
 
   - id: manual-approval-rejected
@@ -86,6 +97,8 @@ scenarios:
     rules:
       - { task: credit-check, rule: r4 }
     path: [t-start, t-registered, t-credit-approval, t-approval-rejected]
+    evidence:
+      - { end: end-rejected, condition: pc-1, transition: t-approval-rejected, occurrence: 1, check: pc-1 }
     expected: 上長審査の却下により与信却下で終了する。
 
   - id: auto-credit-rejected
@@ -96,6 +109,8 @@ scenarios:
     rules:
       - { task: credit-check, rule: r5 }
     path: [t-start, t-registered, t-credit-rejected]
+    evidence:
+      - { end: end-rejected, condition: pc-1, transition: t-credit-rejected, occurrence: 1, check: pc-1 }
     expected: 自動与信審査の却下により与信却下で終了する。
 
   - id: stock-shortage-terminate
@@ -107,6 +122,11 @@ scenarios:
     rules:
       - { task: credit-check, rule: r1 }
     path: [t-start, t-registered, t-credit-approved, t-fork-allocate, t-fork-invoice, t-stock-shortage]
+    evidence:
+      - { end: end-shortage, condition: pc-1, transition: t-stock-shortage, occurrence: 1, check: end/pc-1 }
+      - { end: end-shortage, condition: pc-2, transition: t-stock-shortage, occurrence: 1, check: pc-1 }
+      - { end: end-shortage, condition: pc-3, transition: t-stock-shortage, occurrence: 1, check: end/pc-3 }
+      - { end: end-shortage, condition: pc-4, transition: t-stock-shortage, occurrence: 1, check: pc-2 }
     expected: 受注を在庫不足として記録し、営業担当に通知する。帳票準備の完了を待たずに受注処理を終了し、出荷しない。
 
   - id: shortage-after-approval
@@ -119,6 +139,11 @@ scenarios:
     rules:
       - { task: credit-check, rule: r2 }
     path: [t-start, t-registered, t-credit-approval, t-approval-approved, t-fork-allocate, t-fork-invoice, t-stock-shortage]
+    evidence:
+      - { end: end-shortage, condition: pc-1, transition: t-stock-shortage, occurrence: 1, check: end/pc-1 }
+      - { end: end-shortage, condition: pc-2, transition: t-stock-shortage, occurrence: 1, check: pc-1 }
+      - { end: end-shortage, condition: pc-3, transition: t-stock-shortage, occurrence: 1, check: end/pc-3 }
+      - { end: end-shortage, condition: pc-4, transition: t-stock-shortage, occurrence: 1, check: pc-2 }
     expected: 受注を在庫不足として記録し、営業担当に通知する。準備中の納品書と請求書の作成を中止し、商品を出荷せずに受注処理を終了する。
 
   - id: register-cancelled
@@ -127,4 +152,6 @@ scenarios:
     preconditions:
       - 受注登録画面を開いている
     path: [t-start, t-cancelled]
+    evidence:
+      - { end: end-cancelled, condition: pc-1, transition: t-cancelled, occurrence: 1, check: pc-1 }
     expected: 受注は保存されず登録中止で終了する。

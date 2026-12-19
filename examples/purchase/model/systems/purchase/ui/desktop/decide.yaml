@@ -1,0 +1,12 @@
+id: decide
+items:
+  - id: reason
+    name: 差し戻し理由
+    kind: input
+    required: true
+    validations:
+      - { id: reason-required, rule: 差し戻すときは必須, message: missing-reason }
+  - { id: accept, name: 承認する, kind: action, submits: false, transitions: [approve] }
+  - { id: reject, name: 差し戻す, kind: action, submits: true, transitions: [return, missing] }
+messages:
+  - { id: missing-reason, text: 差し戻し理由を入力してください。, condition: 理由が空欄のまま差し戻す }

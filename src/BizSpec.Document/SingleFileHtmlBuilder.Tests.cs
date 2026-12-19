@@ -20,6 +20,8 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<p>構造検証　エラー {diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error)} 件、警告 {diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning)} 件、情報 {diagnostics.Count(d => d.Severity == DiagnosticSeverity.Info)} 件</p>");
         sb.Append("</header><section class=\"section\">");
         sb.Append(ctx.Results is null ? "<p class=\"note\">実テストの結果は取り込まれていません。</p>" : RenderExecutions(ctx, issuesOnly: false));
+        if (ctx.Analysis.Concrete is { } concrete)
+            sb.Append($"<p><a href=\"#/review?anchor=concrete\">具体化済み {concrete.Covered}/{concrete.Cases.Count} 件</a></p>");
         sb.Append("<h2>全体の網羅状況</h2>");
         if (review.Scenarios == 0)
             sb.Append("<p class=\"note\">テストケースがありません。シナリオを追加してください。</p>");
@@ -166,7 +168,10 @@ public sealed partial class SingleFileHtmlBuilder
             }
             sb.Append("<dl class=\"facts\">");
             sb.Append($"<dt>期待結果</dt><dd>{(string.IsNullOrWhiteSpace(sc.Expected) ? "—" : SvgHelper.Esc(sc.Expected))}</dd>");
-            sb.Append($"<dt>終わり方</dt><dd>{ending}</dd></dl></div>");
+            sb.Append($"<dt>終わり方</dt><dd>{ending}</dd></dl>");
+            if (ctx.Analysis.Concrete is { } concrete)
+                RenderConcrete(sb, ctx, test, concrete.Cases[test.Id]);
+            sb.Append("</div>");
         }
         sb.Append("</section>");
         return (header, sb.ToString());

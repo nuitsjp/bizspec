@@ -9,7 +9,7 @@ public sealed partial class SingleFileHtmlBuilder
 {
     private static string ChangeSummary(ModelChanges changes) =>
         $"判断規則 {changes.Rules.Count} 件、テストケース {changes.Tests.Count} 件、対象外・省略理由 {changes.Reasons.Count} 件" +
-        (changes.Impacts.Count > 0 ? $"、入力・条件・結果 {changes.Impacts.Count} 件" : "") +
+        (changes.Impacts.Count > 0 ? $"、入力・条件・結果・確認先 {changes.Impacts.Count} 件" : "") +
         (changes.Inventory.HasRemovals ? " · 前版からの削除あり" :
             changes.Inventory.Groups.Any(g => g.Added.Length > 0) ? " · ファイルまたはIDの追加あり" : "");
 
@@ -85,7 +85,7 @@ public sealed partial class SingleFileHtmlBuilder
 
         if (changes.Impacts.Count > 0)
         {
-            sb.Append("<h3>入力項目・事前条件・結果の変更</h3>");
+            sb.Append("<h3>入力項目・事前条件・結果・確認先の変更</h3>");
             sb.Append("<p class=\"note\">関連する業務とシステムの仕様を示します。テストは変更箇所を使い、実行内容が変わったものに絞っています。</p>");
             foreach (var impact in changes.Impacts)
             {

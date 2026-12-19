@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BizSpec.Yaml.Loading;
 using BizSpec.Yaml.Editing;
 using BizSpec.Core.Validation;
@@ -53,6 +54,73 @@ public sealed partial class BizSpecDevServer
             }
         }
         return true;
+    }
+
+    private ValidationResult LoadTests(ValidationResult result, bool retryIo = false)
+    {
+        if (!result.IsValid) return result;
+        try
+        {
+            ConcreteResults.ForDisplay(result.Analysis!, _definitions, _results);
+            return result;
+        }
+        catch (Exception ex) when (ex is IOException && !retryIo || ex is FileNotFoundException or
+            DirectoryNotFoundException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException or JsonException or InvalidDataException)
+        {
+            var file = result.Analysis!.Concrete == null ? _definitions : _results;
+            return new ValidationResult(result.Model,
+                [.. result.Diagnostics, new Diagnostic(DiagnosticSeverity.Error, file ?? "", "", $"テストの読み込みに失敗しました。{ex.Message}")],
+                result.Analysis);
+        }
+    }
+
+    private void WatchTests(ValidationResult result)
+    {
+        HashSet<string> files = [.. result.Analysis?.Concrete?.ResultFiles ?? []];
+        if (_definitions != null) files.Add(_definitions);
+        if (_results != null) files.Add(_results);
+        // A partial read may stop before the rest of the records have been discovered.
+        if (!result.IsValid) files.UnionWith(_testWatchTargets);
+        HashSet<string> targets = [];
+        foreach (var file in files)
+        {
+            // Watch the next path component until the output directory exists.
+            var target = file;
+            while (Path.GetDirectoryName(target) is { } parent)
+            {
+                if (Directory.Exists(parent))
+                {
+                    targets.Add(target);
+                    break;
+                }
+                target = parent;
+            }
+        }
+        if (_testWatchTargets.SetEquals(targets)) return;
+
+        void Changed(object sender, EventArgs e)
+        {
+            Volatile.Write(ref _forceWatcherReload, 1);
+            ScheduleReload();
+        }
+
+        foreach (var watcher in _testWatchers) watcher.Dispose();
+        _testWatchers.Clear();
+        foreach (var group in targets.GroupBy(file => Path.GetDirectoryName(file)!))
+        {
+            var watcher = new FileSystemWatcher(group.Key);
+            foreach (var file in group) watcher.Filters.Add(Path.GetFileName(file));
+            watcher.Changed += Changed;
+            watcher.Created += Changed;
+            watcher.Deleted += Changed;
+            watcher.Renamed += Changed;
+            watcher.Error += Changed;
+            watcher.EnableRaisingEvents = true;
+            _testWatchers.Add(watcher);
+        }
+        _testWatchTargets = targets;
+        if (!result.IsValid) ScheduleReload();
     }
 
     private void StartFileWatcher()
@@ -149,6 +217,7 @@ public sealed partial class BizSpecDevServer
         try
         {
             next = YamlModelValidator.LoadAndValidate(_modelDir, rethrowIoErrors: true);
+            next = LoadTests(next, retryIo: _ioRetryCount < MaxIoRetries);
             _ioRetryCount = 0;
         }
         catch (IOException ex)

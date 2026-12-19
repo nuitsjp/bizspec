@@ -106,7 +106,8 @@ outcomes:                             # 1件以上必須
   - id: <outcome-id>
     name: <作業結果名>
     postconditions:                   # 省略可（システムユースケースとテスト仕様へ自動反映。ADR-62）
-      - <事後条件>
+      - id: <同じ作業結果の中で一意のID>
+        text: <事後条件>
 process:                              # 省略可（kind: manual のみ指定可。独立 BPMN プロセス。ADR-69）
   nodes:                              # 2件以上必須（start / end / action / decision / merge。end の outcome は親 outcomes と 1 対 1）
     - id: <node-id>
@@ -151,7 +152,8 @@ nodes:
     name: <終点名>                    # kind: end のとき必須、それ以外は不可
     terminate: true | false           # kind: end のとき任意（true で BPMN 終了イベント・全体終了。ADR-65）、それ以外は不可
     postconditions:                   # kind: end のとき任意、それ以外は不可
-      - <事後条件>
+      - id: <同じ終点の中で一意のID>
+        text: <事後条件>
 
 transitions:
   - id: <transition-id>
@@ -174,8 +176,26 @@ scenarios:                            # 省略可
       - task: <task-id>
         rule: <rule-id>
     path: [<transition-id>, ...]      # 静的モデル上で連続する遷移 ID 列（1件以上必須、手順表を自動導出）
+    evidence:
+      - end: <終点ID>
+        condition: <終点の事後条件ID>
+        transition: <作業から出る遷移ID>
+        occurrence: 1                 # この遷移が経路に現れる回数を1から数える
+        check: <作業結果の事後条件ID>
     expected: <期待結果>              # 省略可
 ```
+
+業務の終点に事後条件があるときは、各条件をどの作業結果で確かめるかを `evidence` に書きます。同じ条件に複数の確認先を指定した場合は、すべての確認が必要です。未記入の条件は具体化の検査で不足として示します。経路に存在しない遷移や出現回数、未定義の条件を指定すると構造エラーになります。
+
+在庫不足のように並行作業を中止して業務全体が終わる場合、その場で初めて確認できる条件があります。`terminate: true` の終点に直接入る作業の遷移では、`check` に `end/` と終点の事後条件 ID を書けます。例えば次の2行で、受注の処理状態と帳票準備の中止を分けて確認します。
+
+```yaml
+evidence:
+  - { end: end-shortage, condition: pc-2, transition: t-stock-shortage, occurrence: 1, check: pc-1 }
+  - { end: end-shortage, condition: pc-3, transition: t-stock-shortage, occurrence: 1, check: end/pc-3 }
+```
+
+1行目は在庫引当の作業結果にある `pc-1` を参照します。2行目は業務の終点にある `pc-3` を直接確認します。具体テストではそれぞれの手順に `post/pc-1` と `end/pc-3` を指定します。[受注管理の記述例](../examples/order-management/business/use-cases/order-fulfillment.yaml)
 
 ### `business/bpmn/<definition-id>.yaml`
 

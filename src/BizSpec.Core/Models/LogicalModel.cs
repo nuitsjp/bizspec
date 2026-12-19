@@ -205,11 +205,17 @@ public sealed class TaskObjectRef
     public List<string> Access { get; set; } = [];
 }
 
+public sealed class Postcondition
+{
+    public string Id { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
 public sealed class TaskOutcome
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
-    public List<string> Postconditions { get; set; } = [];
+    public List<Postcondition> Postconditions { get; set; } = [];
 }
 
 /// <summary>作業の分岐根拠を表す判断規則（決定表）（ADR-64）。</summary>
@@ -259,7 +265,7 @@ public sealed class BusinessNode
     public string Kind { get; set; } = ""; // start | end | fork | join | task
     public string? Task { get; set; }
     public string? Name { get; set; }
-    public List<string> Postconditions { get; set; } = [];
+    public List<Postcondition> Postconditions { get; set; } = [];
     /// <summary>並行分岐の他枝も含めて業務全体を終了する停止終点（BPMN停止終了イベント）（ADR-65）。</summary>
     public bool Terminate { get; set; }
 }
@@ -288,8 +294,19 @@ public abstract class Scenario
     public string Expected { get; set; } = "";
 }
 
+public sealed class ConditionEvidence
+{
+    public string End { get; set; } = "";
+    public string Condition { get; set; } = "";
+    public string Transition { get; set; } = "";
+    public int Occurrence { get; set; }
+    public string Check { get; set; } = "";
+    [JsonIgnore] public string Key => Check.StartsWith("end/", StringComparison.Ordinal) ? Check : "post/" + Check;
+}
+
 public sealed class BusinessScenario : Scenario
 {
+    public List<ConditionEvidence> Evidence { get; set; } = [];
     public List<BusinessScenarioRuleRef> Rules { get; set; } = [];
 }
 

@@ -14,12 +14,15 @@ outcomes:
   - id: completed
     name: 詳細化完了
     postconditions:
-      - 対象範囲のシステムレイヤーが構造検証に合格し、ライブ UI 上で UML 図と網羅状況の確認が終わっている
+      - id: pc-1
+        text: 対象範囲のシステムレイヤーが構造検証に合格し、ライブ UI 上で UML 図と網羅状況の確認が終わっている
   - id: revisit-business
     name: ビジネス見直し
     postconditions:
-      - システム詳細化の過程で見つかった業務フローや作業定義の不備が把握され、ビジネスレイヤーの見直しへ戻る
+      - id: pc-1
+        text: システム詳細化の過程で見つかった業務フローや作業定義の不備が把握され、ビジネスレイヤーの見直しへ戻る
   - id: cancelled
     name: 中止
     postconditions:
-      - 今回のシステム詳細化・更新作業を取りやめている
+      - id: pc-1
+        text: 今回のシステム詳細化・更新作業を取りやめている

@@ -1,0 +1,10 @@
+id: revise
+name: 金額を修正して再申請する
+kind: user
+actor: applicant
+outcomes:
+  - id: pending
+    name: 承認待ち
+    postconditions:
+      - id: resubmitted
+        text: 同じ番号の申請が修正後の金額で承認待ちになっている

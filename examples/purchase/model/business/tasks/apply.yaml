@@ -1,0 +1,10 @@
+id: apply
+name: 新規申請を提出する
+kind: user
+actor: applicant
+outcomes:
+  - id: pending
+    name: 承認待ち
+    postconditions:
+      - id: issued
+        text: 申請番号が発行され、申請が承認待ちになっている

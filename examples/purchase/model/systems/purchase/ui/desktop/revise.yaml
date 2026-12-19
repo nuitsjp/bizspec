@@ -1,0 +1,4 @@
+id: revise
+items:
+  - { id: amount, name: 金額, kind: input, type: 整数, required: true }
+  - { id: send, name: 再申請する, kind: action, submits: true, transitions: [resubmit] }

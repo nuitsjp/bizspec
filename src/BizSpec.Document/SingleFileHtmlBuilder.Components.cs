@@ -509,6 +509,13 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
+    private static string RenderPostconditions(IReadOnlyList<Postcondition> conditions, string file, string[] path, bool isDevMode)
+    {
+        string Render(Postcondition p) => Editable(p.Text, file, [.. path, $"id={p.Id}", "text"], isDevMode);
+        if (conditions.Count == 1) return Render(conditions[0]);
+        return "<ul class=\"plain\">" + string.Concat(conditions.Select(p => $"<li>{Render(p)}</li>")) + "</ul>";
+    }
+
     private static string RenderEditableList(IReadOnlyList<string> items, string file, string[] basePath, bool isDevMode)
     {
         if (items.Count == 0) return "—";

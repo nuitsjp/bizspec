@@ -71,6 +71,7 @@ public sealed partial class ModelValidator
             var outcomeIds = new HashSet<string>(task.Outcomes.Count, StringComparer.Ordinal);
             foreach (var oc in task.Outcomes)
             {
+                ValidatePostconditions(oc.Postconditions, task.SourceFile, $"outcomes:{oc.Id}", diagnostics);
                 if (string.IsNullOrWhiteSpace(oc.Id) || !outcomeIds.Add(oc.Id))
                 {
                     Error(diagnostics, task.SourceFile, $"outcomes:{oc.Id}", $"作業結果 ID '{oc.Id}' が空または重複しています。");

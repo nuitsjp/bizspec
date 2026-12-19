@@ -16,4 +16,5 @@ outcomes:
   - id: prepared
     name: 準備完了
     postconditions:
-      - 出荷帳票（納品書と請求書）が準備されている
+      - id: pc-1
+        text: 出荷帳票（納品書と請求書）が準備されている

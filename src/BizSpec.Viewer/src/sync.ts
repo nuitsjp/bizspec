@@ -145,6 +145,11 @@ function updatePages(snapshot: Snapshot) {
   const fresh = incoming.querySelector<HTMLElement>("[data-file-versions]")!;
   versions = JSON.parse(fresh.dataset.fileVersions!);
   version().replaceWith(fresh);
+  const library = incoming.querySelector("[data-evidence-library]");
+  if (library) {
+    app.querySelector("[data-evidence-library]")?.remove();
+    app.append(library);
+  }
   const sidebar = incoming.querySelector<HTMLElement>(".sidebar");
   if (sidebar) {
     const old = app.querySelector<HTMLElement>(".sidebar")!;

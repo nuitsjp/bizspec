@@ -9,6 +9,7 @@ namespace BizSpec.Core.Validation;
 /// </summary>
 internal sealed class ModelAnalysisContext
 {
+    public ConcreteReview? Concrete { get; set; }
     public BizSpecModel Model { get; }
     private readonly Dictionary<BpmnModel, BpmnDocument> _bpmnDocuments = new();
 

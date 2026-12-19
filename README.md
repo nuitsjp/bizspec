@@ -7,13 +7,13 @@ bizspecは、業務の流れをYAMLに書き、シナリオで確かめた範囲
 .NET 10 SDK と Node.js 24 を用意し、このリポジトリーのルートで次のコマンドを実行します。
 
 ```bash
-dotnet run --project src/BizSpec.Cli -- validate examples/order-management --strict
-dotnet run --project src/BizSpec.Cli -- export examples/order-management -o out/orders.html
+git submodule update --init SpecRipresa
+dotnet run --project tests/Specifications -c Release -- examples/order-management
 dotnet run --project src/BizSpec.Cli -- export-tests examples/order-management -o out/orders.csv
 ```
 
 1. 検証結果を確認します。20件のシナリオが通る遷移は38本です。連続する2本の組は対象外の2組を除いて34組すべてを確認しています。
-2. `out/orders.html` をブラウザーで開きます。「テスト」から「在庫を引き当てる」を選び、在庫が足りる場合と不足する場合の手順と期待結果を見比べます。
+2. `out/example-order-management.html` をブラウザーで開きます。「テスト」から「在庫を引き当てる」を選び、在庫が足りる場合と不足する場合の手順と期待結果を見比べます。
 3. `out/orders.csv` で同じテストケースIDを探します。シナリオの各手順が1行ずつ並びます。
 
 離れた分岐の組み合わせも調べるには、`export` に `--prime-paths` を付けます。受注例では「概要」の「長い経路」に「20 / 20」と表示されます。[シナリオを一つ外して違いを試す手順](docs/model-validation.md#長い経路を確認する)もあります。
@@ -73,7 +73,67 @@ JSON と CSV の実テスト結果には実行したテスト仕様を識別す�
 
 配布用仕様書に実テスト結果を載せるには、`export` に `--results` を指定してください。前版からの変更を確認するには、前版のモデルディレクトリーを `--baseline` に指定します。各オプションは単独でも使えます。[実テスト結果と前版比較を書き出す](docs/model-validation.md#実テスト結果と前版比較を書き出す)
 
-`bizspec validate spec --baseline previous-spec --strict` は、前版の `previous-spec` にあったファイル、遷移、テストケースがなくなった場合も不合格にします。網羅率が100%のままでも、業務を丸ごと削除したことに気付けます。
+`bizspec validate spec --definitions out/spec/definitions.json --baseline previous-spec --strict` は、前版の `previous-spec` にあったファイル、遷移、テストケースがなくなった場合も不合格にします。網羅率が100%のままでも、業務を丸ごと削除したことに気付けます。
+
+## bizspec と受注管理の具体的なテスト仕様を読む
+
+[テスト定義](tests/Specifications/)の C# には、準備するデータ、操作、期待結果、確認先を記述しています。モデルや定義を編集したら、リポジトリーのルートで該当するコマンドを実行します。SpecRipresa の定義から JSON を作り、全件を厳格検証してから仕様書を書き出します。
+
+```bash
+git submodule update --init SpecRipresa
+dotnet run --project tests/Specifications -c Release -- spec
+dotnet run --project tests/Specifications -c Release -- examples/order-management
+```
+
+| 対象 | 業務 | 機能 | 仕様書 | 具体的なテスト定義 |
+|---|---:|---:|---|---|
+| bizspec | 14 | 48 | `out/spec.html` | `out/spec/definitions.json` |
+| 受注管理 | 8 | 12 | `out/example-order-management.html` | `out/order-management/definitions.json` |
+
+「テスト」でシナリオを開き、「具体的なテスト仕様」を読みます。例えば受注管理の「上長承認後の在庫不足」では、商品 P-9001 を20個注文します。有効在庫は2個です。18個の不足が営業担当に届くことと、並行して作成していた帳票が中止されることを別々に確かめます。
+
+### 実行して記録を残す
+
+```bash
+dotnet run --project tests/Specifications -c Release -- spec run-cli
+dotnet run --project tests/Specifications -c Release -- spec run F-check-from-screen
+dotnet run --project tests/Specifications -c Release -- examples/order-management run B-shortage-after-approval
+```
+
+最初のコマンドは、導入と結果照合の21件を自動実行します。テストごとに新しい作業場所を作ります。照合の入力には受注管理の架空の合否を使います。受注管理の実行記録としては扱いません。
+
+残りの2行は、仕様書に載っている具体テスト ID を指定する例です。画面を確かめるときは、受注管理モデルのコピーをライブ画面で開きます。受注処理を確かめるときは、受注管理システムと在庫管理システムの検証環境が必要です。このリポジトリーには両システムの仕様が含まれます。注文や出荷はテスト用のデータで行ってください。
+
+目視判定では、準備と手順を読み、実際に確かめた内容を `ok 受注番号 O-101、数量20` のように入力します。期待値と異なるときは `ng` の後に観測内容を記入します。`q` で中断できます。業務の途中では、受注番号や共有した版を次の作業に引き継ぎます。
+
+実行ごとに作る `execution-*` フォルダーには、各テストの `record.json`、その回の記録を選んだ `selection.json`、結果付きの `report.html` が入ります。複数回の結果をまとめるには、採用する各記録の相対パスを `selection.json` の `records` に1件ずつ指定します。未実行のテストは合格に数えません。[検証と結果の照合](docs/model-validation.md#具体的なテスト仕様と実行記録)
+
+## 備品購入で具体的なテスト仕様を確認する
+
+[備品購入のモデル](examples/purchase/model/bizspec.yaml)には業務3件と機能8件のシナリオがあります。Windows でこのリポジトリーのルートから次のコマンドを実行すると、SpecRipresa のテスト定義を読み込み、画面操作の手順と期待値を含む仕様書を作れます。.NET 10 SDK、Node.js 24、Python 3.13 を使います。
+
+```powershell
+git submodule update --init SpecRipresa
+npm ci
+dotnet build src/BizSpec.Cli -c Release
+python scripts/check-purchase.py generate
+```
+
+`out/purchase/purchase.html` の「テスト」で「申請から承認まで」を開きます。手順13では、申請者が開いた明細を編集できないことを確認します。確認を削除すると、結果照会と、それを呼び出す業務3件に確認漏れが出ます。
+
+Windows のデスクトップで `python scripts/run-purchase.py` を実行すると、テスト専用のデータベースを初期化し、画面操作を録画します。照合するのは今回の実行記録だけです。
+
+`out/purchase/execution-*/purchase.html` を開くと、手順ごとに実測値と証跡を確認できます。画像と動画は HTML に埋め込まれるので、共有の前に画面に写った情報を確認してください。
+
+Studio で実行するには、定義を生成した後で次のコマンドを使います。Studio とコマンドラインのどちらで実行しても、実行時の設定を含む指紋が記録に残ります。
+
+```console
+dotnet run --project examples/purchase/tests -c Release -- out/purchase/template.json
+```
+
+Studio で実行したテストは、採用する `runs/<日時>-<ID>/record.json` を[結果の一覧](docs/model-validation.md#具体的なテスト仕様と実行記録)に記入して照合します。実行設定を変更した場合は、設定を保存してから定義を生成し直してください。
+
+具体化の対象は全シナリオです。`validate` は `--definitions` で指定した JSON に具体的なテストがないケースと、必要な確認が欠けたケースを警告します。`--strict` では1件でも不足すれば終了コード1を返します。定義ファイルを指定しなかった場合は、対応を確認できないため全件を「未作成」と表示します。
 
 ## 別のリポジトリーで使う
 
@@ -124,7 +184,10 @@ dotnet bizspec export-schemas -o schemas
 # 必要なツール（.NET / Node.js / Python）の導入
 mise install
 
-# 論理モデル（SSOT）の構造検証
+# テスト仕様の検証と書き出しに使うサブモジュールの取得
+git submodule update --init SpecRipresa
+
+# bizspec のモデルと具体的なテスト仕様の厳格検証
 mise run spec:validate
 
 # 開発モード起動（YAML変更のリアルタイム反映＋UIからの軽微な文言書き戻し）

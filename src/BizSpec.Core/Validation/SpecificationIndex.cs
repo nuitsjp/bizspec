@@ -52,7 +52,7 @@ internal sealed class SpecificationIndex
                 var key = $"outcome/{task.Id}/{outcome.Id}";
                 var link = route is null ? taskRoute : $"{route}?anchor=outcome-{Uri.EscapeDataString(outcome.Id)}";
                 Entries.Add(key, new("作業結果", task.Name, link,
-                    [outcome.Name, .. outcome.Postconditions.Order(StringComparer.Ordinal)], related, Cases(key)));
+                    [outcome.Name, .. outcome.Postconditions.OrderBy(p => p.Id, StringComparer.Ordinal).Select(p => $"{p.Id}: {p.Text}")], related, Cases(key)));
             }
         }
 
@@ -61,11 +61,21 @@ internal sealed class SpecificationIndex
             if (suite is BusinessTests business)
             {
                 Conditions(suite.Prefix, suite.Name, suite.SpecRoute, business.UseCase.Preconditions, [suite]);
+                foreach (var test in suite.Cases)
+                foreach (var group in ((BusinessScenario)test.Scenario).Evidence.GroupBy(e => (e.End, e.Condition)))
+                {
+                    var (end, condition) = group.Key;
+                    var route = $"{suite.SpecRoute}/scenarios/{test.Scenario.Id}";
+                    var values = group.Select(link => $"{link.Transition}（{link.Occurrence}回目） / {link.Key}")
+                        .Order(StringComparer.Ordinal).ToArray();
+                    Entries.Add($"evidence/{test.Id}/{end}/{condition}", new("業務の事後条件の確認先",
+                        $"{test.Scenario.Name} · {end}/{condition}", route, values, [suite], [new(suite, test)]));
+                }
                 foreach (var node in business.UseCase.Nodes.Where(n => n.Kind == "end" && n.Postconditions.Count > 0))
                 {
                     var key = $"end/{suite.Prefix}/{node.Id}";
                     Entries.Add(key, new("業務終了時の事後条件", $"{suite.Name} · {node.Name}", suite.SpecRoute,
-                        node.Postconditions.Order(StringComparer.Ordinal).ToArray(), [suite], Cases(key)));
+                        node.Postconditions.OrderBy(p => p.Id, StringComparer.Ordinal).Select(p => $"{p.Id}: {p.Text}").ToArray(), [suite], Cases(key)));
                 }
             }
             if (suite is SystemTests system)
