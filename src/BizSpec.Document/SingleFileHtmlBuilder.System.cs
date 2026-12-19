@@ -391,14 +391,14 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append($"<li><b>{Editable(oc.Name, task.SourceFile, ["outcomes", $"id={oc.Id}", "name"], isDevMode)}</b>");
             if (oc.Postconditions.Count == 1)
             {
-                sb.Append($"：{Editable(oc.Postconditions[0], task.SourceFile, ["outcomes", $"id={oc.Id}", "postconditions", "0"], isDevMode)}");
+                sb.Append($"：{Editable(oc.Postconditions[0].Text, task.SourceFile, ["outcomes", $"id={oc.Id}", "postconditions", $"id={oc.Postconditions[0].Id}", "text"], isDevMode)}");
             }
             else if (oc.Postconditions.Count > 1)
             {
                 sb.Append("<ul class=\"post-sub\">");
                 for (var i = 0; i < oc.Postconditions.Count; i++)
                 {
-                    sb.Append($"<li>{Editable(oc.Postconditions[i], task.SourceFile, ["outcomes", $"id={oc.Id}", "postconditions", i.ToString()], isDevMode)}</li>");
+                    sb.Append($"<li>{Editable(oc.Postconditions[i].Text, task.SourceFile, ["outcomes", $"id={oc.Id}", "postconditions", $"id={oc.Postconditions[i].Id}", "text"], isDevMode)}</li>");
                 }
                 sb.Append("</ul>");
             }

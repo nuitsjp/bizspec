@@ -16,4 +16,5 @@ outcomes:
   - id: released
     name: 解除完了
     postconditions:
-      - 引き当てていた在庫が有効在庫へ戻り、出荷指示が取り消されている
+      - id: pc-1
+        text: 引き当てていた在庫が有効在庫へ戻り、出荷指示が取り消されている

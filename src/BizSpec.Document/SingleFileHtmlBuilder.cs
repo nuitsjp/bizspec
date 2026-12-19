@@ -33,6 +33,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
         public required BizSpecModel Model { get; init; }
         public required UmlClassDiagram ClassDiagram { get; init; }
         public required ModelAnalysisContext Analysis { get; init; }
+        public Dictionary<string, string> Evidence { get; } = [];
         public TestVerificationReport? Results { get; init; }
         public required Dictionary<string, Execution> Executions { get; init; }
         public ModelChanges? Changes { get; init; }
@@ -121,7 +122,8 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
         }
 
         // 業務の概要には複数の業務にまたがる判断規則の確認状況がある。個別のシナリオとテストだけを一緒に再利用する。
-        var unchanged = ctx.OrderedBucs.Count > 1 ? previous?.UnchangedBusinessIds(model) : null;
+        var unchanged = ctx.OrderedBucs.Count > 1 && ctx.Analysis.Concrete is { HasDefinitions: false, Report: null }
+            ? previous?.UnchangedBusinessIds(model) : null;
         foreach (var buc in ctx.OrderedBucs)
         {
             var bucRoute = $"/business/use-cases/{buc.Id}";
@@ -222,6 +224,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
             document.Add(suite.Route, header, "/tests", cases);
         }
 
+        document.Evidence = [.. ctx.Evidence.Select(file => EmbedEvidence(file.Key, file.Value, ctx.Analysis.Concrete!.Media[file.Key]))];
         return document;
     }
 
@@ -235,6 +238,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
                 throw new ArgumentException(string.Join(Environment.NewLine, validation.Errors), nameof(model));
             analysis = validation.Analysis!;
         }
+        analysis.Concrete ??= new ConcreteReview(analysis, null);
         var orderedSystems = model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
         var orderedBucs = model.BusinessUseCases.OrderBy(b => b.Id, StringComparer.Ordinal).ToList();
 

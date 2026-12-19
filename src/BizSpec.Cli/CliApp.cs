@@ -46,6 +46,15 @@ public static partial class CliApp
             "render-uml" => RunUml(args[1..], stdout, stderr, render: true),
             "export-bpmn" => RunBpmn(args[1..], stdout, stderr, render: false),
             "render-bpmn" => RunBpmn(args[1..], stdout, stderr, render: true),
+            "export-template" => RunExportCore(args[1..], stdout, stderr,
+                "使い方: bizspec export-template <model-dir> [-o <file.json>]",
+                "全シナリオの経路、入力例、確認先と指紋を JSON に出力します。",
+                Path.Combine("out", "template.json"), "具体テスト用のひな形", false,
+                (_, analysis, file, _, _) =>
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+                    File.WriteAllBytes(file, JsonSerializer.SerializeToUtf8Bytes(TestTemplate.From(analysis), IndentedJsonOptions));
+                }),
             "export-tests" => RunExportTests(args[1..], stdout, stderr),
             "export-results-template" => RunExportResultsTemplate(args[1..], stdout, stderr),
             "verify-tests" => RunVerifyTests(args[1..], stdout, stderr),
@@ -67,7 +76,7 @@ public static partial class CliApp
     private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr) =>
         RunExportCore(
             args, stdout, stderr,
-            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>] [--results <file.json|.csv>] [--baseline <model-dir>] [--prime-paths]",
+            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>] [--definitions <file.json>] [--results <file.json|.csv>] [--baseline <model-dir>] [--prime-paths]",
             description: "論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。",
             defaultOutput: Path.Combine("out", "spec.html"),
             what: "単一 HTML 仕様書",
@@ -114,15 +123,33 @@ public static partial class CliApp
 
     private static int RunVerifyTests(string[] args, TextWriter stdout, TextWriter stderr)
     {
-        const string usage = "使い方: bizspec verify-tests <model-dir> --results <results.json|results.csv>";
+        const string usage = "使い方: bizspec verify-tests <model-dir> [--definitions <file.json>] --results <results.json|results.csv>";
         if (TryHandleHelp(args, stdout, usage, "論理モデルのテストケース ID と実テスト結果（JSON/CSV）を突き合わせ、未対応・孤立ID・失敗・スキップ・重複を検出します。"))
             return 0;
 
         string? modelDir = null;
         string? resultsFile = null;
+        string? definitions = null;
 
         for (var i = 0; i < args.Length; i++)
         {
+            if (args[i] == "--definitions" || args[i].StartsWith("--definitions=", StringComparison.Ordinal))
+            {
+                var parts = args[i].Split('=', 2);
+                var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
+                if (definitions != null || string.IsNullOrWhiteSpace(value) || value.StartsWith('-'))
+                {
+                    stderr.WriteLine(usage);
+                    return 2;
+                }
+                definitions = value;
+                continue;
+            }
+            if (resultsFile != null && (args[i] is "-r" or "--results" || args[i].StartsWith("--results=", StringComparison.Ordinal)))
+            {
+                stderr.WriteLine("--results は一度だけ指定してください。");
+                return 2;
+            }
             if (args[i] is "-r" or "--results")
             {
                 if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
@@ -164,7 +191,8 @@ public static partial class CliApp
         IReadOnlyList<TestResultEntry> entries;
         try
         {
-            entries = TestResultVerifier.LoadResultsFile(resultsFile);
+            var concrete = definitions is null ? null : new ConcreteReview(validation.Analysis!, definitions);
+            entries = ConcreteResults.Load(resultsFile, concrete);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException)
         {
@@ -237,7 +265,9 @@ public static partial class CliApp
         string? modelDir = null;
         string? resultsFile = null;
         string? baselineDir = null;
+        string? definitions = null;
         var outputFile = defaultOutput;
+        HashSet<string> supplied = [];
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -245,7 +275,7 @@ public static partial class CliApp
             var option = parts[0];
             if (allowReview && args[i] == "--prime-paths")
                 continue;
-            if (option is "-o" or "--output" || (allowReview && option is "--results" or "--baseline"))
+            if (option is "-o" or "--output" || (allowReview && option is "--results" or "--baseline" or "--definitions"))
             {
                 var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
                 if (string.IsNullOrWhiteSpace(value) || value.StartsWith('-'))
@@ -254,9 +284,15 @@ public static partial class CliApp
                     return 2;
                 }
 
+                if (!supplied.Add(option == "-o" ? "--output" : option))
+                {
+                    stderr.WriteLine($"{option} は一度だけ指定してください。");
+                    return 2;
+                }
                 switch (option)
                 {
                     case "--results": resultsFile = value; break;
+                    case "--definitions": definitions = value; break;
                     case "--baseline": baselineDir = value; break;
                     default: outputFile = value; break;
                 }
@@ -299,11 +335,13 @@ public static partial class CliApp
                 inputs = inputs.Concat(ModelInputFiles(baselineDir!, baseline.Model));
 
             TestVerificationReport? report = null;
-            if (resultsFile is not null)
+            if (allowReview)
             {
-                inputs = inputs.Append(resultsFile);
-                var entries = TestResultVerifier.LoadResultsFile(resultsFile);
-                report = TestResultVerifier.Verify(result.Analysis!.Tests, entries);
+                if (definitions is not null) inputs = inputs.Append(definitions);
+                if (resultsFile is not null) inputs = inputs.Append(resultsFile);
+                var review = ConcreteResults.ForDisplay(result.Analysis!, definitions, resultsFile);
+                inputs = inputs.Concat(review.ResultFiles);
+                report = review.Report;
             }
 
             WriteOutputFile(outputFile, inputs, file => write(result.Model!, result.Analysis!, file, report, baseline),
@@ -320,7 +358,7 @@ public static partial class CliApp
 
     private static async Task<int> RunServeAsync(string[] args, TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
-        const string usage = "使い方: bizspec serve <model-dir> [--port <port>] [--no-open] [--prime-paths]";
+        const string usage = "使い方: bizspec serve <model-dir> [--port <port>] [--no-open] [--prime-paths] [--definitions <file.json>] [--results <file>]";
         if (TryHandleHelp(args, stdout, usage, "ライブ開発モード（ローカル HTTP サーバー＋YAML 監視＋UI 直接編集）を起動します。"))
             return 0;
 
@@ -328,10 +366,24 @@ public static partial class CliApp
         int port = 0;
         bool openBrowser = true;
         bool primePaths = false;
+        string? definitions = null;
+        string? results = null;
 
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "-p" or "--port")
+            var parts = args[i].Split('=', 2);
+            if (parts[0] is "--definitions" or "--results")
+            {
+                var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
+                ref var path = ref (parts[0] == "--definitions" ? ref definitions : ref results);
+                if (path != null || string.IsNullOrWhiteSpace(value) || value.StartsWith('-'))
+                {
+                    stderr.WriteLine(usage);
+                    return 2;
+                }
+                path = value;
+            }
+            else if (args[i] is "-p" or "--port")
             {
                 if (i + 1 >= args.Length || !TryParsePort(args[++i], out port))
                 {
@@ -373,7 +425,7 @@ public static partial class CliApp
             return 1;
         }
 
-        await using var server = new BizSpecDevServer(modelDir, primePaths);
+        await using var server = new BizSpecDevServer(modelDir, primePaths, definitions, results);
         try
         {
             await server.StartAsync(port, ct);
@@ -475,16 +527,17 @@ public static partial class CliApp
         writer.WriteLine("使い方:");
         writer.WriteLine("  bizspec init [model-dir] [--schemas-dir <dir>] [--no-vscode]  最小モデル雛形・JSON Schema・VS Code設定を作成する");
         writer.WriteLine("  bizspec export-schemas [-o <output-dir>]                      埋め込み済みの JSON Schema 一式を書き出す（既定: schemas）");
-        writer.WriteLine("  bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths] [--baseline <model-dir>]  構造と網羅状況を検証する");
-        writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open] [--prime-paths]   ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
-        writer.WriteLine("  bizspec export <model-dir> [-o <file.html>] [--results <file.json|.csv>] [--baseline <model-dir>] [--prime-paths]   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
+        writer.WriteLine("  bizspec validate <model-dir> [--definitions <file.json>] [--strict] [--json] [--suggest] [--prime-paths] [--baseline <model-dir>]  構造と網羅状況を検証する");
+        writer.WriteLine("  bizspec serve <model-dir> [--port <n>] [--no-open] [--prime-paths] [--definitions <file.json>] [--results <file>]   ライブ開発モードを起動する（YAML監視＋UI直接文言編集）");
+        writer.WriteLine("  bizspec export <model-dir> [-o <file.html>] [--definitions <file.json>] [--results <file.json|.csv>] [--baseline <model-dir>] [--prime-paths]   配布用の単一自己完結 HTML を書き出す（既定: out/spec.html）");
         writer.WriteLine("  bizspec export-uml <model-dir> [--diagram <id>] [-o <file.xmi>]  UML 2.5.1 のモデルと図の配置を XMI に書き出す");
         writer.WriteLine("  bizspec render-uml <file.xmi> [--diagram <id>] [-o <file.svg>]  UML の XMI を検証して SVG に描画する");
         writer.WriteLine("  bizspec export-bpmn <model-dir> [--definitions <id>] [-o <file.bpmn>]  BPMN XML を座標付きで書き出す");
         writer.WriteLine("  bizspec render-bpmn <file.bpmn> [--diagram <id>] [-o <file.svg>]       BPMN XML を検証して SVG に描画する");
+        writer.WriteLine("  bizspec export-template <model-dir> [-o <file.json>]  具体テスト用のひな形を出力する");
         writer.WriteLine("  bizspec export-tests <model-dir> [-o <file.csv>]              ビジネス・システムシナリオを抽象テストケースの CSV に書き出す（既定: out/test-cases.csv）");
         writer.WriteLine("  bizspec export-results-template <model-dir> [-o <file.json|file.csv>]  実テスト結果の雛形を作成する");
-        writer.WriteLine("  bizspec verify-tests <model-dir> --results <file.json|.csv>   論理モデルのテストケース ID と実テスト結果（合否一覧）を突き合わせる");
+        writer.WriteLine("  bizspec verify-tests <model-dir> [--definitions <file.json>] --results <file.json|.csv>   論理モデルのテストケース ID と実テスト結果（合否一覧）を突き合わせる");
         writer.WriteLine("  bizspec --version                                             バージョンを表示する");
     }
 }

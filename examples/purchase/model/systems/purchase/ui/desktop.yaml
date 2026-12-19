@@ -1,0 +1,27 @@
+id: desktop
+name: 備品購入画面
+initial_screen: menu
+screens:
+  - { id: menu, name: メニュー }
+  - { id: list, name: 自分の申請 }
+  - { id: queue, name: 承認待ち一覧 }
+  - { id: pending, name: 承認待ちの明細 }
+  - { id: result, name: 決裁後の明細 }
+  - { id: apply, name: 新規申請 }
+  - { id: decide, name: 承認・差し戻し }
+  - { id: revise, name: 再申請 }
+  - { id: view, name: 申請状況照会 }
+transitions:
+  - { id: mine, from: menu, event: 自分の申請を選ぶ, effect: 自分の申請一覧を開く, to: list }
+  - { id: open-queue, from: menu, event: 承認待ち一覧を選ぶ, effect: 承認待ちの申請を表示する, to: queue }
+  - { id: new, from: list, event: 新規申請を押す, effect: 下書きを開く, to: apply }
+  - { id: submit, from: apply, event: 申請するを押す, effect: 申請番号を発行し、承認待ちにする, to: pending }
+  - { id: invalid, from: apply, event: 入力に不備がある状態で申請するを押す, effect: エラーを表示し、入力内容を残す, to: apply }
+  - { id: review, from: queue, event: 承認待ちの申請を選ぶ, effect: 決裁画面を開く, to: decide }
+  - { id: approve, from: decide, event: 承認するを押す, effect: 承認済みにし、決裁ボタンを消す, to: result }
+  - { id: return, from: decide, event: 理由を入力して差し戻すを押す, effect: 理由を保存して差し戻す, to: result }
+  - { id: missing, from: decide, event: 理由を空欄にして差し戻すを押す, effect: エラーを表示し、承認待ちのままにする, to: decide }
+  - { id: correct, from: list, event: 差し戻された申請を選ぶ, effect: 理由と修正できる明細を表示する, to: revise }
+  - { id: resubmit, from: revise, event: 再申請するを押す, effect: 同じ申請番号で承認待ちに戻す, to: pending }
+  - { id: inspect, from: list, event: 承認済みの申請を選ぶ, effect: 明細を読み取り専用で表示する, to: view }
+  - { id: return-menu, from: "*", event: "[申請画面の表示中] メニューを押す", effect: 現在の利用者のメニューに戻る, to: menu }

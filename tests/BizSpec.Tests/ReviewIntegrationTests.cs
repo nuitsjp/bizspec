@@ -93,7 +93,7 @@ public sealed class ReviewIntegrationTests : IDisposable
         File.Delete(Path.Combine(_copy, "business/use-cases/cancel-order.yaml"));
         using var output = new StringWriter();
         using var error = new StringWriter();
-        Assert.Equal(0, CliApp.Run(["validate", _copy, "--strict"], TextWriter.Null, error));
+        Assert.Equal(1, CliApp.Run(["validate", _copy, "--strict"], TextWriter.Null, error));
         Assert.Equal(0, CliApp.Run(["validate", _copy, "--baseline", _original], output, error));
         Assert.Contains("テストケース 20 → 19", output.ToString());
         Assert.Contains("遷移 38 → 36", output.ToString());
@@ -130,7 +130,7 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("遷移 38 → 38 (追加=1, 削除=1)", output.ToString());
         Assert.Contains("削除した項目", error.ToString());
         Assert.DoesNotContain("網羅判定に合格しませんでした", error.ToString());
-        Assert.Equal(0, CliApp.Run(["validate", _copy, "--baseline", _copy, "--strict"], TextWriter.Null, error));
+        Assert.Equal(1, CliApp.Run(["validate", _copy, "--baseline", _copy, "--strict"], TextWriter.Null, error));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class ReviewIntegrationTests : IDisposable
         Replace(screen, "required: false", "required: true");
         var html = Export(_copy, _original, "--results", passed);
         Assert.Contains("17 / 20 件合格", PageHtml(html, "/"));
-        var review = PageHtml(html, "/review");
+        var review = PageHtml(html, "/review").Split("data-anchor=\"changes\"")[1].Split("</section>")[0];
         Assert.Contains("承認コード", review);
         Assert.Contains("?case=register-happy", review);
         Assert.DoesNotContain("?case=register-cancel", review);
@@ -241,10 +241,10 @@ public sealed class ReviewIntegrationTests : IDisposable
     public void OutcomeChangeOnlyListsScenariosThatReachedItAndEscapesText()
     {
         Replace("business/tasks/register-order.yaml", "受注と受注明細が受注管理システムに保存されている", "受注と明細が<保存済み>になる");
-        var review = PageHtml(Export(_copy, _original), "/review");
+        var review = PageHtml(Export(_copy, _original), "/review").Split("data-anchor=\"changes\"")[1].Split("</section>")[0];
         Assert.Contains("作業結果 ·", review);
         Assert.Contains("register-order?anchor=outcome-registered", review);
-        Assert.Contains("<mark>受注と受注明細が受注管理システムに保存されている</mark>", review);
+        Assert.Contains("<mark>pc-1: 受注と受注明細が受注管理システムに保存されている</mark>", review);
         Assert.Contains("&lt;保存済み&gt;", review);
         Assert.DoesNotContain("<保存済み>", review);
         Assert.Contains("?case=happy-manual-approved", review);
@@ -260,7 +260,7 @@ public sealed class ReviewIntegrationTests : IDisposable
     public void CommonPreconditionsShowOnlyChangedTestLayers(string file, string before, bool business, bool system)
     {
         Replace(file, before, "追加の条件を満たしている");
-        var review = PageHtml(Export(_copy, _original), "/review");
+        var review = PageHtml(Export(_copy, _original), "/review").Split("data-anchor=\"changes\"")[1].Split("</section>")[0];
         Assert.Contains("共通の事前条件", review);
         Assert.Contains($"<mark>{before}</mark>", review);
         Assert.Contains("<mark>追加の条件を満たしている</mark>", review);
@@ -277,7 +277,7 @@ public sealed class ReviewIntegrationTests : IDisposable
         var passed = Path.GetFullPath(Path.Combine(_original, "..", "results", "order-management-passed.json"));
         var html = Export(_copy, _original, "--results", passed);
         var overview = PageHtml(html, "/");
-        var review = PageHtml(html, "/review");
+        var review = PageHtml(html, "/review").Split("data-anchor=\"changes\"")[1].Split("</section>")[0];
         Assert.Contains("判断規則 1 件、テストケース 3 件、対象外・省略理由 1 件", overview);
         Assert.Contains("17 / 20 件合格", overview);
         Assert.Contains("前版からの変更", review);

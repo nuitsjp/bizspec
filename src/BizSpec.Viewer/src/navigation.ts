@@ -89,6 +89,28 @@ function selectTab(tab: HTMLElement) {
   }
 }
 
+function showEvidence(button: HTMLElement) {
+  const source = document.getElementById(button.dataset.evidence!) as HTMLTemplateElement;
+  const dialog = document.createElement("dialog");
+  dialog.className = "evidence-dialog";
+  dialog.setAttribute("aria-label", "テストの証跡");
+  const close = document.createElement("button");
+  close.textContent = "閉じる";
+  close.onclick = () => dialog.close();
+  dialog.append(close, source.content.cloneNode(true));
+  const video = dialog.querySelector("video");
+  if (video && button.dataset.start) {
+    video.onloadedmetadata = () => { video.currentTime = Number(button.dataset.start); };
+  }
+  dialog.onclose = () => {
+    video?.pause();
+    dialog.remove();
+    button.focus();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function start(display?: (page: HTMLElement) => void) {
   onDisplay = display;
   app.addEventListener("click", ev => {
@@ -102,6 +124,8 @@ export function start(display?: (page: HTMLElement) => void) {
     }
     if (!target.closest(".sidebar") || target.closest("a")) setPanel();
     if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+    const evidence = target.closest<HTMLElement>("[data-evidence]");
+    if (evidence) return showEvidence(evidence);
     const toggle = target.closest("[data-nav-toggle]");
     const nav = target.closest<HTMLElement>("[data-nav-route]");
     const tab = target.closest<HTMLElement>("[data-tab-target]");

@@ -40,7 +40,7 @@ public sealed partial class BizSpecDevServer
                     var sourceClient = ctx.Request.Headers["X-BizSpec-Client"].FirstOrDefault();
                     if (validation is not null)
                     {
-                        ApplyStateAndNotify(validation, sourceClient);
+                        ApplyStateAndNotify(LoadTests(validation), sourceClient);
                     }
                     else
                     {
@@ -160,6 +160,7 @@ public sealed partial class BizSpecDevServer
                 .ToList();
             var updatedResult = _latest.WithModel(updatedModel, keptDiagnostics);
 
+            updatedResult.Analysis!.Concrete = _latest.Analysis!.Concrete;
             CommitStateLocked(updatedResult);
         }
 

@@ -1,0 +1,17 @@
+id: decide
+name: 申請を決裁する
+kind: user
+actor: approver
+outcomes:
+  - id: approved
+    name: 承認済み
+    postconditions:
+      - id: approved
+        text: 対象の申請が承認済みになっている
+      - id: no-repeat
+        text: 承認と差し戻しのボタンが消えている
+  - id: returned
+    name: 差し戻し
+    postconditions:
+      - id: returned
+        text: 申請が差し戻され、理由が保存されている

@@ -72,6 +72,8 @@ public static class TestResultVerifier
     public static IReadOnlyList<TestResultEntry> ParseJson(string jsonText)
     {
         using var doc = JsonDocument.Parse(jsonText, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("records", out _))
+            throw new InvalidDataException("records を含む一覧は --definitions とともに --results に指定してください。");
         if (doc.RootElement.ValueKind != JsonValueKind.Object
             || !doc.RootElement.TryGetProperty("results", out var resultsElem)
             || resultsElem.ValueKind != JsonValueKind.Array)

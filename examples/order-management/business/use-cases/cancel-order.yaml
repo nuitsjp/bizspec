@@ -12,7 +12,8 @@ nodes:
     kind: end
     name: 受注取消完了
     postconditions:
-      - 引き当てていた在庫が有効在庫へ戻り、出荷指示が取り消されている
+      - id: pc-1
+        text: 引き当てていた在庫が有効在庫へ戻り、出荷指示が取り消されている
 
 transitions:
   - { id: t-start, from: start, to: n-release }
@@ -25,4 +26,6 @@ scenarios:
     preconditions:
       - 在庫引当済みの未出荷受注がある
     path: [t-start, t-released]
+    evidence:
+      - { end: end-cancelled, condition: pc-1, transition: t-released, occurrence: 1, check: pc-1 }
     expected: 在庫引当が解除され、出荷指示が取り消される。

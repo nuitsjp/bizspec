@@ -204,7 +204,7 @@ function appendSummary(groups) {
 }
 
 async function runViewer(source, target, size) {
-  const validation = measure("validate", source, "--strict");
+  const validation = measure("validate", source);
   const html = measure("export", source, "-o", file);
   let timings;
   await withViewer(source, ({ run, base }) => { timings = run(measureViewer, base, target); });
@@ -251,7 +251,7 @@ try {
     });
     writeFileSync(path.join(model, "business/objects.yaml"),
       "objects:\n  - {id: base, name: 申請, stereotype: abstract}\n" + children.join(""));
-    const validation = measure("validate", model, "--strict");
+    const validation = measure("validate", model);
     return { shape, objects: count, validateMs: validation.ms, validateMiB: validation.peakMiB };
   }
   const objects = [];

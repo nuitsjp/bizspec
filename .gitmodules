@@ -1,0 +1,3 @@
+[submodule "SpecRipresa"]
+	path = SpecRipresa
+	url = https://github.com/nuitsjp/SpecRipresa.git

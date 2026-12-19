@@ -576,7 +576,7 @@ public sealed partial class SingleFileHtmlBuilder
                 : $"{SvgHelper.Esc(step.TaskName)}<br><span class=\"note-inline\">{SvgHelper.Esc(step.TaskKindLabel)}</span>";
             var postHtml = step.Postconditions.Count == 0
                 ? "—"
-                : "<ul class=\"plain\">" + string.Concat(step.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p)}</li>")) + "</ul>";
+                : "<ul class=\"plain\">" + string.Concat(step.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p.Text)}</li>")) + "</ul>";
             return new[]
             {
                 $"<span class=\"nowrap\">{idx + 1}</span>",
@@ -614,12 +614,12 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append($"<li><b>{SvgHelper.Esc(end.Name ?? end.Id)}</b>{termBadge}");
             if (end.Postconditions.Count == 1)
             {
-                sb.Append($"：{SvgHelper.Esc(end.Postconditions[0])}");
+                sb.Append($"：{SvgHelper.Esc(end.Postconditions[0].Text)}");
             }
             else if (end.Postconditions.Count > 1)
             {
                 sb.Append("<ul class=\"post-sub\">");
-                foreach (var p in end.Postconditions) sb.Append($"<li>{SvgHelper.Esc(p)}</li>");
+                foreach (var p in end.Postconditions) sb.Append($"<li>{SvgHelper.Esc(p.Text)}</li>");
                 sb.Append("</ul>");
             }
             sb.Append("</li>");

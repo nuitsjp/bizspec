@@ -250,7 +250,7 @@ public sealed class GenerationTests : IDisposable
             outcomes:
               - id: done
                 name: 完了
-                postconditions: ["確認済み"]
+                postconditions: [{ id: pc-1, text: "確認済み" }]
             """);
         File.WriteAllText(Path.Combine(modelDir, "business", "use-cases", "simple.yaml"), """
             id: simple
@@ -266,7 +266,7 @@ public sealed class GenerationTests : IDisposable
               - id: done
                 kind: end
                 name: 完了
-                postconditions: ["完了した"]
+                postconditions: [{ id: pc-1, text: "完了した" }]
             transitions:
               - { id: t1, from: start, to: work }
               - { id: t2, from: work, outcome: done, to: done }
@@ -392,11 +392,13 @@ public sealed class GenerationTests : IDisposable
               - id: ok
                 name: 審査通過
                 postconditions:
-                  - 注文が審査通過になっている
+                  - id: pc-1
+                    text: 注文が審査通過になっている
               - id: ng
                 name: 審査却下
                 postconditions:
-                  - 注文が却下されている
+                  - id: pc-1
+                    text: 注文が却下されている
             """);
         File.WriteAllText(Path.Combine(dir, "business", "use-cases", "order-flow.yaml"), """
             id: order-flow

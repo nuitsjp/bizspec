@@ -1,0 +1,3 @@
+actors:
+  - { id: applicant, name: 申請者, role: 購入を申請し、決裁結果を確認する。 }
+  - { id: approver, name: 承認者, role: 申請と見積書を照合し、承認または差し戻しを行う。 }

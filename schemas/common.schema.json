@@ -9,6 +9,15 @@
       "type": "string",
       "pattern": "\\S"
     },
+    "postcondition": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "text": { "$ref": "#/$defs/text" }
+      },
+      "required": ["id", "text"],
+      "additionalProperties": false
+    },
     "actor": {
       "type": "object",
       "properties": {
@@ -128,7 +137,7 @@
         "postconditions": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/text"
+            "$ref": "#/$defs/postcondition"
           },
           "minItems": 0
         }
@@ -428,7 +437,7 @@
         "postconditions": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/text"
+            "$ref": "#/$defs/postcondition"
           },
           "minItems": 0
         },
@@ -566,6 +575,27 @@
     "business-scenario": {
       "type": "object",
       "properties": {
+        "evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["end", "condition", "transition", "occurrence", "check"],
+            "additionalProperties": false,
+            "properties": {
+              "end": { "$ref": "#/$defs/id" },
+              "condition": { "$ref": "#/$defs/id" },
+              "transition": { "$ref": "#/$defs/id" },
+              "occurrence": { "type": "integer", "minimum": 1 },
+              "check": {
+                "oneOf": [
+                  { "$ref": "#/$defs/id" },
+                  { "type": "string", "pattern": "^end/[a-z0-9]+(?:-[a-z0-9]+)*$" }
+                ]
+              }
+            }
+          }
+        },
         "id": {
           "$ref": "#/$defs/id"
         },

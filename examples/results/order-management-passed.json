@@ -2,121 +2,121 @@
   "results": [
     {
       "id": "business/cancel-order/cancel-before-shipment",
-      "fingerprint": "bac0d0868d0939abbaaeafac2a4140b5731e02fcab20a6fb2a356a4e91099ee0",
+      "fingerprint": "f31be07aceededb4f2b50d3b57c52f5dc97aa1ba06d7a2c1e2af2d7cc06d6171",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "business/order-fulfillment/happy-auto-approved",
-      "fingerprint": "40ddec5ff14b29becae5d256af49948f192aa25075a0bd30a0b7dca0eb976562",
+      "fingerprint": "1400d807d4e7ce5ec4aba8edb859a0a96e5ee944dcd93a2674f98359f676669b",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "business/order-fulfillment/happy-manual-approved",
-      "fingerprint": "92fdb0832a2a8a20644e89c9b72a9220b0cdd15c3d548f18ac0ae8c97c6389a1",
+      "fingerprint": "e542a63e7c3fa0e80962825b728157c3d62a3af545f4f80b3384213c4711ae9a",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "business/order-fulfillment/manual-approval-rejected",
-      "fingerprint": "a8bf0c81e233edd99c9195a06dc7f012b98311bb68886af59ef38ee95bd53718",
+      "fingerprint": "b765cef3c403392c749899cd4c620f853198c5f36969016cf00991760b7ff749",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "business/order-fulfillment/auto-credit-rejected",
-      "fingerprint": "9f3d7c5931e7f3b5af2e14ecd59505f1dabdfab219fea5603357d3a0c2b943b5",
+      "fingerprint": "937b59f96d28d8ef8ecd355b0ff9a009472d26be35c04d5a5600720198aeee36",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "business/order-fulfillment/stock-shortage-terminate",
-      "fingerprint": "c298f2ce7903c67aba527f74fad10df531c657a2b418bea0f28a79856bbb233d",
+      "fingerprint": "79b8cae3f00fefd68aaf81f19cfccf93c6b9aba9b1ada443a694422a433c72d6",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "business/order-fulfillment/shortage-after-approval",
-      "fingerprint": "0f0430500d0c87d354381ff1cf6b2d0bdc321cb20b868a83f240956d241d8659",
+      "fingerprint": "0e57d05fa21647bc9203646dd3e9ce0f13bb45f6e2dead6fca7d34551031264d",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "business/order-fulfillment/register-cancelled",
-      "fingerprint": "69e37797a1bb048b5bbfeb265abfa54b0b8e1233b7e2107512a8c4338a80a85e",
+      "fingerprint": "66e761b202d815316928000f4f3b7ff0abbd52e3e70b540f798e26c512a9fabb",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/inventory-sys/allocate-stock/allocate-happy",
-      "fingerprint": "f6e6f649fd466a2b1104b282a827bb520c5757a74f0317b0c7d4227de81ea2df",
+      "fingerprint": "00767fbeae07d131836f42dd3dd408f38796a89841463bc879d7ce53ef25f731",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/inventory-sys/allocate-stock/allocate-shortage",
-      "fingerprint": "e08fe6b7e8cefaee4cacd3283140b87c8c288b1ed2ad6959979e039a7e8aa4d9",
+      "fingerprint": "c025f79ca808d7c86c03a28e2b5e1f8c826447d5858384700a2a1c9476b9fee2",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/inventory-sys/release-stock/release-happy",
-      "fingerprint": "08e710911b5c8cf403fb38034f3fa5787c11ca081ee192f0cc43a53bc32c2b8d",
+      "fingerprint": "ad2f748db09faa2b77c2a7c76d9f0003dd1d6ebbd57c9a30a42fc555c62df303",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/credit-check/existing-under-1m",
-      "fingerprint": "03afdfe538369423e1c2961586c56ac0052ef546b233f7915320c4c67ad2c8fd",
+      "fingerprint": "d28e84e4b116dd82e1745fa924c937034cb884cc69a96da6fb530f6ecc6f5f80",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/credit-check/existing-over-1m",
-      "fingerprint": "acfe9da8aa63e8b16a1038290ae153971b01fd5d93d3b4cd6a03a27fe5d8f0c0",
+      "fingerprint": "7d77a4e4de691df764b1e46bfa6bf70d039b1487c6655ef564fad08305fe20c3",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/credit-check/new-under-100k",
-      "fingerprint": "9284e934432687744354859895b2ccd4a704c0269ecc39f8a6ccc3d1e3a774c0",
+      "fingerprint": "13f68599d1155ec0b5e9ea4a4e16f8f02927e6b46dd22a8b05b7d3818b9dc2f3",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/credit-check/new-middle",
-      "fingerprint": "6d4f2b6b4c370112b3e70902babda9c3da73d9b6bcf5c523f45cbd427b464223",
+      "fingerprint": "979ad3a7f1ade18ef9d9281f6a690409290650c8fce27aef376cc960ff8b6101",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/credit-check/new-over-1m",
-      "fingerprint": "a5cabd9b64022985c29921e825aa9fc2ef4fc19ead84e4875180341ececeb13f",
+      "fingerprint": "3dbbc29247dcf952d1250018f2c95b2cd30d4fe68ad149b89e84c451ef105bbb",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/register-order/register-happy",
-      "fingerprint": "fc924e5cf7a09c6dfb3d421de3a9f9aea9be49dd1762e33614654b94a052fc26",
+      "fingerprint": "322bbac4d5630f526eb5d820d737f97f91cf52940784e5753a4781d1c5b6138a",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/register-order/register-cancel",
-      "fingerprint": "204bbe39b2306592c930512ff46c2de81ed13a64d897f0702c5e41ff34be7b70",
+      "fingerprint": "b57fce441edc870493c5bbf6fd527622dec59cc911458cc48b9260599cd349e2",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/register-order/register-validation-recovery",
-      "fingerprint": "3117d2cc816c3fb1fdac757a94d3a8b92cd826dfabdb85dcc5692d16b9688787",
+      "fingerprint": "5f345e7c98cb8244ea478444cecbb8d37d969323e88b07b273dfef93173f73be",
       "status": "passed",
       "note": "example"
     },
     {
       "id": "systems/order-sys/register-order/register-stopped-customer",
-      "fingerprint": "f141ca5025a2fe38de581c8b70f118b0898e5ccc87ad94b6c19371f5701fd6cb",
+      "fingerprint": "6051c0eded904f09878bca5e2daae5a7912d97ae0d3de7a4e61f690470204ecd",
       "status": "passed",
       "note": "example"
     }

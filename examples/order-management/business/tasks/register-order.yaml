@@ -16,8 +16,10 @@ outcomes:
   - id: registered
     name: 登録完了
     postconditions:
-      - 受注と受注明細が受注管理システムに保存されている
+      - id: pc-1
+        text: 受注と受注明細が受注管理システムに保存されている
   - id: cancelled
     name: 登録中止
     postconditions:
-      - 受注は保存されず受注一覧に戻っている
+      - id: pc-1
+        text: 受注は保存されず受注一覧に戻っている

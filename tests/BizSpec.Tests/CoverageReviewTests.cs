@@ -116,7 +116,7 @@ public sealed class CoverageReviewTests : IDisposable
     public void PrimePathsAreOptionalAndDifferentiateCombinationsBeyondPairs()
     {
         WriteManualProcess();
-        var review = ValidateJson(0, "--strict").GetProperty("coverage");
+        var review = ValidateJson(1, "--strict").GetProperty("coverage");
         Assert.True(review.GetProperty("complete").GetBoolean());
         var paths = ValidateJson(1, "--strict", "--prime-paths", "--suggest").GetProperty("paths");
         Assert.Equal(4, paths.GetProperty("primePaths").GetArrayLength());
@@ -152,7 +152,7 @@ public sealed class CoverageReviewTests : IDisposable
             scenarios:
               - {id: both, name: 両方を実施する, path: [begin, left, right, finish]}
             """);
-        var result = ValidateJson(0, "--strict", "--prime-paths");
+        var result = ValidateJson(1, "--strict", "--prime-paths");
         var paths = result.GetProperty("paths").GetProperty("primePaths").EnumerateArray().ToList();
         Assert.Equal(2, paths.Count);
         Assert.All(paths, p => Assert.True(p.GetProperty("covered").GetBoolean()));

@@ -56,7 +56,10 @@ async function mobile(page, base) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + "/#/");
   await page.locator("[data-dev-status][data-state=live]").waitFor({ state: "attached" });
-  check(await page.locator(".metric").count() === 4, "Dashboard metrics");
+  check(await page.locator(".metric").count() === 5, "Dashboard metrics");
+  const concrete = page.locator('.metric.attention[href="#/review?anchor=concrete"]');
+  const missing = await concrete.locator("small").innerText();
+  check(/未作成・確認漏れ [1-9][0-9]* 件/.test(missing), "Missing concrete specifications on the dashboard");
   const tools = page.locator("[data-tools]");
   await tools.click();
   check(await page.locator(".dev-tools").isVisible(), "Mobile edit and export controls");
@@ -66,6 +69,10 @@ async function mobile(page, base) {
   await page.locator('.sidebar [data-nav-route="/review"]').click();
   const main = page.locator(".view.is-active");
   await main.locator(".suggestion").first().waitFor();
+  const link = main.locator('.review-links a[href="#/review?anchor=concrete"]');
+  check((await link.innerText()).includes(missing), "Concrete specification counts disagree");
+  await link.click();
+  await main.locator('[data-anchor="concrete"]').waitFor();
   check(await main.locator(".suggestion pre").first().textContent().then(v => v.includes("t-cancelled")),
     "Suggested path does not address the missing transition");
   await main.locator(".suggestion a").first().click();

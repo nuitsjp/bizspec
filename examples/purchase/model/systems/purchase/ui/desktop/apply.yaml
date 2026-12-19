@@ -1,0 +1,20 @@
+id: apply
+items:
+  - id: item
+    name: 品名
+    kind: input
+    required: true
+    validations:
+      - { id: item-required, rule: 必須入力, message: missing-item }
+  - id: amount
+    name: 金額
+    kind: input
+    type: 整数
+    required: true
+    validations:
+      - { id: positive, rule: 1円以上の整数, message: invalid-amount }
+  - { id: purpose, name: 購入理由, kind: input, required: true }
+  - { id: send, name: 申請する, kind: action, submits: true, transitions: [submit, invalid] }
+messages:
+  - { id: missing-item, text: 品名を入力してください。, condition: 品名が空欄 }
+  - { id: invalid-amount, text: 金額は1円以上の整数で入力してください。, condition: 金額が1円以上の整数でない }

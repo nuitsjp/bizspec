@@ -191,9 +191,9 @@ public sealed partial class SingleFileHtmlBuilder
         if (outcome is null || outcome.Postconditions.Count == 0) return head;
         if (outcome.Postconditions.Count == 1)
         {
-            return $"{head}<br><span class=\"note-inline\">事後条件：{SvgHelper.Esc(outcome.Postconditions[0])}</span>";
+            return $"{head}<br><span class=\"note-inline\">事後条件：{SvgHelper.Esc(outcome.Postconditions[0].Text)}</span>";
         }
-        var items = string.Concat(outcome.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p)}</li>"));
+        var items = string.Concat(outcome.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p.Text)}</li>"));
         return $"{head}<div class=\"note-inline\">事後条件：</div><ul class=\"post-sub\">{items}</ul>";
     }
 }

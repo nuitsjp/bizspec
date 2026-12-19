@@ -24,6 +24,95 @@ public sealed class TestResultVerificationTests
     private static string OrderManagementDir() =>
         Path.Combine(FindRepoRoot(), "examples", "order-management");
 
+    private static BizSpec.Core.Models.BizSpecModel LoadPurchase()
+    {
+        var dir = Path.Combine(FindRepoRoot(), "examples", "purchase", "model");
+        var result = YamlModelValidator.LoadAndValidate(dir, loadImages: false);
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Diagnostics));
+        return result.Model!;
+    }
+
+    [Fact]
+    public void PurchaseIncludesAllBusinessPathsAndAllEightFeatures()
+    {
+        var model = LoadPurchase();
+        var scenarios = Assert.Single(model.BusinessUseCases).Scenarios;
+        Assert.Equal(["begin", "submit", "approve", "finish"], scenarios.Single(s => s.Id == "b-01").Path);
+        Assert.Equal(["begin", "submit", "return", "resubmit", "approve", "finish"],
+            scenarios.Single(s => s.Id == "b-02").Path);
+        var cases = TestResultVerifier.CollectExpectedTestCases(model);
+        Assert.Equal(new[] { "b-01", "b-02", "b-03", "f-01", "f-02", "f-03", "f-04", "f-05", "f-06", "f-07", "f-08" },
+            cases.Select(c => c.Id.Split('/')[^1]).Order(StringComparer.Ordinal));
+        var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, false);
+        var csv = TestCaseCsvBuilder.Build(model);
+        foreach (var test in cases)
+        {
+            Assert.Contains($"<span class=\"tc-id\">{test.Id}</span>", html);
+            Assert.Contains(test.Id + ",", csv);
+        }
+        const string condition = "申請者が開いた明細は読み取り専用になっている";
+        Assert.Contains(condition, html);
+        Assert.Contains(condition, csv);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PurchaseRequiresTheInitialApplicationAndAllDecisionOutcomes(bool omitStart)
+    {
+        var model = LoadPurchase();
+        var purchase = model.BusinessUseCases.Single();
+        if (omitStart) purchase.Scenarios.Single(s => s.Id == "b-02").Path.RemoveRange(0, 2);
+        else purchase.Transitions.RemoveAll(t => t.Id == "return");
+        Assert.False(new ModelValidator().Validate(model).IsValid);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EvidenceMustReferenceAnExistingResultOnThatOccurrence(bool badOccurrence)
+    {
+        var model = LoadPurchase();
+        var link = model.BusinessUseCases.Single().Scenarios.Single(s => s.Id == "b-03").Evidence
+            .Single(e => e.Transition == "resubmit" && e.Occurrence == 2);
+        if (badOccurrence) link.Occurrence = 3;
+        else link.Check = "unknown";
+        var result = new ModelValidator().Validate(model);
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("確認先 resubmit"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DuplicatePostconditionIdsAreRejectedWithinEachParent(bool atEnd)
+    {
+        var model = LoadPurchase();
+        var conditions = atEnd
+            ? model.BusinessUseCases.Single().Nodes.Single(n => n.Kind == "end").Postconditions
+            : model.Tasks.Single(t => t.Id == "view").Outcomes.Single().Postconditions;
+        conditions.Add(new() { Id = "read-only", Text = "別の確認" });
+        var result = new ModelValidator().Validate(model);
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("事後条件 ID 'read-only'"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EditingViewConditionAffectsOnlyViewAndCallingPaths(bool renameId)
+    {
+        var model = LoadPurchase();
+        var before = TestResultVerifier.CollectExpectedTestCases(model).ToDictionary(c => c.Id);
+        var condition = model.Tasks.Single(t => t.Id == "view").Outcomes.Single().Postconditions
+            .Single(p => p.Id == "read-only");
+        if (renameId) condition.Id = "locked";
+        else condition.Text = "金額を変更できない";
+        var changed = TestResultVerifier.CollectExpectedTestCases(model)
+            .Where(c => before[c.Id].Fingerprint != c.Fingerprint).Select(c => c.Id);
+        Assert.Equal(["business/purchase/b-01", "business/purchase/b-02", "business/purchase/b-03", "systems/purchase/view/f-08"], changed);
+    }
+
     [Theory]
     [InlineData("spec", 104, 67, 12, 0, 0, 62)]
     [InlineData("examples/order-management", 38, 34, 8, 7, 5, 20)]
@@ -37,9 +126,13 @@ public sealed class TestResultVerificationTests
         Assert.Empty(result.Diagnostics);
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
-        Assert.Equal(0, CliApp.Run(["validate", modelDir, "--strict", "--prime-paths", "--json"], stdout, stderr));
+        Assert.Equal(1, CliApp.Run(["validate", modelDir, "--strict", "--prime-paths", "--json"], stdout, stderr));
         Assert.Empty(stderr.ToString());
         var report = JsonSerializer.Deserialize<JsonElement>(stdout.ToString());
+        var concrete = report.GetProperty("concrete");
+        Assert.Equal(0, concrete.GetProperty("covered").GetInt32());
+        Assert.Equal(TestResultVerifier.CollectExpectedTestCases(result.Model!).Count, concrete.GetProperty("total").GetInt32());
+        Assert.All(concrete.GetProperty("cases").EnumerateArray(), c => Assert.Equal("未作成", c.GetProperty("status").GetString()));
         var coverage = report.GetProperty("coverage");
         var product = coverage.GetProperty("product");
         Assert.True(coverage.GetProperty("complete").GetBoolean());
@@ -405,7 +498,7 @@ public sealed class TestResultVerificationTests
         var task = model.Tasks.First(task => task.DecisionTable is not null);
         var outcome = task.Outcomes.First();
         task.Preconditions.AddRange(["入力を確認済み", "担当を確認済み"]);
-        outcome.Postconditions.AddRange(["結果を保存", "処理を終了"]);
+        outcome.Postconditions.AddRange([new() { Id = "saved", Text = "結果を保存" }, new() { Id = "done", Text = "処理を終了" }]);
         var before = TestResultVerifier.CollectExpectedTestCases(model);
 
         task.Preconditions.Reverse();
@@ -454,7 +547,7 @@ public sealed class TestResultVerificationTests
         var useCase = model.SystemUseCases.Single(useCase => useCase.Id == "register-order");
         var outcomeId = useCase.Scenarios.Single(scenario => scenario.Id == "register-happy").Outcome;
         model.Tasks.Single(task => task.Id == useCase.Refines).Outcomes.Single(outcome => outcome.Id == outcomeId)
-            .Postconditions.Add("登録済みの明細を表示する");
+            .Postconditions.Add(new() { Id = "show", Text = "登録済みの明細を表示する" });
         Assert.NotEqual(changedInput, Fingerprint());
     }
 

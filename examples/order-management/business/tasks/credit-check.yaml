@@ -40,12 +40,15 @@ outcomes:
   - id: approved
     name: 自動承認
     postconditions:
-      - 受注の与信審査が承認済みになっている
+      - id: pc-1
+        text: 受注の与信審査が承認済みになっている
   - id: needs-approval
     name: 上長承認要
     postconditions:
-      - 承認者への審査依頼が作成されている
+      - id: pc-1
+        text: 承認者への審査依頼が作成されている
   - id: rejected
     name: 与信却下
     postconditions:
-      - 受注が与信却下として記録されている
+      - id: pc-1
+        text: 受注が与信却下として記録されている

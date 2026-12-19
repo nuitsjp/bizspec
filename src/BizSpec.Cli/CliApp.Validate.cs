@@ -7,13 +7,14 @@ namespace BizSpec.Cli;
 public static partial class CliApp
 {
     private const string ValidateUsage =
-        "使い方: bizspec validate <model-dir> [--strict] [--json] [--suggest] [--prime-paths] [--baseline <model-dir>]";
+        "使い方: bizspec validate <model-dir> [--definitions <file.json>] [--strict] [--json] [--suggest] [--prime-paths] [--baseline <model-dir>]";
 
     private static int RunValidate(string[] args, TextWriter stdout, TextWriter stderr)
     {
         if (TryHandleHelp(args, stdout, ValidateUsage,
             """
             論理モデルの構造と網羅状況を検証します。
+              --definitions  具体的なテスト定義を指定する。省略時は全件未作成として評価する
               --strict       シナリオがない場合や未確認の項目がある場合も終了コード 1 を返す
               --json         診断、網羅状況、未確認項目、対象外理由を JSON で出力する
               --suggest      未確認の経路に対するシナリオの候補を表示する
@@ -27,10 +28,23 @@ public static partial class CliApp
         var suggest = args.Contains("--suggest");
         var prime = args.Contains("--prime-paths");
         string? modelDir = null;
+        string? definitions = null;
         string? baselineDir = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] is "--strict" or "--json" or "--suggest" or "--prime-paths") continue;
+            if (args[i] == "--definitions" || args[i].StartsWith("--definitions=", StringComparison.Ordinal))
+            {
+                var parts = args[i].Split('=', 2);
+                var path = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[++i] : null;
+                if (definitions != null || string.IsNullOrWhiteSpace(path) || path.StartsWith('-'))
+                {
+                    stderr.WriteLine(ValidateUsage);
+                    return 2;
+                }
+                definitions = path;
+                continue;
+            }
             if (args[i] == "--baseline" || args[i].StartsWith("--baseline=", StringComparison.Ordinal))
             {
                 var parts = args[i].Split('=', 2);
@@ -58,14 +72,35 @@ public static partial class CliApp
         var paths = review is not null && (suggest || prime)
             ? PathEvaluation.Evaluate(result.Analysis!, prime, suggest)
             : null;
-        var success = result.IsValid && baseline?.IsValid != false && paths?.LimitReached != true
-            && (!strict || (review!.Complete && paths?.UncoveredPrimePaths is null or 0 && inventory?.HasRemovals != true));
+        ConcreteReview? concrete = null;
+        string? definitionError = null;
+        try
+        {
+            if (result.IsValid) concrete = new ConcreteReview(result.Analysis!, definitions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException)
+        {
+            if (!json)
+            {
+                stderr.WriteLine($"具体テスト定義エラー: {ex.Message}");
+                return 1;
+            }
+            definitionError = ex.Message;
+        }
+        var success = definitionError is null && result.IsValid && baseline?.IsValid != false && paths?.LimitReached != true
+            && (!strict || (concrete!.Complete && review!.Complete && paths?.UncoveredPrimePaths is null or 0 && inventory?.HasRemovals != true));
         if (json)
         {
             stdout.WriteLine(JsonSerializer.Serialize(new
             {
                 success,
                 valid = result.IsValid,
+                error = definitionError,
+                concrete = concrete is null ? null : new
+                {
+                    covered = concrete.Covered, total = concrete.Cases.Count, complete = concrete.Complete,
+                    cases = concrete.Cases.Values.Select(c => new { id = c.Id, status = c.Status, missing = c.Missing }),
+                },
                 name = result.Model?.Manifest.Name,
                 diagnostics = result.Diagnostics.Select(d => new
                 {
@@ -112,6 +147,9 @@ public static partial class CliApp
 
         var m = result.Model!;
         stdout.WriteLine($"構造検証合格: {m.Manifest.Name} (actors={m.Actors.Count}, objects={m.Objects.Count}, tasks={m.Tasks.Count}, bucs={m.BusinessUseCases.Count}, systems={m.Systems.Count}, uis={m.UserInterfaces.Count}, sucs={m.SystemUseCases.Count}, scenarios={review.Scenarios})");
+        stdout.WriteLine($"具体化済み={concrete!.Covered}/{concrete.Cases.Count}");
+        foreach (var item in concrete.Cases.Values.Where(c => c.Missing.Length > 0))
+            stdout.WriteLine($"  [警告] {item.Status} {item.Id}　{string.Join("、", item.Missing)}");
         var product = review.Product;
         stdout.WriteLine($"網羅状況: 遷移={Ratio(product.CoveredTransitions, product.TotalTransitions)}, " +
             $"連続2遷移={Ratio(product.CoveredPairs, product.EffectiveTotalPairs)} (対象外={product.ExcludedPairs}), " +

@@ -1,0 +1,13 @@
+id: view
+kind: user
+refines: view
+ui: desktop
+name: 承認結果を照会する
+scope: [mine, inspect, return-menu]
+entry: mine
+scenarios:
+  - id: f-08
+    name: 承認結果を照会する
+    outcome: viewed
+    path: [mine, inspect, return-menu]
+    expected: 申請番号と承認済みの金額を確認でき、明細は編集できない。

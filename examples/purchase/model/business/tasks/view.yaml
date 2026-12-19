@@ -1,0 +1,12 @@
+id: view
+name: 承認結果を照会する
+kind: user
+actor: applicant
+outcomes:
+  - id: viewed
+    name: 照会済み
+    postconditions:
+      - id: details
+        text: 承認された申請の番号と金額が表示されている
+      - id: read-only
+        text: 申請者が開いた明細は読み取り専用になっている
