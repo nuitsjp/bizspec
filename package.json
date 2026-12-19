@@ -10,6 +10,6 @@
   "devDependencies": {
     "@playwright/cli": "0.1.25",
     "typescript": "7.0.2",
-    "vite": "8.4.2"
+    "vite": "8.4.4"
   }
 }
