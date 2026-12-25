@@ -17,7 +17,7 @@ internal sealed partial class XmiReader
         _ownIds = (string?)root.Element(Xmi + "documentation")?.Attribute("exporter") == "BizSpec.Uml";
         foreach (var e in root.DescendantsAndSelf())
         {
-            if (e.Attribute(Xmi + "type") is not null) CheckType(e);
+            if (e.Attribute(Xmi + "type") is { } type) CheckType(e, type.Value);
             if (e.Attribute(Xmi + "id") is { } attribute)
             {
                 var id = XmlConvert.VerifyNCName(attribute.Value);
@@ -101,17 +101,28 @@ internal sealed partial class XmiReader
             referenced.All(e => e.Ancestors().Contains(p))) ?? model;
     }
 
-    private static void CheckType(XElement item)
+    // 全要素の名前空間を先に検証し、図を組み立てるときは型名だけを取り出す。
+    private static string TypeOf(XElement item)
     {
-        var type = TypeOf(item);
-        var qname = Required(item, Xmi + "type");
+        if (item.Attribute(Xmi + "type") is { Value: var name }) return name[(name.IndexOf(':') + 1)..];
+        return item.Name.Namespace == UmlXmi.Uml || item.Name.Namespace == UmlDi ? item.Name.LocalName : "";
+    }
+
+    private static void CheckType(XElement item, string qname)
+    {
+        var colon = qname.IndexOf(':');
+        if (colon <= 0) throw Error(item, $"xmi:type に名前空間がありません。'{qname}'");
+        var ns = item.GetNamespaceOfPrefix(qname[..colon]);
+        if (ns != UmlXmi.Uml && ns != UmlDi && ns != Dc)
+            throw Error(item, $"UML {UmlVersion.Number} の型を指定してください。'{qname}'");
+        var type = qname[(colon + 1)..];
         XNamespace expected = item.Name.LocalName switch
         {
             "ownedElement" => UmlDi,
             "bounds" or "waypoint" => Dc,
             _ => UmlXmi.Uml
         };
-        if (item.GetNamespaceOfPrefix(qname[..qname.IndexOf(':')]) != expected)
+        if (ns != expected)
             throw Error(item, $"'{type}' の名前空間が一致しません。");
         var valid = item.Name.LocalName switch
         {

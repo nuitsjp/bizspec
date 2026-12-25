@@ -6,6 +6,54 @@ namespace BizSpec.Uml.Tests;
 public sealed class ClassRendererTests
 {
     [Fact]
+    public void FocusIncludesBothDirectionsAndRelationsAmongImmediateNeighbors()
+    {
+        var diagram = new UmlClassDiagram("classes", "Focus")
+        {
+            Classes = [new("z", "Z"), new("m", "M"), new("b", "B"), new("a", "A")],
+            Relationships =
+            [
+                new("out", UmlRelationshipKind.Dependency, "m", "z"),
+                new("in", UmlRelationshipKind.Generalization, "a", "m"),
+                new("neighbor", UmlRelationshipKind.Dependency, "z", "a"),
+                new("distant", UmlRelationshipKind.Dependency, "z", "b"),
+            ],
+        };
+        var options = new UmlClassRenderOptions { FocusClassId = "m", IncludeLayoutHandles = true };
+        var renderer = new UmlClassRenderer();
+
+        var layout = renderer.Layout(diagram, options);
+        var svg = XElement.Parse(renderer.Render(diagram, options));
+
+        Assert.Equal(["m", "a", "z"], svg.Descendants("g").Attributes("data-node-id").Select(a => a.Value));
+        Assert.Equal(["in", "neighbor", "out"], layout.Edges.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void HiddenEdgeStillReservesItsSlotAmongOppositeAndParallelEdges()
+    {
+        var diagram = new UmlClassDiagram("classes", "Parallel")
+        {
+            Classes = [new("a", "A"), new("b", "B")],
+            Relationships =
+            [
+                new("first", UmlRelationshipKind.Dependency, "a", "b") { Name = "hide" },
+                new("second", UmlRelationshipKind.Dependency, "b", "a") { Name = "hide" },
+                new("third", UmlRelationshipKind.Dependency, "a", "b") { Name = "hide" },
+            ],
+        };
+        var hints = new UmlClassViewLayout();
+        hints.Edges.Add(new() { From = "a", To = "b", Label = "hide", Hide = true });
+        var renderer = new UmlClassRenderer();
+        var all = renderer.Layout(diagram);
+        var filtered = renderer.Layout(diagram, new() { Layout = hints });
+
+        Assert.DoesNotContain("first", filtered.Edges.Keys);
+        Assert.Equal(all.Edges["second"], filtered.Edges["second"]);
+        Assert.Equal(all.Edges["third"], filtered.Edges["third"]);
+    }
+
+    [Fact]
     public void RendererAndLayoutCoverClassesPackagesAndAllRelationshipKinds()
     {
         var diagram = CreateDiagram();

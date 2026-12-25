@@ -296,7 +296,7 @@ public static partial class CliApp
             Path.IsPathRooted(dir) ? dir.TrimEnd('/') + "/" : "./" + dir + "/";
         var missing = SchemaExporter.EditorSchemaMappings
             .Where(m => !keys.Contains(NormalizeKey(prefix + m.SchemaFile)))
-            .Select(m => $"{JsonSerializer.Serialize(prefix + m.SchemaFile)}: [{JsonSerializer.Serialize(m.GlobPattern)}]")
+            .Select(m => $"\"{JsonEncodedText.Encode(prefix + m.SchemaFile)}\": [\"{JsonEncodedText.Encode(m.GlobPattern)}\"]")
             .ToArray();
         if (missing.Length == 0) return text;
 

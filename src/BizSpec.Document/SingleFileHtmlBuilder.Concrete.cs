@@ -24,7 +24,7 @@ public sealed partial class SingleFileHtmlBuilder
         return $"<template id=\"{id}\">{media}</template>";
     }
 
-    private static void RenderConcrete(StringBuilder sb, HtmlRenderContext ctx, TestCase test, ConcreteCase item)
+    private static void RenderConcrete(StringBuilder sb, HtmlRenderContext ctx, TestSuite suite, Scenario scenario, ConcreteCase item)
     {
         var context = ctx.Analysis;
         string Evidence(string path, string label, double? start = null)
@@ -37,9 +37,10 @@ public sealed partial class SingleFileHtmlBuilder
 
         sb.Append($"<h3>具体的なテスト仕様 · {item.Status}</h3>");
         foreach (var issue in item.Missing) sb.Append($"<p>{Esc(issue)}</p>");
-        var business = test.Scenario as BusinessScenario;
-        var buc = business is null ? null : context.Model.BusinessUseCases.Single(b => b.Scenarios.Contains(business));
-        var work = buc is null ? [] : business!.Path.Select(id => buc.Transitions.Single(t => t.Id == id))
+        if (item.Tests.Length == 0) return;
+        var business = scenario as BusinessScenario;
+        var graph = suite is BusinessTests tests ? context.GetBusinessGraph(tests.UseCase) : null;
+        var work = graph is null ? [] : scenario.Path.Select(id => graph.Transitions[id])
             .Where(t => t.Outcome != null).ToArray();
         foreach (var definition in item.Tests)
         {
@@ -51,11 +52,11 @@ public sealed partial class SingleFileHtmlBuilder
             {
                 var call = definition.Calls[i];
                 var result = run?.Calls.ElementAtOrDefault(i);
-                var edge = buc is null ? null : work[i];
+                var edge = graph is null ? null : work[i];
                 var heading = edge == null ? Esc(definition.Id) : $"{Esc(definition.Id)} · 作業{i + 1}";
                 if (edge != null && call.CaseId == definition.CaseId)
                 {
-                    var task = context.TasksById[buc!.Nodes.Single(n => n.Id == edge.From).Task!];
+                    var task = context.TasksById[graph!.Nodes[edge.From].Task!];
                     var outcome = task.Outcomes.Single(o => o.Id == edge.Outcome);
                     sb.Append($"<h4>{heading} · 手作業　{Esc(task.Name)}（{Esc(outcome.Name)}）</h4>");
                 }
@@ -80,7 +81,7 @@ public sealed partial class SingleFileHtmlBuilder
                         if (edge is null) continue;
                         foreach (var link in business!.Evidence.Where(e => e.Transition == edge.Id &&
                             e.Occurrence == occurrence && key == e.Key))
-                            labels.Add(buc!.Nodes.Single(n => n.Id == link.End).Postconditions.Single(p => p.Id == link.Condition).Text);
+                            labels.Add(graph!.Nodes[link.End].Postconditions.Single(p => p.Id == link.Condition).Text);
                     }
                     var measured = result?.Steps[rows.Count];
                     var detail = measured is null ? "—" : Verdict(measured.Status) + "<br>" +

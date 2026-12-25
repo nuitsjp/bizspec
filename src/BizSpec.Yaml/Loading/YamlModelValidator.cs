@@ -14,9 +14,10 @@ public static class YamlModelValidator
         string rootDir,
         PendingYaml? edit,
         bool rethrowIoErrors = false,
-        bool loadImages = true)
+        bool loadImages = true,
+        Dictionary<string, ValidatedYaml>? cache = null)
     {
-        var (model, diagnostics) = new ModelLoader { Edit = edit }.Load(rootDir, rethrowIoErrors, loadImages);
+        var (model, diagnostics) = new ModelLoader { Edit = edit, Cache = cache }.Load(rootDir, rethrowIoErrors, loadImages);
         return new ModelValidator().Validate(model, diagnostics);
     }
 }

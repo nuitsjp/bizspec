@@ -8,36 +8,44 @@ using YamlDotNet.RepresentationModel;
 namespace BizSpec.Yaml.Loading;
 
 internal sealed record PendingYaml(string File, string Text, YamlDocument Document);
+internal sealed record ValidatedYaml(string Version, ReadOnlyMemory<byte> Json);
 
 public sealed class ModelLoader
 {
     internal PendingYaml? Edit { get; init; }
+    internal Dictionary<string, ValidatedYaml>? Cache { get; init; }
 
     public (BizSpecModel? Model, List<Diagnostic> Diagnostics) Load(
         string rootDir,
         bool rethrowIoErrors = false,
         bool loadImages = true) =>
-        new LoadContext(Edit, rethrowIoErrors, loadImages).LoadCore(rootDir);
+        new LoadContext(Edit, rethrowIoErrors, loadImages, Cache).LoadCore(rootDir);
 
     internal static (ClassDiagramLayout? Layout, List<Diagnostic> Diagnostics) ParseClassDiagramLayout(
         string text,
         DiagnosticSeverity errorSeverity = DiagnosticSeverity.Warning)
     {
-        var diagnostics = new List<Diagnostic>();
-        var (doc, schemaDiags) = YamlSchemaValidator.ValidateAndParse("layouts/class-diagram.yaml", text, errorSeverity);
-        diagnostics.AddRange(schemaDiags);
-        if (doc is null) return (null, diagnostics);
-        using (doc)
-        {
-            return (JsonSerializer.Deserialize<ClassDiagramLayout>(doc.RootElement, YamlSchemaValidator.ModelJsonOptions), diagnostics);
-        }
+        var (json, diagnostics) = YamlSchemaValidator.ValidateAndParse("layouts/class-diagram.yaml", text, errorSeverity);
+        return (json is null ? null : JsonSerializer.Deserialize<ClassDiagramLayout>(json.Value.Span, YamlSchemaValidator.ModelJsonOptions),
+            [.. diagnostics]);
     }
 
-    private sealed class LoadContext(PendingYaml? edit, bool rethrowIoErrors, bool loadImages)
+    private sealed class LoadContext(PendingYaml? edit, bool rethrowIoErrors, bool loadImages, Dictionary<string, ValidatedYaml>? cache)
     {
         private readonly Dictionary<string, string> _fileVersions = new(StringComparer.Ordinal);
 
         public (BizSpecModel? Model, List<Diagnostic> Diagnostics) LoadCore(string rootDir)
+        {
+            try { return ReadModel(rootDir); }
+            finally
+            {
+                if (cache is not null)
+                    foreach (var path in cache.Keys)
+                        if (!_fileVersions.ContainsKey(path)) cache.Remove(path);
+            }
+        }
+
+        private (BizSpecModel? Model, List<Diagnostic> Diagnostics) ReadModel(string rootDir)
         {
             var diagnostics = new List<Diagnostic>();
             var fullRoot = Path.GetFullPath(rootDir);
@@ -439,14 +447,21 @@ public sealed class ModelLoader
             {
                 var pending = HasOverride(rel) ? edit : null;
                 var text = pending?.Text ?? FileRevision.ReadAllTextShared(filePath);
-                _fileVersions[rel] = FileRevision.Hash(text);
-                var (doc, schemaDiagnostics) = YamlSchemaValidator.ValidateAndParse(rel, text, errorSeverity, pending?.Document);
-                diagnostics.AddRange(schemaDiagnostics);
-                if (doc is null) return null;
-                using (doc)
+                var version = _fileVersions[rel] = FileRevision.Hash(text);
+                // 毎回ファイルを読み、同じパスで内容も一致したときだけ、スキーマ検証済みの JSON を使う。
+                // 画面仕様や画像を後から設定するので、モデルのインスタンスは読み込みごとに作る。
+                if (cache != null && cache.TryGetValue(rel, out var previous) && previous.Version == version)
+                    return JsonSerializer.Deserialize<T>(previous.Json.Span, YamlSchemaValidator.ModelJsonOptions);
+                var (json, schemaDiagnostics) = YamlSchemaValidator.ValidateAndParse(rel, text, errorSeverity, pending?.Document);
+                if (json is null)
                 {
-                    return JsonSerializer.Deserialize<T>(doc.RootElement, YamlSchemaValidator.ModelJsonOptions);
+                    diagnostics.AddRange(schemaDiagnostics);
+                    cache?.Remove(rel);
+                    return null;
                 }
+                var entity = JsonSerializer.Deserialize<T>(json.Value.Span, YamlSchemaValidator.ModelJsonOptions);
+                if (cache != null) cache[rel] = new(version, json.Value);
+                return entity;
             }
             catch (IOException) when (rethrowIoErrors)
             {

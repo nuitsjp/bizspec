@@ -24,8 +24,7 @@ internal static class TestCaseDeriver
             var useCase = business.UseCase;
             var graph = context.GetBusinessGraph(useCase);
             var analysis = context.AnalyzeBusinessScenario(useCase, sc);
-            var systemsById = context.Model.Systems.ToFirstById(s => s.Id);
-            var businessSteps = DeriveBusinessSteps(context, graph, systemsById, analysis);
+            var businessSteps = DeriveBusinessSteps(context, graph, analysis);
             steps = businessSteps.Select(step => new DerivedTestStep(step.ActorName, "", step.WorkLabel, step.OutcomeLabel,
                     step.ResponseAndPostconditions)).ToArray();
             rules = FormatBusinessRules(sc, context);
@@ -184,7 +183,6 @@ internal static class TestCaseDeriver
     internal static List<DerivedBusinessStep> DeriveBusinessSteps(
         ModelAnalysisContext context,
         BusinessFlowGraph graph,
-        Dictionary<string, SystemDefinition> systemsById,
         ScenarioFlowAnalysis analysis)
     {
         string FormatNode(string nodeId)
@@ -217,7 +215,7 @@ internal static class TestCaseDeriver
                 _ => task.Kind,
             };
             context.SystemUseCaseByTaskId.TryGetValue(task.Id, out var suc);
-            string? sysName = suc is not null && systemsById.TryGetValue(suc.SystemId, out var sys) ? sys.Name : null;
+            string? sysName = suc is not null ? context.SystemsById.GetValueOrDefault(suc.SystemId)?.Name : null;
             var workLabel = suc is not null
                 ? $"{task.Name}（{kindLabel}／{(sysName is not null ? sysName + "：" : "")}{suc.Name}）"
                 : $"{task.Name}（{kindLabel}）";

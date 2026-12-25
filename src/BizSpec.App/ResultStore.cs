@@ -29,8 +29,6 @@ internal sealed class ResultStore(string data, string product, UserData user, Te
     /// <summary>テストごとの最新の記録の写し。</summary>
     public string Latest { get; } = Directory.CreateDirectory(Path.Combine(data, "latest")).FullName;
 
-    private string Product => ProductFolder(user, product);
-
     public void Choose(string chosen) => user.ChooseResults(product, chosen);
 
     private static string ProductFolder(UserData user, string product) => Path.Combine(user.ResultsOf(product), UserData.NameOf(product));
@@ -105,16 +103,35 @@ internal sealed class ResultStore(string data, string product, UserData user, Te
     {
         lock (gate)
         {
-            foreach (var run in ids.Select(Find).OfType<string>()) Remove(run);
+            var pending = ids.ToHashSet(StringComparer.Ordinal);
+            if (pending.Count == 0) return;
+            foreach (var (id, run) in Records())
+            {
+                if (!pending.Remove(id)) continue;
+                Remove(run);
+                summaries.TryRemove(run, out _);
+                if (pending.Count == 0) break;
+            }
         }
     }
 
-    private IEnumerable<string> Stored() => !Directory.Exists(Product) ? [] :
-        Directory.EnumerateDirectories(Product).SelectMany(Directory.EnumerateDirectories);
+    private IEnumerable<string> Stored()
+    {
+        var folder = ProductFolder(user, product);
+        return !Directory.Exists(folder) ? [] :
+            Directory.EnumerateDirectories(folder).SelectMany(Directory.EnumerateDirectories);
+    }
 
     // 手元のフォルダー名は実行 ID で、実行中のものも含む。保存先のフォルダー名は "<終了日時>-<実行 ID>"。
-    private string? Find(string id) => Directory.EnumerateDirectories(runs).Concat(Stored()).FirstOrDefault(run =>
-        Path.GetFileName(run) == id || Path.GetFileName(run).EndsWith("Z-" + id, StringComparison.Ordinal));
+    private IEnumerable<(string Id, string Run)> Records()
+    {
+        foreach (var run in Directory.EnumerateDirectories(runs))
+            yield return (Path.GetFileName(run), run);
+        foreach (var run in Stored())
+            yield return (RecordFolder.RunId(Path.GetFileName(run)), run);
+    }
+
+    private string? Find(string id) => Records().FirstOrDefault(entry => entry.Id == id).Run;
 
     private RunSummary? Summarize(string run)
     {

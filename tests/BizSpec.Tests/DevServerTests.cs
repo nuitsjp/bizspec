@@ -74,7 +74,10 @@ public sealed class DevServerTests : IDisposable
         Assert.Contains("data-keep-section", header);
         Assert.DoesNotContain("data-case=", header);
 
+        // ファイル監視の通知が届いた後も、自分の保存で版がもう一度進まない。
+        await Task.Delay(500);
         var full = await http.GetFromJsonAsync<JsonElement>("/api/snapshot?since=unknown");
+        Assert.Equal(patch.GetProperty("revision").GetString(), full.GetProperty("revision").GetString());
         var page = ViewerHtml.PageHtml(full.GetProperty("appHtml").GetString()!, route);
         Assert.DoesNotContain("data-keep-section", page);
         Assert.Contains("data-case=\"happy-path\"", page);
@@ -472,6 +475,32 @@ public sealed class DevServerTests : IDisposable
         Assert.Contains("61 / 62", await http.GetStringAsync("/api/export?prime-paths=1"));
         Assert.Contains(ordinary, await http.GetStringAsync("/"));
         Assert.Contains(ordinary, await http.GetStringAsync("/api/export"));
+    }
+
+    [Fact]
+    public async Task SaveChecksUneditedFilesEvenWhenTimestampsAndLengthsStayTheSame()
+    {
+        var dir = CreateTempModelCopy();
+        await using var server = new BizSpecDevServer(dir);
+        await server.StartAsync(port: 0);
+        using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        var actors = Path.Combine(dir, "business/actors.yaml");
+        var before = File.ReadAllText(actors);
+        var time = File.GetLastWriteTimeUtc(actors);
+        var manifest = Path.Combine(dir, "bizspec.yaml");
+        var edit = new { file = "bizspec.yaml", path = new[] { "name" }, value = "保存後", expectedVersion = FileRevision.Read(manifest) };
+
+        File.WriteAllText(actors, before.Replace("actors:", "broken:"));
+        File.SetLastWriteTimeUtc(actors, time);
+        using var rejected = await http.PostAsJsonAsync("/api/edit", edit);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(edit.expectedVersion, FileRevision.Read(manifest));
+
+        File.WriteAllText(actors, before);
+        File.SetLastWriteTimeUtc(actors, time);
+        using var accepted = await http.PostAsJsonAsync("/api/edit", edit);
+        accepted.EnsureSuccessStatusCode();
+        Assert.Contains("保存後", await http.GetStringAsync("/api/export"));
     }
 
     [Fact]

@@ -18,52 +18,61 @@ public static class TestCaseCsvBuilder
         "期待結果", "終わり方", "fingerprint",
     ];
 
-    public static void ExportToFile(BizSpecModel model, string outputFile) =>
-        ExportToFile(model, outputFile, context: null);
+    public static void ExportToFile(BizSpecModel model, string outputFile)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(outputFile))!;
+        var temporary = Path.Combine(directory, Path.GetRandomFileName());
+        try
+        {
+            ExportToFile(model, temporary, context: null);
+            File.Move(temporary, outputFile, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
 
     internal static void ExportToFile(BizSpecModel model, string outputFile, ModelAnalysisContext? context)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(outputFile));
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        File.WriteAllBytes(outputFile, BuildBytes(model, context));
+        using var writer = new StreamWriter(outputFile, append: false, Encoding.UTF8, bufferSize: 16 * 1024);
+        foreach (var part in Parts(context ?? new ModelAnalysisContext(model))) writer.Write(part);
     }
 
-    internal static byte[] BuildBytes(BizSpecModel model, ModelAnalysisContext? context) =>
-        Encoding.UTF8.GetBytes("\uFEFF" + Build(model, context));
+    public static string Build(BizSpecModel model) => string.Concat(Parts(new ModelAnalysisContext(model)));
 
-    public static string Build(BizSpecModel model) => Build(model, context: null);
-
-    internal static string Build(BizSpecModel model, ModelAnalysisContext? context)
+    // ファイル出力とダウンロードでは、CSV 全体の文字列とバイト列を同時に保持しない。
+    internal static IEnumerable<string> Parts(ModelAnalysisContext context)
     {
-        context ??= new ModelAnalysisContext(model);
         var sb = new StringBuilder();
         AppendFields(sb, Headers);
 
         foreach (var suite in context.Tests.Suites)
             foreach (var test in suite.Cases)
             {
+                var sc = test.Scenario;
+                var definition = test.Definition;
                 var preconditions = string.Join("\n", test.Preconditions);
-                for (var i = 0; i < test.Definition.Steps.Count; i++)
-                    AppendStep(sb, test, preconditions, i + 1, test.Definition.Steps[i]);
+                for (var i = 0; i < definition.Steps.Count; i++)
+                {
+                    var step = definition.Steps[i];
+                    AppendFields(sb, [test.Id, suite.Layer, suite.Target, suite.Name, sc.Name,
+                        sc.Purpose, preconditions, definition.Rules, (i + 1).ToString(CultureInfo.InvariantCulture),
+                        step.Actor, step.Inputs, step.Operation, step.Action, step.Response, sc.Expected, definition.Ending,
+                        definition.Fingerprint]);
+                    if (sb.Length < 16 * 1024) continue;
+                    yield return sb.ToString();
+                    sb.Clear();
+                }
             }
-
-        return sb.ToString();
+        if (sb.Length > 0) yield return sb.ToString();
     }
 
-    private static void AppendStep(StringBuilder sb, TestCase test, string preconditions, int number, DerivedTestStep step)
+    private static void AppendFields(StringBuilder sb, ReadOnlySpan<string> fields)
     {
-        var meta = test.Metadata;
-        var sc = test.Scenario;
-        var definition = test.Definition;
-        AppendFields(sb, [meta.Id, meta.Layer, meta.TargetName, meta.UseCaseName, meta.ScenarioName,
-            sc.Purpose, preconditions, definition.Rules, number.ToString(CultureInfo.InvariantCulture),
-            step.Actor, step.Inputs, step.Operation, step.Action, step.Response, sc.Expected, definition.Ending,
-            meta.Fingerprint]);
-    }
-
-    private static void AppendFields(StringBuilder sb, IReadOnlyList<string> fields)
-    {
-        for (var i = 0; i < fields.Count; i++)
+        for (var i = 0; i < fields.Length; i++)
         {
             if (i > 0) sb.Append(',');
             AppendEscaped(sb, fields[i]);
@@ -78,17 +87,13 @@ public static class TestCaseCsvBuilder
         if (!value.IsEmpty && value[0] is '=' or '+' or '-' or '@' or '＝' or '＋' or '－' or '＠')
             field = "'" + field;
 
-        if (field.IndexOfAny([',', '"', '\r', '\n']) < 0)
+        if (!field.AsSpan().ContainsAny(",\"\r\n"))
         {
             sb.Append(field);
             return;
         }
         sb.Append('"');
-        foreach (var ch in field)
-        {
-            if (ch == '"') sb.Append("\"\"");
-            else sb.Append(ch);
-        }
+        sb.Append(field.Replace("\"", "\"\""));
         sb.Append('"');
     }
 }

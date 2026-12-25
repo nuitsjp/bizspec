@@ -299,10 +299,13 @@ internal static class SvgHelper
         string cssClass,
         string markerEndId,
         string? transitionId = null,
-        string? coverage = null)
+        string? coverage = null) =>
+        PolylinePath(BuildPolylineData(pts), cssClass, markerEndId, transitionId, coverage);
+
+    public static string PolylinePath(string pathData, string cssClass, string markerEndId, string? transitionId, string? coverage)
     {
         var tidAttr = string.IsNullOrEmpty(transitionId) ? "" : $" data-tid=\"{Esc(transitionId)}\"";
         var coverageAttr = string.IsNullOrEmpty(coverage) ? "" : $" data-coverage=\"{Esc(coverage)}\"";
-        return $"<path class=\"{cssClass}\"{tidAttr} d=\"{BuildPolylineData(pts)}\" marker-end=\"url(#{markerEndId})\"{coverageAttr}/>";
+        return $"<path class=\"{cssClass}\"{tidAttr} d=\"{pathData}\" marker-end=\"url(#{markerEndId})\"{coverageAttr}/>";
     }
 }

@@ -14,6 +14,12 @@ public static class RecordFolder
 
     public static string Name(DateTimeOffset finished, string id) => $"{finished.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}-{id}";
 
+    public static string RunId(string name)
+    {
+        const string prefix = "yyyyMMddTHHmmssZ-";
+        return name.IndexOf("Z-", StringComparison.Ordinal) == prefix.Length - 2 ? name[prefix.Length..] : name;
+    }
+
     /// <summary>
     /// 終了が最も新しい「合格」「不合格」「エラー」の記録のフォルダー。「中断」と、別のシナリオを対象にしていた頃の記録は除く。
     /// </summary>

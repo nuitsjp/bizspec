@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 
 namespace BizSpec.Yaml.Loading;
@@ -6,7 +5,7 @@ namespace BizSpec.Yaml.Loading;
 /// <summary>Exports embedded JSON Schemas and editor mappings for external repositories.</summary>
 public static class SchemaExporter
 {
-    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private static readonly Lazy<IReadOnlyList<(string FileName, byte[] Content)>> Embedded = new(ReadEmbeddedSchemas);
 
     public static IReadOnlyList<string> SchemaFileNames { get; } =
     [
@@ -45,23 +44,34 @@ public static class SchemaExporter
 
     /// <summary>既存ファイルを保持したままスキーマを配置できない箇所を列挙する。</summary>
     public static IReadOnlyList<string> FindConflicts(string outputDir) =>
-        FindConflicts(Path.GetFullPath(outputDir), ReadEmbeddedSchemas(), overwriteExisting: false);
+        FindConflicts(Path.GetFullPath(outputDir), overwriteExisting: false, unchanged: null);
 
     private static IReadOnlyList<string> FindConflicts(
-        string outputDir, IReadOnlyList<(string FileName, byte[] Content)> schemas, bool overwriteExisting)
+        string outputDir, bool overwriteExisting, HashSet<string>? unchanged)
     {
         if (File.Exists(outputDir)) return [outputDir];
         if (!Directory.Exists(outputDir))
             return FindBlockingFile(outputDir) is { } blocker ? [blocker] : [];
 
         var conflicts = new List<string>();
-        foreach (var schema in schemas)
+        foreach (var schema in Embedded.Value)
         {
             var target = Path.Combine(outputDir, schema.FileName);
-            if (Directory.Exists(target) || (File.Exists(target) && (overwriteExisting
-                ? !IsSchema(target)
-                : !File.ReadAllBytes(target).AsSpan().SequenceEqual(schema.Content))))
+            if (Directory.Exists(target))
+            {
                 conflicts.Add(target);
+                continue;
+            }
+            var file = new FileInfo(target);
+            if (!file.Exists) continue;
+            var bytes = File.ReadAllBytes(target);
+            if (bytes.AsSpan().SequenceEqual(schema.Content))
+            {
+                // 別のスキーマの差し替えでリンク先の内容が変わり得る。
+                if (!overwriteExisting || (file.Attributes & FileAttributes.ReparsePoint) == 0)
+                    unchanged?.Add(schema.FileName);
+            }
+            else if (!overwriteExisting || !IsSchema(target)) conflicts.Add(target);
         }
         return conflicts;
     }
@@ -90,8 +100,9 @@ public static class SchemaExporter
     public static IReadOnlyList<string> ExportToDirectory(string outputDir, bool overwriteExisting = true)
     {
         var fullOutputDir = Path.GetFullPath(outputDir);
-        var schemas = ReadEmbeddedSchemas();
-        var conflicts = FindConflicts(fullOutputDir, schemas, overwriteExisting);
+        var schemas = Embedded.Value;
+        HashSet<string> unchanged = [];
+        var conflicts = FindConflicts(fullOutputDir, overwriteExisting, unchanged);
         if (conflicts.Count > 0)
             throw new IOException($"スキーマの出力先が競合しています: {string.Join(", ", conflicts)}");
 
@@ -100,7 +111,11 @@ public static class SchemaExporter
         foreach (var schema in schemas)
         {
             var target = Path.Combine(fullOutputDir, schema.FileName);
-            if (!overwriteExisting && File.Exists(target)) continue;
+            if (unchanged.Contains(schema.FileName))
+            {
+                if (overwriteExisting) written.Add(target);
+                continue;
+            }
             var temporaryFile = Path.Combine(fullOutputDir, $".bizspec-{Guid.NewGuid():N}.json");
             try
             {
@@ -129,9 +144,9 @@ public static class SchemaExporter
             var resource = resourceNames.Single(n => n.EndsWith(suffix, StringComparison.Ordinal));
             using var stream = assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidOperationException($"埋め込みスキーマを読み込めません: {fileName}");
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var content = reader.ReadToEnd();
-            schemas.Add((fileName, Utf8NoBom.GetBytes(content)));
+            var content = new byte[stream.Length];
+            stream.ReadExactly(content);
+            schemas.Add((fileName, content));
         }
 
         return schemas;

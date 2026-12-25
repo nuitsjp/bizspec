@@ -30,7 +30,6 @@ public sealed record TestTemplate(string Id, string Fingerprint, string Name, st
                 var graph = context.GetBusinessGraph(business.UseCase);
                 var scenario = (BusinessScenario)sc;
                 var analysis = context.AnalyzeBusinessScenario(business.UseCase, scenario);
-                var ends = analysis.EndNodes;
                 var causes = analysis.Causes.ToLookup(c => c.To, c => c.From);
                 var outputs = new int[sc.Path.Count][];
                 var calls = new List<Work>();
@@ -58,7 +57,7 @@ public sealed record TestTemplate(string Id, string Fingerprint, string Name, st
                 {
                     Calls = [.. calls], Evidence = [.. scenario.Evidence],
                     Rules = [.. scenario.Rules.Select(r => $"{r.Task}/{r.Rule}")],
-                    Ends = [.. ends.Distinct().SelectMany(id => graph.Nodes[id].Postconditions.Select(p => $"{id}/{p.Id}"))]
+                    Ends = [.. EndConditions(graph, analysis)]
                 };
                 continue;
             }
@@ -86,6 +85,14 @@ public sealed record TestTemplate(string Id, string Fingerprint, string Name, st
                 Conditions = [.. parent.Outcomes.Single(o => o.Id == feature.Outcome).Postconditions]
             };
         }
+    }
+
+    internal static IEnumerable<string> EndConditions(BusinessFlowGraph graph, ScenarioFlowAnalysis analysis)
+    {
+        var ends = analysis.EndNodes;
+        foreach (var id in ends.Count > 1 ? ends.Distinct() : ends)
+            foreach (var condition in graph.Nodes[id].Postconditions)
+                yield return $"{id}/{condition.Id}";
     }
 }
 
@@ -129,10 +136,28 @@ internal sealed class ConcreteReview
     public ConcreteReview(ModelAnalysisContext context, string? file)
     {
         HasDefinitions = file != null;
-        var templates = TestTemplate.From(context).ToDictionary(t => t.Id);
         ConcreteTest[] definitions = file is null ? [] :
             JsonSerializer.Deserialize<ConcreteTest[]>(File.ReadAllBytes(file), new JsonSerializerOptions { AllowDuplicateProperties = false })
                 ?? throw new InvalidDataException("具体テストの一覧が必要です。");
+        // 定義がなければ、照合用の手順、入力例、指紋は不要。終点の事後条件に確認先があるかは調べる。
+        if (definitions.Length == 0)
+        {
+            foreach (var suite in context.Tests.Suites)
+            foreach (var test in suite.Cases)
+            {
+                List<string> missing = ["具体的なテスト仕様"];
+                if (suite is BusinessTests business && test.Scenario is BusinessScenario scenario)
+                {
+                    var graph = context.GetBusinessGraph(business.UseCase);
+                    var analysis = context.AnalyzeBusinessScenario(business.UseCase, scenario);
+                    CheckEnds(TestTemplate.EndConditions(graph, analysis), scenario.Evidence, missing);
+                }
+                Cases.Add(test.Id, new(test.Id, [], [.. missing]));
+            }
+            return;
+        }
+
+        var templates = TestTemplate.From(context).ToDictionary(t => t.Id);
         var features = new Dictionary<string, ConcreteTest>();
         foreach (var test in definitions)
         {
@@ -165,8 +190,7 @@ internal sealed class ConcreteReview
             ConcreteTest[] tests = [.. groups[template.Id]];
             List<string> missing = [];
             if (tests.Length == 0) missing.Add("具体的なテスト仕様");
-            foreach (var end in template.Ends)
-                if (!template.Evidence.Any(e => $"{e.End}/{e.Condition}" == end)) missing.Add($"{end} の確認先");
+            CheckEnds(template.Ends, template.Evidence, missing);
             foreach (var test in tests)
             {
                 var business = template.Task is null;
@@ -265,6 +289,12 @@ internal sealed class ConcreteReview
             }
             Cases.Add(template.Id, new(template.Id, tests, [.. missing.Distinct()]));
         }
+    }
+
+    private static void CheckEnds(IEnumerable<string> ends, IReadOnlyList<ConditionEvidence> evidence, List<string> missing)
+    {
+        foreach (var end in ends)
+            if (!evidence.Any(e => $"{e.End}/{e.Condition}" == end)) missing.Add($"{end} の確認先");
     }
 
     private static bool SameSteps(ConcreteStep[] standalone, ConcreteStep[] called)

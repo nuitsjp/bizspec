@@ -214,9 +214,10 @@ public sealed class WindowRecorder : IEvidenceRecorder
         lock (gate)
         {
             if (main.Frame is not { } frame) return;
-            var canvas = (byte[])frame.Pixels.Clone();
+            // 公開済みの画素は書き換えない。別のウィンドウを重ねるときだけ作業用に複製する。
+            var canvas = order.Count == 0 ? frame.Pixels : (byte[])frame.Pixels.Clone();
             int w = frame.Width, h = frame.Height;
-            var origin = Bounds(window);
+            var origin = order.Count == 0 ? default : Bounds(window);
             for (int i = order.Count - 1; i >= 0; i--)
             {
                 var bounds = Bounds(order[i]);
@@ -226,8 +227,9 @@ public sealed class WindowRecorder : IEvidenceRecorder
                 else if (cropped.Contains(order[i]) && monitor?.Frame is { } m)
                     Blit(m, bounds.Left - monitorOrigin.Left, bounds.Top - monitorOrigin.Top, bounds.Width, bounds.Height, canvas, w, h, left, top);
             }
-            latest = w >= width && h >= height && w - width <= 1 && h - height <= 1 ? Crop(canvas, w) : Fit(canvas, w, h);
-            still = new(canvas, w, h);
+            still = order.Count == 0 ? frame : new(canvas, w, h);
+            latest = w >= width && h >= height && w - width <= 1 && h - height <= 1
+                ? Crop(canvas, w, width, height) : Fit(canvas, w, h);
             Interlocked.Exchange(ref latestTicks, Stopwatch.GetTimestamp());
         }
     }
@@ -246,9 +248,10 @@ public sealed class WindowRecorder : IEvidenceRecorder
             Buffer.BlockCopy(source.Pixels, ((y + row) * source.Width + x) * 4, canvas, ((top + row) * canvasWidth + left) * 4, width * 4);
     }
 
-    // 録画開始時と同じ大きさ。yuv420p のために奇数の幅と高さを1ピクセル切り詰める。
-    private byte[] Crop(byte[] region, int w)
+    // 左上を起点に切り出す。大きさが同じなら、静止画と動画で同じ画素を使える。
+    private static byte[] Crop(byte[] region, int w, int width, int height)
     {
+        if (w == width && region.Length == width * height * 4) return region;
         var pixels = new byte[width * height * 4];
         for (int y = 0; y < height; y++) Buffer.BlockCopy(region, y * w * 4, pixels, y * width * 4, width * 4);
         return pixels;
@@ -392,9 +395,7 @@ public sealed class WindowRecorder : IEvidenceRecorder
             // ウィンドウの内容はフレームの左上にある。大きさが変わった直後のフレームは、内容とフレームの重なる範囲だけを使う。
             var content = frame.ContentSize;
             int w = Math.Min(content.Width, bitmap.PixelWidth), h = Math.Min(content.Height, bitmap.PixelHeight);
-            var region = new byte[w * h * 4];
-            for (int y = 0; y < h; y++) Buffer.BlockCopy(source, y * bitmap.PixelWidth * 4, region, y * w * 4, w * 4);
-            Frame = new(region, w, h);
+            Frame = new(Crop(source, bitmap.PixelWidth, w, h), w, h);
             Arrived = Stopwatch.GetTimestamp();
             changed();
             // 次のフレームからウィンドウの大きさで受け取る。

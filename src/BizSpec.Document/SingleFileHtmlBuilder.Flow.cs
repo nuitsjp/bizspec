@@ -118,7 +118,7 @@ public sealed partial class SingleFileHtmlBuilder
         else sb.Append(RenderTable(["作業", "システム", "システムユースケース"], relatedSystems.Select(pair =>
         {
             var useCase = pair.Case!;
-            var name = ctx.SystemsById.GetValueOrDefault(useCase.SystemId)?.Name ?? useCase.SystemId;
+            var name = ctx.Analysis.SystemsById.GetValueOrDefault(useCase.SystemId)?.Name ?? useCase.SystemId;
             return new string[]
             {
                 SvgHelper.Esc(pair.Task.Name), SvgHelper.Esc(name),

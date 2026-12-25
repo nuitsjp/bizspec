@@ -32,7 +32,8 @@ public sealed class YamlTextPatcher
     internal (YamlEditResult Result, ValidationResult? Validation, string? FullPath) ApplyEditWithValidation(
         string modelRootDir,
         YamlEditRequest request,
-        bool loadImages = true)
+        bool loadImages = true,
+        Dictionary<string, ValidatedYaml>? cache = null)
     {
         if (string.IsNullOrWhiteSpace(request.File) || request.Path is null || request.Path.Count == 0)
         {
@@ -76,8 +77,7 @@ public sealed class YamlTextPatcher
         ValidationResult? validation = null;
         if (string.Equals(relative, "layouts/class-diagram.yaml", StringComparison.Ordinal))
         {
-            var (doc, diagnostics) = YamlSchemaValidator.ValidateAndParse(relative, patch.Text, parsed: patch.Document);
-            doc?.Dispose();
+            var (_, diagnostics) = YamlSchemaValidator.ValidateAndParse(relative, patch.Text, parsed: patch.Document);
             var layoutErrors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             if (layoutErrors.Count > 0)
             {
@@ -89,7 +89,7 @@ public sealed class YamlTextPatcher
             validation = YamlModelValidator.LoadAndValidate(
                 fullRoot,
                 new PendingYaml(relative, patch.Text, patch.Document),
-                loadImages: loadImages);
+                loadImages: loadImages, cache: cache);
             if (!validation.IsValid)
             {
                 return (new YamlEditResult(false, string.Join("\n", validation.Errors.Select(d => $"{d.FilePath} ({d.Element}): {d.Message}"))), null, null);

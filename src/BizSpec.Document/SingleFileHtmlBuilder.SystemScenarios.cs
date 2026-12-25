@@ -60,7 +60,7 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<dt>テスト仕様</dt><dd>{SystemTestCaseLink(sys, suc, sc)}</dd>");
         sb.Append("</dl>");
 
-        sb.Append(RenderScenarioDiagram(ctx, parentHref, pathSet, RenderScenarioCard));
+        AppendScenarioDiagram(sb, ctx, parentHref, pathSet, RenderScenarioCard);
 
         if (suc.Kind == "user" && targetUi is not null)
         {
