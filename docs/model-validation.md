@@ -176,6 +176,12 @@ bizspec serve spec --definitions out/spec/definitions.json --results selection.j
 {"records":["runs/first/record.json","runs/second/record.json"]}
 ```
 
+アプリの結果の保存先にある製品のフォルダーを `--results` に渡すと、テストごとに最新の記録を選びます。終了日時が最も新しい「合格」「不合格」「エラー」の記録を使い、「中断」は除きます。最新が不合格なら、過去に合格していても不合格です。合意やリリースで採用する記録を固定するときは、一覧ファイルで指定してください。
+
+```bash
+bizspec export examples/purchase/model --definitions out/purchase/definitions.json --results <保存先>/備品購入 -o out/review.html
+```
+
 作成中で具体的なテスト仕様がないケースに限り、従来の結果を `files` に指定できます。同じケースを両方に含めると読み込みに失敗します。`{"records":[]}` を渡すと、定義済みのテストはすべて未実行になります。
 
 検証結果の `concrete.cases` には各シナリオの具体化状況と不足した確認先が入ります。機能の応答はシナリオの遷移順に確認します。入力エラーはその入力への応答と同じ手順で確認してください。

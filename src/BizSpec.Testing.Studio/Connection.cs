@@ -13,7 +13,7 @@ internal static class Connection
     /// <summary>送受信の形式を変えたら上げる。アプリは同じ番号のテストだけを実行する。</summary>
     private const int Protocol = 1;
 
-    public static int Serve(IStudio studio, string title, string pipeName)
+    public static int Serve(IStudio studio, string title, string pipeName, Func<string>? definitions)
     {
         using var idle = new ManualResetEventSlim(true);
         studio.Running += running => { if (running) idle.Reset(); else idle.Set(); };
@@ -32,7 +32,9 @@ internal static class Connection
                 try
                 {
                     var request = JsonSerializer.Deserialize<Request>(line, JsonSerializerOptions.Web)!;
-                    reply = studio.Handle(request.Method, request.Path, request.Body);
+                    reply = request is { Method: "GET", Path: "definitions" }
+                        ? definitions == null ? new(404) : new(200, definitions())
+                        : studio.Handle(request.Method, request.Path, request.Body);
                 }
                 catch (Exception error) { reply = new(500, error.Message); }
                 writer.WriteLine(JsonSerializer.Serialize(reply, JsonSerializerOptions.Web));

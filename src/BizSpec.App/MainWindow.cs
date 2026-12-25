@@ -3,8 +3,10 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Win32;
 
 namespace BizSpec.App;
 
@@ -14,7 +16,7 @@ internal sealed class MainWindow : Window
     private const uint IncludeInCapture = 0x00, ExcludeFromCapture = 0x11;
     private readonly WebView2 view = new();
 
-    public MainWindow(string url, string token, TestProcess test)
+    public MainWindow(string url, string token, TestProcess test, ResultStore store, Func<bool, string?> update)
     {
         Title = "bizspec";
         Width = Math.Min(1480, SystemParameters.WorkArea.Width * 0.9);
@@ -22,24 +24,52 @@ internal sealed class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         var menu = new Menu();
-        void Add(string header, string path)
+        MenuItem Add(string header, Action click)
         {
             var item = new MenuItem { Header = header };
-            item.Click += (_, _) => view.CoreWebView2?.Navigate(url + path);
+            item.Click += (_, _) => click();
             menu.Items.Add(item);
+            return item;
         }
-        Add("仕様書", "/");
-        Add("テストの実行", "/run");
+        var notice = new TextBlock
+        {
+            Padding = new(12, 6, 12, 6), TextWrapping = TextWrapping.Wrap, Background = Brushes.LightYellow, Visibility = Visibility.Collapsed
+        };
+        // 保存先への接続を待つ間も操作できるように、画面とは別のスレッドで更新する。
+        async void Refresh(bool rebuilt)
+        {
+            var error = await Task.Run(() => update(rebuilt));
+            notice.Text = $"結果の保存先（{store.Folder}）を利用できません。{error}\n実行結果はこの PC に残っています。接続できるようになったら「結果を更新」を選んでください。";
+            notice.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        Add("仕様書", () => view.CoreWebView2?.Navigate(url + "/"));
+        Add("テストの実行", () => view.CoreWebView2?.Navigate(url + "/run"));
+        Add("結果を更新", () => Refresh(true));
+        var location = Add("結果の保存先…", () =>
+        {
+            var dialog = new OpenFolderDialog { Title = "結果の保存先", InitialDirectory = store.Folder };
+            if (dialog.ShowDialog(this) != true) return;
+            store.Choose(dialog.FolderName);
+            Refresh(false);
+        });
+        location.ToolTipOpening += (_, _) => location.ToolTip = store.Folder;
+        location.ToolTip = store.Folder;
         var panel = new DockPanel();
         DockPanel.SetDock(menu, Dock.Top);
+        DockPanel.SetDock(notice, Dock.Top);
         panel.Children.Add(menu);
+        panel.Children.Add(notice);
         panel.Children.Add(view);
         Content = panel;
 
         test.Running += running => Dispatcher.Invoke(() =>
-            SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, running ? ExcludeFromCapture : IncludeInCapture));
+        {
+            SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, running ? ExcludeFromCapture : IncludeInCapture);
+            if (!running) Refresh(true);
+        });
         Loaded += async (_, _) =>
         {
+            Refresh(false);
             try { await Open(url, token); }
             catch (Exception error)
             {

@@ -52,6 +52,28 @@ dotnet run --project tests/CounterTests -c Release -- run C-01 --keep-evidence  
 
 Studio で変えた分類、手順のグループ、実行設定は、テストプロジェクトの `bizspec.testing.json` に保存する。コミットすると、ほかの担当者の Studio とコマンドラインにも同じ設定が使われる。
 
+## アプリからの実行と結果の共有
+
+試作中の Windows アプリ（[BizSpec.App](../src/BizSpec.App)）では、仕様書を見ながらテストを実行できる。
+
+```powershell
+src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe examples/purchase/model --tests <テストの exe>
+```
+
+実行中の記録は `%LOCALAPPDATA%\BizSpec\tests\<exe の名前>` に置く。実行が終わると、メニューの「結果の保存先…」で選んだフォルダーに次の構成でコピーする。保存先は `%APPDATA%\BizSpec\settings.json` に利用者ごとに保存し、選ばなければ手元だけに残す。
+
+```text
+<保存先>/<製品名>/<テストID>/<終了日時（UTC）>-<実行ID>/record.json
+```
+
+- 仕様書には、テストごとに終了日時が最も新しい記録を表示する。ほかの人の結果は、アプリの起動時、自分の実行が終わったとき、「結果を更新」を選んだときに反映する。
+- 保存先に接続できない間も、テストの実行と仕様書の表示を続けられる。保存できなかった記録は、次に更新したときにコピーする。
+- コピーするのはアプリから実行した記録だけである。Studio とコマンドラインで試した記録は含めない。
+- 保存先の記録は自動では削除しない。
+- 製品名はモデルの `bizspec.yaml` の `name` から取る。名前を変えたときは、保存先のフォルダー名も変える。
+
+仕様書に結果を表示するには、`TestHost.Run` の `definitions` に、モデルに対応する具体的なテスト定義を返す関数を渡す。[備品購入の例](../examples/purchase/tests/Program.cs)を参照する。
+
 ## 録画の条件
 
 - 画面を取得できる Windows のデスクトップが必要になる。リモートデスクトップを切断したセッションでは「ウィンドウの画面を取得できません。」というエラーで終わる。

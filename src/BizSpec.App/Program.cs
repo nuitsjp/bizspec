@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows;
 using BizSpec.Cli;
 
@@ -8,34 +9,59 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args is not ([_, "--tests", _] or [_, "--tests", _, "--data", _]))
+        string? model = null, tests = null, data = null, results = null;
+        bool valid = args.Length % 2 == 1;
+        for (int i = 1; valid && i < args.Length; i += 2)
         {
-            MessageBox.Show("使い方: BizSpec.App <モデル> --tests <テストの exe> [--data <記録の保存先>]", "bizspec");
+            var value = Path.GetFullPath(args[i + 1]);
+            switch (args[i])
+            {
+                case "--tests": tests = value; break;
+                case "--data": data = value; break;
+                case "--results": results = value; break;
+                default: valid = false; break;
+            }
+        }
+        if (valid) model = args[0];
+        if (model == null || tests == null)
+        {
+            MessageBox.Show("使い方: BizSpec.App <モデル> --tests <テストの exe> [--results <結果の保存先>] [--data <作業フォルダー>]", "bizspec");
             return 2;
         }
-        var (model, tests) = (args[0], args[2]);
-        var data = Path.GetFullPath(args.Length == 5 ? args[4] : ".");
-        Directory.CreateDirectory(data);
-
-        var template = Path.Combine(Path.GetTempPath(), $"bizspec-{Guid.NewGuid():N}.json");
-        var error = new StringWriter();
-        if (CliApp.Run(["export-template", model, "-o", template], TextWriter.Null, error) != 0)
-        {
-            MessageBox.Show(error.ToString(), "bizspec");
-            return 1;
-        }
-
-        using var test = new TestProcess(Path.GetFullPath(tests), template, data);
+        // 実行中の記録は手元に置く。リポジトリーには書き込まない。
+        data ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "BizSpec", "tests", Path.GetFileNameWithoutExtension(tests));
+        var store = new ResultStore(data, results);
+        using var test = new TestProcess(tests, data);
+        var definitions = new TestDefinitions(test, Path.Combine(data, "definitions.json"));
         var host = new AppHost(test, Path.Combine(data, "runs"));
-        var server = new BizSpecDevServer(model, extend: host.Map);
+        var server = new BizSpecDevServer(model, results: store.Latest, extend: host.Map, describe: definitions.Describe);
         // UI スレッドの同期コンテキストができる前に、サーバーを起動する。
         server.StartAsync().GetAwaiter().GetResult();
-        try { return new Application().Run(new MainWindow(server.Url, host.Token, test)); }
-        finally
+
+        var updating = new Lock();
+        // 失敗した理由を返す。保存できなかった記録は手元に残り、次の更新で保存する。
+        string? Update(bool rebuilt)
         {
-            Task.Run(async () => await server.DisposeAsync()).Wait();
-            // テスト用 exe は起動時にひな形を読み終えている。
-            File.Delete(template);
+            lock (updating)
+            {
+                if (rebuilt)
+                {
+                    definitions.Refresh();
+                    server.ReloadAndNotify();
+                }
+                try
+                {
+                    if (store.Update(definitions.Product, definitions.Tests)) server.ReloadAndNotify();
+                    return null;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                {
+                    return error.Message;
+                }
+            }
         }
+        try { return new Application().Run(new MainWindow(server.Url, host.Token, test, store, Update)); }
+        finally { Task.Run(async () => await server.DisposeAsync()).Wait(); }
     }
 }

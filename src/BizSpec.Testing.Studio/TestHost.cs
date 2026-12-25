@@ -16,7 +16,8 @@ namespace BizSpec.Testing;
 public static class TestHost
 {
     /// <param name="levels">分類名。階層の順に並べる。各シナリオの Path はこの数以下にする。Studio で変えられる。</param>
-    public static int Run<TSystem>(string[] args, ISystemFactory<TSystem> factory, string[] levels)
+    /// <param name="definitions">bizspec のモデルに対応する、具体的なテスト定義の JSON を返す。アプリが結果を仕様書と照合するのに使う。</param>
+    public static int Run<TSystem>(string[] args, ISystemFactory<TSystem> factory, string[] levels, Func<string>? definitions = null)
     {
         var assembly = Assembly.GetEntryAssembly()!;
         var plans = assembly.GetTypes()
@@ -58,7 +59,7 @@ public static class TestHost
             return 0;
         }
         Directory.CreateDirectory(runs);
-        if (args is ["connect", var pipe, ..]) return Connection.Serve(studio, title, pipe);
+        if (args is ["connect", var pipe, ..]) return Connection.Serve(studio, title, pipe, definitions);
         HideOwnConsole();
         // WPF のウィンドウは STA のスレッドで動かす。テストプロジェクトの Main は STA とは限らない。
         var ui = new Thread(() => new System.Windows.Application().Run(new StudioWindow(title, runs, studio)));
