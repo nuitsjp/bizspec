@@ -28,6 +28,7 @@ internal sealed class ModelAnalysisContext
     public Dictionary<string, Actor> ActorsById { get; }
     public Dictionary<string, BusinessObject> ObjectsById { get; }
     public Dictionary<string, BusinessTask> TasksById { get; }
+    public Dictionary<string, SystemDefinition> SystemsById { get; }
     public Dictionary<string, SystemUseCase> SystemUseCaseByTaskId { get; }
 
     private readonly Dictionary<BusinessUseCase, BusinessFlowGraph> _businessGraphs = new(ReferenceEqualityComparer.Instance);
@@ -56,6 +57,7 @@ internal sealed class ModelAnalysisContext
         ActorsById = model.Actors.ToFirstById(a => a.Id);
         ObjectsById = model.Objects.ToFirstById(o => o.Id);
         TasksById = model.Tasks.ToFirstById(t => t.Id);
+        SystemsById = model.Systems.ToFirstById(s => s.Id);
         SystemUseCaseByTaskId = model.SystemUseCases.ToFirstById(s => s.Refines);
         _uisById = model.UserInterfaces.ToFirstById(u => u.Id);
     }

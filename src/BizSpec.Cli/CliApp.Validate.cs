@@ -65,7 +65,8 @@ public static partial class CliApp
         }
 
         var result = YamlModelValidator.LoadAndValidate(modelDir, loadImages: false);
-        var baseline = baselineDir is null ? null : YamlModelValidator.LoadAndValidate(baselineDir, loadImages: false);
+        var baseline = baselineDir is null ? null : SameModelDirectory(modelDir, baselineDir)
+            ? result : YamlModelValidator.LoadAndValidate(baselineDir, loadImages: false);
         var inventory = result.IsValid && baseline is { IsValid: true }
             ? new InventoryChanges(baseline.Analysis!, result.Analysis!) : null;
         var review = result.IsValid ? result.Analysis!.GetCoverageReview() : null;

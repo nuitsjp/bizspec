@@ -18,7 +18,7 @@ WPF アプリのテストには .NET 10 SDK、PATH 上の FFmpeg、WebView2 ラ�
 2. nuget.org から3つのパッケージを加える。バージョンはアプリとそろえる。
 
    ```powershell
-   foreach ($package in 'BizSpec.Testing', 'BizSpec.Testing.Wpf', 'BizSpec.Testing.Capture') { dotnet add package $package --version 0.1.0-preview.4 }
+   foreach ($package in 'BizSpec.Testing', 'BizSpec.Testing.Wpf', 'BizSpec.Testing.Capture') { dotnet add package $package --version 0.1.0-preview.5 }
    ```
 
 3. 対象アプリを操作するクラスと、起動と終了を行うファクトリーを作る（[CounterSystem.cs](../tests/CounterTests/CounterSystem.cs)）。

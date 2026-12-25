@@ -8,6 +8,7 @@ internal sealed class ViewerDocument(string sidebar, string toolbar, IReadOnlyDi
 {
     private readonly string _sidebar = sidebar;
     internal string[] Evidence { get; set; } = [];
+    internal bool CanReuseBusinessPages { get; init; }
     private sealed record Page(string Attributes, string Body, string? Section);
     private readonly Dictionary<string, Page> _pages = new(StringComparer.Ordinal);
 

@@ -57,19 +57,6 @@ public static class UmlXmi
     internal static string[] References(string? attribute) =>
         attribute?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
 
-    internal static string TypeOf(XElement element)
-    {
-        var type = (string?)element.Attribute(Xmi + "type");
-        if (type is null)
-            return element.Name.Namespace == Uml || element.Name.Namespace == UmlDi ? element.Name.LocalName : "";
-        var colon = type.IndexOf(':');
-        if (colon <= 0) throw Error(element, $"xmi:type に名前空間がありません。'{type}'");
-        var ns = element.GetNamespaceOfPrefix(type[..colon]);
-        if (ns != Uml && ns != UmlDi && ns != Dc)
-            throw Error(element, $"UML {UmlVersion.Number} の型を指定してください。'{type}'");
-        return type[(colon + 1)..];
-    }
-
     internal static string Required(XElement element, XName name) =>
         (string?)element.Attribute(name) is { Length: > 0 } value
             ? value : throw Error(element, $"属性 '{name.LocalName}' がありません。");

@@ -540,11 +540,11 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<dt>テスト仕様</dt><dd><a href=\"#/tests/business/{SvgHelper.Esc(buc.Id)}?case={Uri.EscapeDataString(sc.Id)}\">このシナリオのテストを開く →</a></dd>");
         sb.Append("</dl>");
 
-        sb.Append(RenderScenarioDiagram(ctx, parentHref, pathSet, () =>
-            RenderDiagramCard($"bpmn {buc.Name}", _bpmn.RenderPrepared(preparedBpmn, pathSet, useSharedMarkers: true), "")));
+        AppendScenarioDiagram(sb, ctx, parentHref, pathSet, () =>
+            RenderDiagramCard($"bpmn {buc.Name}", _bpmn.RenderPrepared(preparedBpmn, pathSet, useSharedMarkers: true), ""));
 
         sb.Append("<h2>手順（作業の流れ）</h2>");
-        sb.Append(RenderBusinessScenarioStepsTable(ctx, buc, analysis));
+        AppendBusinessScenarioStepsTable(sb, ctx, buc, analysis);
 
         sb.Append("<h2>期待結果と終わり方</h2>");
         sb.Append("<dl class=\"facts\">");
@@ -555,18 +555,19 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderBusinessScenarioStepsTable(
+    private static void AppendBusinessScenarioStepsTable(
+        StringBuilder sb,
         HtmlRenderContext ctx,
         BusinessUseCase buc,
         ScenarioFlowAnalysis analysis) =>
         // 同じ遷移を通る図でも、手順表では実行順と繰り返し回数を区別する。
-        RenderSharedFragment(ctx.BusinessStepTables, "steps", buc.Id, analysis.ExecutedTransitions,
+        AppendSharedFragment(sb, ctx.BusinessStepTables, "steps", buc.Id, analysis.ExecutedTransitions,
             () => BuildBusinessStepsTable(ctx, buc, analysis));
 
     private static string BuildBusinessStepsTable(HtmlRenderContext ctx, BusinessUseCase buc, ScenarioFlowAnalysis analysis)
     {
         var graph = ctx.Analysis.GetBusinessGraph(buc);
-        var steps = TestCaseDeriver.DeriveBusinessSteps(ctx.Analysis, graph, ctx.SystemsById, analysis);
+        var steps = TestCaseDeriver.DeriveBusinessSteps(ctx.Analysis, graph, analysis);
         if (steps.Count == 0) return "<p class=\"note\">手順を導出できませんでした。</p>";
 
         var rows = steps.Select((step, idx) =>

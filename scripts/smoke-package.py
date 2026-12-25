@@ -109,7 +109,8 @@ def build(version, rid, pack, temp, output):
         shutil.copy2(package, output)
 
     run("dotnet", "publish", PROJECT, *options, "--runtime", rid, "--self-contained", "true",
-        "-p:PublishSingleFile=true", "-p:PackAsTool=false", "--output", temp / "publish")
+        "-p:PublishSingleFile=true", "-p:PublishReadyToRun=true", "-p:PublishReadyToRunComposite=false",
+        "-p:PackAsTool=false", "--output", temp / "publish")
     program = temp / "publish" / EXE
     archive = shutil.make_archive(str(output / f"bizspec-{version}-{rid}"),
                                   "zip" if os.name == "nt" else "gztar", program.parent, program.name)

@@ -142,7 +142,12 @@ public sealed partial class BizSpecDevServer
         };
         FileSystemEventHandler onChange = (_, e) => OnWatcherEvent(e.FullPath);
         RenamedEventHandler onRename = (_, e) => OnWatcherEvent(e.FullPath, e.OldFullPath);
-        watcher.Changed += onChange;
+        // Windows ではファイルの置き換えで親フォルダーの更新も届く。
+        // フォルダーは作成・削除・名前変更だけを扱い、自分の保存を二重に通知しない。
+        watcher.Changed += (_, e) =>
+        {
+            if (Path.HasExtension(e.FullPath)) OnWatcherEvent(e.FullPath);
+        };
         watcher.Created += onChange;
         watcher.Deleted += onChange;
         watcher.Renamed += onRename;
@@ -225,7 +230,7 @@ public sealed partial class BizSpecDevServer
         ValidationResult next;
         try
         {
-            next = YamlModelValidator.LoadAndValidate(_modelDir, rethrowIoErrors: true);
+            next = YamlModelValidator.LoadAndValidate(_modelDir, null, rethrowIoErrors: true, cache: _validatedFiles);
             next = LoadTests(next, retryIo: _ioRetryCount < MaxIoRetries);
             _ioRetryCount = 0;
         }

@@ -86,6 +86,36 @@ public sealed class CliDistributionTests
                 """);
             Assert.Equal(0, CliApp.Run(["export-schemas", "-o", directory.FullName], stdout, stderr));
             Assert.DoesNotContain("previous schema", File.ReadAllText(target));
+            File.SetLastWriteTimeUtc(target, new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+            var timestamp = File.GetLastWriteTimeUtc(target);
+            Assert.Equal(0, CliApp.Run(["export-schemas", "-o", directory.FullName], stdout, stderr));
+            Assert.Equal(timestamp, File.GetLastWriteTimeUtc(target));
+        }
+        finally
+        {
+            TemporaryFolder.Delete(directory.FullName);
+        }
+    }
+
+    [Fact]
+    public void ExportSchemasReplacesALinkToAnotherExportedSchema()
+    {
+        // Windows でシンボリックリンクを作成するには追加の権限が必要。
+        if (OperatingSystem.IsWindows()) return;
+        var directory = Directory.CreateTempSubdirectory("bizspec-schema-link-");
+        try
+        {
+            SchemaExporter.ExportToDirectory(directory.FullName);
+            var common = Path.Combine(directory.FullName, "common.schema.json");
+            var actors = Path.Combine(directory.FullName, "actors.schema.json");
+            var expected = File.ReadAllBytes(actors);
+            File.Move(actors, common, overwrite: true);
+            File.CreateSymbolicLink(actors, common);
+
+            SchemaExporter.ExportToDirectory(directory.FullName);
+
+            Assert.Null(new FileInfo(actors).LinkTarget);
+            Assert.Equal(expected, File.ReadAllBytes(actors));
         }
         finally
         {

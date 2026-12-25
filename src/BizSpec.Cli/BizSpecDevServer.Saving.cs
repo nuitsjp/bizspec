@@ -23,7 +23,7 @@ public sealed partial class BizSpecDevServer
                 if (trackedPath is not null) BeginSelfWrite(trackedPath);
                 try
                 {
-                    var (editResult, validation, fullPath) = _patcher.ApplyEditWithValidation(_modelDir, req, loadImages: true);
+                    var (editResult, validation, fullPath) = _patcher.ApplyEditWithValidation(_modelDir, req, cache: _validatedFiles);
                     if (!editResult.Success)
                     {
                         if (trackedPath is not null) CancelSelfWrite(trackedPath);

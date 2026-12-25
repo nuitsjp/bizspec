@@ -12,18 +12,26 @@ public sealed partial class UmlClassRenderer
         public bool RespectLabelPosition { get; init; }
     }
 
-    private static List<RoutedEdge> RouteEdges(Prepared prepared, bool includeLabels)
+    private static List<RoutedEdge> RouteEdges(Prepared prepared)
     {
-        var result = new List<RoutedEdge>();
-        var pairGroups = prepared.Edges.GroupBy(e => SvgHelper.MakeUndirectedPair(e.From.Class.Id, e.To.Class.Id))
-            .ToDictionary(g => g.Key, g => g.ToList());
-        var manual = prepared.Options.Layout?.Edges.ToList() ?? [];
+        var result = new List<RoutedEdge>(prepared.Edges.Count);
+        if (prepared.Edges.Count == 0) return result;
+        var pairs = new Dictionary<(string, string), (int Count, int Next)>();
+        if (prepared.Options.Coordinates is null)
+        {
+            foreach (var edge in prepared.Edges)
+            {
+                var key = SvgHelper.MakeUndirectedPair(edge.From.Class.Id, edge.To.Class.Id);
+                pairs[key] = (pairs.GetValueOrDefault(key).Count + 1, 0);
+            }
+        }
+        var manual = prepared.ManualEdges;
         var used = new HashSet<UmlClassEdgeLayout>();
         var leftLane = 0;
         var rightLane = 0;
         var interBand = new Dictionary<int, int>();
         var bandIndex = prepared.Bands.SelectMany((band, i) => band.Nodes.Select(node => (node.Class.Id, i))).ToDictionary(x => x.Id, x => x.i, StringComparer.Ordinal);
-        var inheritanceParents = prepared.Diagram.Relationships.Where(r => r.Kind == UmlRelationshipKind.Generalization).Select(r => r.TargetId).ToHashSet(StringComparer.Ordinal);
+        var inheritanceParents = prepared.InheritanceParents;
 
         foreach (var edge in prepared.Edges)
         {
@@ -64,11 +72,12 @@ public sealed partial class UmlClassRenderer
                 continue;
             }
 
+            var key = SvgHelper.MakeUndirectedPair(edge.From.Class.Id, edge.To.Class.Id);
+            var (count, idx) = pairs[key];
+            pairs[key] = (count, idx + 1);
             var manualEdge = FindManualEdge(manual, edge, used);
             if (manualEdge?.Hide == true) continue;
-            var pair = pairGroups[SvgHelper.MakeUndirectedPair(edge.From.Class.Id, edge.To.Class.Id)];
-            var idx = pair.IndexOf(edge);
-            var offset = (idx - (pair.Count - 1) / 2.0) * 24;
+            var offset = (idx - (count - 1) / 2.0) * 24;
             List<(double X, double Y)> points;
             (double X, double Y) label;
             var respect = false;
@@ -99,11 +108,12 @@ public sealed partial class UmlClassRenderer
         return result;
     }
 
-    private static UmlClassEdgeLayout? FindManualEdge(List<UmlClassEdgeLayout> layouts, Edge edge, HashSet<UmlClassEdgeLayout> used)
+    private static UmlClassEdgeLayout? FindManualEdge(ILookup<(string, string), UmlClassEdgeLayout>? layouts, Edge edge, HashSet<UmlClassEdgeLayout> used)
     {
-        foreach (var layout in layouts)
+        if (layouts is null) return null;
+        foreach (var layout in layouts[(edge.From.Class.Id, edge.To.Class.Id)])
         {
-            if (used.Contains(layout) || layout.From != edge.From.Class.Id || layout.To != edge.To.Class.Id) continue;
+            if (used.Contains(layout)) continue;
             if (!string.IsNullOrWhiteSpace(layout.Label) && layout.Label != edge.Relationship.Name) continue;
             used.Add(layout);
             return layout;
@@ -257,15 +267,15 @@ public sealed partial class UmlClassRenderer
 
     private static bool CrossesOtherNode(IReadOnlyList<(double X, double Y)> points, Edge edge, Prepared prepared)
     {
-        foreach (var node in prepared.Nodes)
+        for (var i = 1; i < points.Count; i++)
         {
-            if (node == edge.From || node == edge.To) continue;
-            for (var i = 1; i < points.Count; i++)
+            var x1 = Math.Min(points[i - 1].X, points[i].X);
+            var x2 = Math.Max(points[i - 1].X, points[i].X);
+            var y1 = Math.Min(points[i - 1].Y, points[i].Y);
+            var y2 = Math.Max(points[i - 1].Y, points[i].Y);
+            foreach (var node in prepared.Nodes)
             {
-                var x1 = Math.Min(points[i - 1].X, points[i].X);
-                var x2 = Math.Max(points[i - 1].X, points[i].X);
-                var y1 = Math.Min(points[i - 1].Y, points[i].Y);
-                var y2 = Math.Max(points[i - 1].Y, points[i].Y);
+                if (node == edge.From || node == edge.To) continue;
                 if (x2 > node.X + 2 && x1 < node.Right - 2 && y2 > node.Y + 2 && y1 < node.Bottom - 2)
                     return true;
             }
@@ -350,11 +360,21 @@ public sealed partial class UmlClassRenderer
         return points[points.Count / 2];
     }
 
-    private static bool HasNodeBetweenHorizontal(Node a, Node b, IEnumerable<Node> nodes) =>
-        nodes.Any(n => n != a && n != b && n.Right > Math.Min(a.Right, b.Right) + 2 && n.X < Math.Max(a.X, b.X) - 2 && n.Bottom > Math.Min(a.Y, b.Y) + 4 && n.Y < Math.Max(a.Bottom, b.Bottom) - 4);
+    private static bool HasNodeBetweenHorizontal(Node a, Node b, List<Node> nodes) =>
+        HasNodeBetween(a, b, nodes, Math.Min(a.Right, b.Right) + 2, Math.Max(a.X, b.X) - 2,
+            Math.Min(a.Y, b.Y) + 4, Math.Max(a.Bottom, b.Bottom) - 4);
 
-    private static bool HasNodeBetweenVertical(Node a, Node b, IEnumerable<Node> nodes) =>
-        nodes.Any(n => n != a && n != b && n.Bottom > Math.Min(a.Bottom, b.Bottom) + 6 && n.Y < Math.Max(a.Y, b.Y) - 6 && n.Right > Math.Min(a.Cx, b.Cx) - 24 && n.X < Math.Max(a.Cx, b.Cx) + 24);
+    private static bool HasNodeBetweenVertical(Node a, Node b, List<Node> nodes) =>
+        HasNodeBetween(a, b, nodes, Math.Min(a.Cx, b.Cx) - 24, Math.Max(a.Cx, b.Cx) + 24,
+            Math.Min(a.Bottom, b.Bottom) + 6, Math.Max(a.Y, b.Y) - 6);
+
+    private static bool HasNodeBetween(Node a, Node b, List<Node> nodes, double left, double right, double top, double bottom)
+    {
+        foreach (var node in nodes)
+            if (node != a && node != b && node.Right > left && node.X < right && node.Bottom > top && node.Y < bottom)
+                return true;
+        return false;
+    }
 
     private static (double X, double Y) ResolveLabelCollision(double x, double y, string text, double minX, double minY, double maxX, double maxY, List<(double X1, double Y1, double X2, double Y2)> occupied)
     {
@@ -369,17 +389,19 @@ public sealed partial class UmlClassRenderer
             if (TryPlace(cx - offset, cy, out result)) return result;
             if (TryPlace(cx + offset, cy, out result)) return result;
         }
-        occupied.Add(SvgHelper.LabelRect(cx, cy, text));
+        occupied.Add(Rect(cx, cy));
         return (cx, cy);
+
+        (double X1, double Y1, double X2, double Y2) Rect(double tx, double ty) =>
+            (tx - width / 2, ty - height / 2, tx + width / 2, ty + height / 2);
 
         bool TryPlace(double tx, double ty, out (double X, double Y) result)
         {
-            var rect = SvgHelper.LabelRect(tx, ty, text);
-            if (rect.X1 < minX || rect.X2 > maxX || rect.Y1 < minY || rect.Y2 > maxY || occupied.Any(p => SvgHelper.RectOverlaps(rect, p, 2)))
-            {
-                result = default;
-                return false;
-            }
+            result = default;
+            var rect = Rect(tx, ty);
+            if (rect.X1 < minX || rect.X2 > maxX || rect.Y1 < minY || rect.Y2 > maxY) return false;
+            foreach (var other in occupied)
+                if (SvgHelper.RectOverlaps(rect, other, 2)) return false;
             occupied.Add(rect);
             result = (tx, ty);
             return true;

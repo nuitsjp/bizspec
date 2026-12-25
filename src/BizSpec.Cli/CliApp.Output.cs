@@ -19,10 +19,11 @@ public static partial class CliApp
     private static void WriteOutputFile(string output, IEnumerable<string> inputs, Action<string> write, bool overwrite = true)
     {
         var fullOutput = Path.GetFullPath(output);
-        var resolvedOutput = ResolveLinks(fullOutput);
+        var directories = new Dictionary<string, string>(StringComparer.Ordinal);
+        var resolvedOutput = ResolveLinks(fullOutput, directories);
         var comparer = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        if (inputs.Any(input => comparer.Equals(resolvedOutput, ResolveLinks(Path.GetFullPath(input)))))
+        if (inputs.Any(input => comparer.Equals(resolvedOutput, ResolveLinks(Path.GetFullPath(input), directories))))
             throw new ArgumentException($"出力先が入力ファイルと同じです。別の出力先を指定してください。{fullOutput}");
 
         var directory = Path.GetDirectoryName(fullOutput)!;
@@ -63,19 +64,25 @@ public static partial class CliApp
     [GeneratedRegex(@"^[0-9a-f]{32}\.[a-z]+$")]
     private static partial Regex SiteMedia();
 
-    private static string ResolveLinks(string fullPath)
+    private static string ResolveLinks(string fullPath, Dictionary<string, string> directories)
     {
-        var root = Path.GetPathRoot(fullPath)!;
-        var resolved = root;
-        foreach (var component in fullPath[root.Length..].Split(Path.DirectorySeparatorChar,
-                     StringSplitOptions.RemoveEmptyEntries))
+        // 同じ出力先との照合中だけ、入力ファイルに共通する親フォルダーのリンク解決結果を使う。
+        var parent = Path.GetDirectoryName(fullPath);
+        if (parent is null) return fullPath;
+        if (!directories.TryGetValue(parent, out var directory))
         {
-            resolved = Path.Combine(resolved, component);
-            FileSystemInfo info = Directory.Exists(resolved) ? new DirectoryInfo(resolved) : new FileInfo(resolved);
-            if (info.LinkTarget is not null)
-                resolved = info.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
+            directory = Path.GetPathRoot(parent)!;
+            foreach (var component in parent[directory.Length..].Split(Path.DirectorySeparatorChar,
+                         StringSplitOptions.RemoveEmptyEntries))
+                directory = ResolveLink(Path.Combine(directory, component));
+            directories.Add(parent, directory);
         }
+        return ResolveLink(Path.Combine(directory, Path.GetFileName(fullPath)));
+    }
 
-        return resolved;
+    private static string ResolveLink(string path)
+    {
+        FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+        return info.LinkTarget is null ? path : info.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
     }
 }

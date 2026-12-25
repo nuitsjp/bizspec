@@ -2,38 +2,46 @@ namespace BizSpec.Uml;
 
 public sealed partial class UmlClassRenderer
 {
-    private Prepared Prepare(UmlClassDiagram diagram, UmlClassRenderOptions options)
+    private static Prepared Prepare(UmlClassDiagram diagram, UmlClassRenderOptions options)
     {
-        var classesById = diagram.Classes.ToDictionary(c => c.Id, StringComparer.Ordinal);
-        var packagesById = diagram.Packages.ToDictionary(p => p.Id, StringComparer.Ordinal);
         var packageNameById = diagram.Packages.ToDictionary(p => p.Id, p => p.Name, StringComparer.Ordinal);
-        var relations = diagram.Relationships.Where(r => classesById.ContainsKey(r.SourceId) && classesById.ContainsKey(r.TargetId)).ToList();
-        var focusId = options.FocusClassId;
-        var focus = focusId is not null && classesById.TryGetValue(focusId, out var focusClass) ? focusClass : null;
+        var focus = options.FocusClassId is { } id ? diagram.Classes.FirstOrDefault(c => c.Id == id) : null;
+        var primary = diagram.Classes;
+        if (focus is not null)
+        {
+            var neighbors = new HashSet<string>(StringComparer.Ordinal) { focus.Id };
+            foreach (var relation in diagram.Relationships)
+            {
+                if (relation.SourceId == focus.Id) neighbors.Add(relation.TargetId);
+                else if (relation.TargetId == focus.Id) neighbors.Add(relation.SourceId);
+            }
+            primary = diagram.Classes.Where(c => neighbors.Contains(c.Id))
+                .OrderBy(c => c.Id == focus.Id ? 0 : 1).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
+        }
+        else if (!string.IsNullOrWhiteSpace(options.PackageFilter))
+        {
+            primary = diagram.Classes.Where(c => packageNameById.GetValueOrDefault(c.PackageId ?? "") == options.PackageFilter
+                || c.PackageId == options.PackageFilter).ToList();
+        }
 
-        bool IsNeighbor(UmlClass classifier) => focus is not null
-            && (classifier.Id == focus.Id
-                || relations.Any(r => (r.SourceId == focus.Id && r.TargetId == classifier.Id) || (r.TargetId == focus.Id && r.SourceId == classifier.Id)));
-
-        var primary = focus is not null
-            ? diagram.Classes.Where(IsNeighbor).OrderBy(c => c.Id == focus.Id ? 0 : 1).ThenBy(c => c.Id, StringComparer.Ordinal).ToList()
-            : string.IsNullOrWhiteSpace(options.PackageFilter)
-                ? diagram.Classes.ToList()
-                : diagram.Classes.Where(c => packageNameById.GetValueOrDefault(c.PackageId ?? "") == options.PackageFilter || c.PackageId == options.PackageFilter).ToList();
-
-        var included = new Dictionary<string, Node>(StringComparer.Ordinal);
+        var included = new Dictionary<string, Node>(primary.Count, StringComparer.Ordinal);
         for (var i = 0; i < primary.Count; i++)
         {
             var classifier = primary[i];
-            included[classifier.Id] = BuildNode(classifier, packageNameById.GetValueOrDefault(classifier.PackageId ?? "", options.DefaultPackageName ?? DefaultPackage), false, i);
+            included.Add(classifier.Id, BuildNode(classifier, packageNameById.GetValueOrDefault(classifier.PackageId ?? "", options.DefaultPackageName ?? DefaultPackage), false, i));
         }
 
         if (focus is null && !string.IsNullOrWhiteSpace(options.PackageFilter))
         {
+            var classesById = diagram.Classes.ToDictionary(c => c.Id, StringComparer.Ordinal);
+            // Keep external classes in first-reference order, visiting the primary classes in diagram order.
+            var externalByClass = diagram.Relationships
+                .Where(r => included.ContainsKey(r.SourceId) != included.ContainsKey(r.TargetId))
+                .ToLookup(r => included.ContainsKey(r.SourceId) ? r.SourceId : r.TargetId, StringComparer.Ordinal);
             var externalOrder = 1000;
             foreach (var classifier in primary)
             {
-                foreach (var relationship in relations.Where(r => r.SourceId == classifier.Id || r.TargetId == classifier.Id))
+                foreach (var relationship in externalByClass[classifier.Id])
                 {
                     var targetId = relationship.SourceId == classifier.Id ? relationship.TargetId : relationship.SourceId;
                     if (included.ContainsKey(targetId) || !classesById.TryGetValue(targetId, out var target)) continue;
@@ -49,14 +57,17 @@ public sealed partial class UmlClassRenderer
         var bands = new List<Band>();
         if (string.IsNullOrWhiteSpace(options.PackageFilter))
         {
+            var byPackage = included.Values.ToLookup(n => n.Class.PackageId, StringComparer.Ordinal);
             foreach (var package in diagram.Packages)
             {
+                if (!byPackage.Contains(package.Id)) continue;
                 var band = new Band { Name = package.Name, PackageId = package.Id, IsExternal = false };
-                band.Nodes.AddRange(included.Values.Where(n => !n.IsExternal && n.Class.PackageId == package.Id).OrderBy(n => n.Order));
-                if (band.Nodes.Count > 0) bands.Add(band);
+                band.Nodes.AddRange(byPackage[package.Id]);
+                bands.Add(band);
             }
-            foreach (var node in included.Values.Where(n => !n.IsExternal && bands.All(b => !b.Nodes.Contains(n))))
+            foreach (var node in included.Values)
             {
+                if (node.Class.PackageId is { } packageId && packageNameById.ContainsKey(packageId)) continue;
                 var band = bands.FirstOrDefault(b => b.Name == node.PackageName);
                 if (band is null)
                 {
@@ -83,11 +94,10 @@ public sealed partial class UmlClassRenderer
 
         var prepared = new Prepared
         {
-            Diagram = diagram,
             Options = options,
             Nodes = included.Values.OrderBy(n => n.Order).ToList(),
             Bands = bands,
-            Edges = [],
+            ManualEdges = options.Layout?.Edges.ToLookup(e => (e.From, e.To)),
             ById = included,
             TotalWidth = 0,
             TotalHeight = 0,
@@ -100,28 +110,51 @@ public sealed partial class UmlClassRenderer
             HasManualLayout = false,
         };
 
-        var generalizations = relations.Where(r => r.Kind == UmlRelationshipKind.Generalization).ToHashSet();
-        prepared.Edges.AddRange(relations
-            .Where(r => r.Kind != UmlRelationshipKind.Generalization)
-            .Where(r => included.ContainsKey(r.SourceId) && included.ContainsKey(r.TargetId))
-            .Select(r => new Edge(included[r.SourceId], included[r.TargetId], r, included[r.SourceId].Class.PackageId != included[r.TargetId].Class.PackageId)));
+        var rankEdges = new List<(string Parent, string Child)>();
+        foreach (var relation in diagram.Relationships)
+        {
+            if (!included.TryGetValue(relation.TargetId, out var target)) continue;
+            // Leave space for inheritance at the parent even if a child is outside this view.
+            if (relation.Kind == UmlRelationshipKind.Generalization) prepared.InheritanceParents.Add(relation.TargetId);
+            if (!included.TryGetValue(relation.SourceId, out var source)) continue;
+            if (relation.Kind == UmlRelationshipKind.Generalization)
+            {
+                rankEdges.Add((relation.TargetId, relation.SourceId));
+                if (options.Coordinates is { } coordinates && !coordinates.Edges.ContainsKey(relation.Id)) continue;
+                if (IsHidden(prepared, relation)) continue;
+                prepared.Generalizations.Add(relation);
+            }
+            else
+            {
+                prepared.Edges.Add(new Edge(source, target, relation, source.Class.PackageId != target.Class.PackageId));
+                if (relation.Kind == UmlRelationshipKind.Association && relation.Ends.Any(e => e.Aggregation != UmlAggregationKind.None))
+                    rankEdges.Add((relation.SourceId, relation.TargetId));
+            }
+        }
 
         if ((options.Layout is { Nodes.Count: > 0 }) || (options.Coordinates is { Shapes.Count: > 0 }))
             ApplyManualLayout(prepared, options.Layout, options.Coordinates);
         else
-            ApplyAutomaticLayout(prepared, generalizations, relations);
-        ExpandViewBoxForRoutes(prepared);
+            ApplyAutomaticLayout(prepared, rankEdges);
         return prepared;
     }
 
-    private static void ExpandViewBoxForRoutes(Prepared prepared)
+    private static bool IsHidden(Prepared prepared, UmlClassRelationship relation)
+    {
+        if (prepared.ManualEdges is null) return false;
+        foreach (var edge in prepared.ManualEdges[(relation.SourceId, relation.TargetId)])
+            if (edge.Hide && (string.IsNullOrWhiteSpace(edge.Label) || edge.Label == relation.Name)) return true;
+        return false;
+    }
+
+    private static void ExpandViewBoxForRoutes(Prepared prepared, List<RoutedEdge> routes)
     {
         var minX = prepared.ViewBoxX;
         var minY = prepared.ViewBoxY;
         var maxX = prepared.ViewBoxX + prepared.ViewBoxWidth;
         var maxY = prepared.ViewBoxY + prepared.ViewBoxHeight;
 
-        foreach (var route in RouteEdges(prepared, includeLabels: true))
+        foreach (var route in routes)
         {
             foreach (var point in route.Points)
             {
@@ -210,7 +243,6 @@ public sealed partial class UmlClassRenderer
             Height = height,
             HeaderHeight = headerHeight,
             AttributeHeight = attributeHeight,
-            OperationHeight = operationHeight,
         };
     }
 
@@ -260,7 +292,7 @@ public sealed partial class UmlClassRenderer
         _ => "",
     };
 
-    private static void ApplyAutomaticLayout(Prepared prepared, HashSet<UmlClassRelationship> generalizations, IReadOnlyList<UmlClassRelationship> allRelations)
+    private static void ApplyAutomaticLayout(Prepared prepared, List<(string Parent, string Child)> rankEdges)
     {
         const double bandPadX = 28;
         const double bandTopPad = 42;
@@ -269,27 +301,23 @@ public sealed partial class UmlClassRenderer
         const double rowGap = 68;
         const double bandGap = 58;
         const double sideChannel = 132;
-        var gapCache = new Dictionary<(string, string), double>();
-
-        double GapBetween(Node a, Node b)
+        var gaps = new Dictionary<(string, string), double>();
+        foreach (var edge in prepared.Edges)
         {
-            var key = SvgHelper.MakeUndirectedPair(a.Class.Id, b.Class.Id);
-            if (gapCache.TryGetValue(key, out var cached)) return cached;
-            var maxLabel = prepared.Edges
-                .Where(e => SvgHelper.MakeUndirectedPair(e.From.Class.Id, e.To.Class.Id) == key)
-                .Select(e => SvgHelper.EstimateTextWidth(BuildRelationshipLabel(e.Relationship), 11.5))
-                .DefaultIfEmpty(0)
-                .Max();
-            var gap = maxLabel <= 0 ? columnGap : Math.Max(columnGap, maxLabel + 36);
-            gapCache[key] = gap;
-            return gap;
+            var width = SvgHelper.EstimateTextWidth(BuildRelationshipLabel(edge.Relationship), 11.5);
+            if (width <= 0) continue;
+            var key = SvgHelper.MakeUndirectedPair(edge.From.Class.Id, edge.To.Class.Id);
+            gaps[key] = Math.Max(gaps.GetValueOrDefault(key, columnGap), width + 36);
         }
+
+        double GapBetween(Node a, Node b) =>
+            gaps.GetValueOrDefault(SvgHelper.MakeUndirectedPair(a.Class.Id, b.Class.Id), columnGap);
 
         var maxBandWidth = 680.0;
         var rowsByBand = new Dictionary<Band, List<(List<Node> Nodes, double Width, double Height)>>();
         foreach (var band in prepared.Bands)
         {
-            var rows = ComputeRows(band, prepared.Edges, allRelations);
+            var rows = ComputeRows(band, rankEdges);
             var metrics = new List<(List<Node>, double, double)>();
             double widest = 0;
             double totalHeight = 0;
@@ -318,11 +346,12 @@ public sealed partial class UmlClassRenderer
             foreach (var row in rowsByBand[band])
             {
                 var x = band.X + (band.Width - row.Width) / 2;
-                foreach (var node in row.Nodes)
+                for (var i = 0; i < row.Nodes.Count; i++)
                 {
+                    var node = row.Nodes[i];
                     node.X = x;
                     node.Y = y + (row.Height - node.Height) / 2;
-                    x += node.Width + (node == row.Nodes[^1] ? 0 : GapBetween(node, row.Nodes[row.Nodes.IndexOf(node) + 1]));
+                    if (i + 1 < row.Nodes.Count) x += node.Width + GapBetween(node, row.Nodes[i + 1]);
                 }
                 y += row.Height + rowGap;
             }
@@ -339,18 +368,11 @@ public sealed partial class UmlClassRenderer
         prepared.ViewBoxHeight = Math.Max(100, prepared.TotalHeight - prepared.ViewBoxY - FramePad + 4);
     }
 
-    private static List<List<Node>> ComputeRows(Band band, IReadOnlyList<Edge> edges, IReadOnlyList<UmlClassRelationship> relations)
+    private static List<List<Node>> ComputeRows(Band band, List<(string Parent, string Child)> rankEdges)
     {
         var byId = band.Nodes.ToDictionary(n => n.Class.Id, StringComparer.Ordinal);
-        foreach (var node in band.Nodes) node.Rank = 0;
-        var rankEdges = new List<(string Parent, string Child)>();
-        foreach (var relationship in relations)
-        {
-            if (!byId.ContainsKey(relationship.SourceId) || !byId.ContainsKey(relationship.TargetId)) continue;
-            if (relationship.Kind == UmlRelationshipKind.Generalization || relationship.Kind == UmlRelationshipKind.Association && relationship.Ends.Any(e => e.Aggregation != UmlAggregationKind.None))
-                rankEdges.Add((relationship.Kind == UmlRelationshipKind.Generalization ? relationship.TargetId : relationship.SourceId, relationship.Kind == UmlRelationshipKind.Generalization ? relationship.SourceId : relationship.TargetId));
-        }
-        var childrenByParent = rankEdges.GroupBy(e => e.Parent).ToDictionary(g => g.Key, g => g.Select(e => e.Child).ToList(), StringComparer.Ordinal);
+        var childrenByParent = rankEdges.Where(e => byId.ContainsKey(e.Parent) && byId.ContainsKey(e.Child))
+            .ToLookup(e => e.Parent, e => e.Child, StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var stack = new HashSet<string>(StringComparer.Ordinal);
         var dag = new List<(string Parent, string Child)>();
@@ -358,13 +380,12 @@ public sealed partial class UmlClassRenderer
         {
             if (!visited.Add(id)) return;
             stack.Add(id);
-            if (childrenByParent.TryGetValue(id, out var children))
-                foreach (var child in children)
-                {
-                    if (stack.Contains(child)) continue;
-                    dag.Add((id, child));
-                    Visit(child);
-                }
+            foreach (var child in childrenByParent[id])
+            {
+                if (stack.Contains(child)) continue;
+                dag.Add((id, child));
+                Visit(child);
+            }
             stack.Remove(id);
         }
         foreach (var node in band.Nodes) Visit(node.Class.Id);

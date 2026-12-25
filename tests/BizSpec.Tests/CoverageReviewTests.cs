@@ -94,6 +94,58 @@ public sealed class CoverageReviewTests : IDisposable
     }
 
     [Fact]
+    public void FailedCsvGenerationKeepsTheExistingFile()
+    {
+        var output = Path.Combine(_dir.FullName, "cases.csv");
+        File.WriteAllText(output, "previous");
+        var model = new BizSpecModel
+        {
+            Manifest = new(), Actors = [], Objects = [], Tasks = [], BusinessUseCases = [],
+            Systems = [new() { SystemUseCases = [new() { Refines = "missing", Scenarios = [new()] }] }]
+        };
+        Assert.Throws<KeyNotFoundException>(() => TestCaseCsvBuilder.ExportToFile(model, output));
+        Assert.Equal("previous", File.ReadAllText(output));
+    }
+
+    [Fact]
+    public void MissingDefinitionsStillReportOnlyEndConditionsWithoutEvidence()
+    {
+        Write("business/tasks/read.yaml", """
+            id: read
+            name: 確認する
+            kind: manual
+            actor: staff
+            outcomes: [{id: ok, name: 確認済み, postconditions: [{id: checked, text: 確認済み}]}]
+            """);
+        Write("business/use-cases/flow.yaml", """
+            id: flow
+            name: 受け付ける
+            nodes:
+              - {id: start, kind: start}
+              - {id: check, kind: task, task: read}
+              - id: end
+                kind: end
+                name: 完了
+                postconditions: [{id: checked, text: 確認済み}, {id: saved, text: 保存済み}]
+            transitions:
+              - {id: begin, from: start, to: check}
+              - {id: finish, from: check, to: end, outcome: ok}
+            scenarios:
+              - id: normal
+                name: 受付
+                path: [begin, finish]
+                evidence: [{end: end, condition: checked, transition: finish, occurrence: 1, check: checked}]
+            """);
+        Write("definitions.json", "[]");
+        foreach (var options in new[] { Array.Empty<string>(), new[] { "--definitions", Path.Combine(_dir.FullName, "definitions.json") } })
+        {
+            var cases = ValidateJson(0, options).GetProperty("concrete").GetProperty("cases");
+            var item = Assert.Single(cases.EnumerateArray());
+            Assert.Equal(["具体的なテスト仕様", "end/saved の確認先"], item.GetProperty("missing").Deserialize<string[]>()!);
+        }
+    }
+
+    [Fact]
     public void StrictGapsIncludeManualProcessAndSuggestionsHaveMatchingEndOutcomes()
     {
         WriteManualProcess(both: false);

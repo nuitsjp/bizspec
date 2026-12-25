@@ -7,8 +7,8 @@ import { parseArgs } from "node:util";
 import { dll, withViewer } from "./viewer-session.mjs";
 
 function measure(...args) {
-  return JSON.parse(execFileSync("python", ["scripts/measure-cli.py", dll, ...args], {
-    windowsHide: true, encoding: "utf8",
+  return JSON.parse(execFileSync("python", [path.resolve("scripts/measure-cli.py"), dll, ...args], {
+    windowsHide: true, encoding: "utf8", cwd: work,
   }));
 }
 
@@ -222,7 +222,53 @@ async function repeat(action) {
   return { samples, median: median(samples) };
 }
 
+// 起動とファイル入出力を含める。init の設定と照合用の架空の合格記録は一時フォルダーに閉じ込める。
+async function measureCommands() {
+  const orders = path.resolve("examples/order-management");
+  const spec = path.resolve("spec");
+  const results = [];
+  const commands = [
+    ["--help"], ["--version"], ["init"], ["export-schemas", "-o", "schema-export"],
+    ["validate", spec],
+    ["validate", orders, "--json", "--suggest", "--prime-paths", "--baseline", orders],
+    ["export", spec, "-o", "self.html"],
+    ["export", orders, "--site", "-o", "site"],
+    ["export-uml", orders, "-o", "model.xmi"],
+    ...["business", "classes", "systems/order-sys/ui/order-portal", "systems/order-sys/activities/credit-check"]
+      .map(id => ["render-uml", "model.xmi", "--diagram", id, "-o", "uml.svg"]),
+    ["export-bpmn", orders, "-o", "model.bpmn"],
+    ["render-bpmn", "model.bpmn", "--diagram", "uc_order-fulfillment_collaboration_diagram", "-o", "flow.svg"],
+    ["export-template", orders, "-o", "template.json"],
+    ["export-tests", orders, "-o", "tests.csv"],
+    ["export-results-template", orders, "-o", "results.json"],
+    ["export-results-template", orders, "-o", "results.csv"],
+    ["verify-tests", orders, "--results", "passed.json"],
+    ["export", orders, "--results", "passed.json", "--baseline", orders, "-o", "review.html"],
+  ];
+  for (const args of commands) {
+    const command = args.map(arg => arg === spec || arg === orders ? path.basename(arg) : arg).join(" ");
+    const group = await repeat(() => {
+      const row = measure(...args);
+      if (args[0] === "init") {
+        for (const dir of ["spec", ".vscode", "schemas"]) rmSync(path.join(work, dir), { recursive: true });
+      } else if (args[0] === "export-results-template") {
+        const file = path.join(work, args.at(-1));
+        if (file.endsWith(".json")) {
+          const data = JSON.parse(readFileSync(file, "utf8"));
+          for (const entry of data.results) entry.status = "passed";
+          writeFileSync(path.join(work, "passed.json"), JSON.stringify(data));
+        }
+        rmSync(file);
+      }
+      return { command, ...row };
+    });
+    results.push(group);
+  }
+  writeReport("benchmark-cli", results);
+}
+
 try {
+  await measureCommands();
   const flows = [];
   for (const scenarios of [100, 500, 1000]) {
     fixture(scenarios);

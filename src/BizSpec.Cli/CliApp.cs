@@ -52,8 +52,8 @@ public static partial class CliApp
                 Path.Combine("out", "template.json"), "具体テスト用のひな形", false,
                 (_, analysis, file, _, _) =>
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-                    File.WriteAllBytes(file, JsonSerializer.SerializeToUtf8Bytes(TestTemplate.From(analysis), IndentedJsonOptions));
+                    using var stream = File.Create(file);
+                    JsonSerializer.Serialize(stream, TestTemplate.From(analysis), IndentedJsonOptions);
                 }),
             "export-tests" => RunExportTests(args[1..], stdout, stderr),
             "export-results-template" => RunExportResultsTemplate(args[1..], stdout, stderr),
@@ -114,18 +114,25 @@ public static partial class CliApp
             write: (model, analysis, file, _, _) =>
             {
                 var tests = analysis.Tests.Cases;
-                var bytes = Path.GetExtension(file).ToLowerInvariant() switch
+                switch (Path.GetExtension(file).ToLowerInvariant())
                 {
-                    ".json" => JsonSerializer.SerializeToUtf8Bytes(new
-                    {
-                        results = tests.Select(t => new { id = t.Id, status = "skipped", fingerprint = t.Fingerprint, note = "" }),
-                    }, IndentedJsonOptions),
-                    ".csv" => Encoding.UTF8.GetBytes("\uFEFFid,status,fingerprint,note\r\n" +
-                        string.Concat(tests.Select(t => $"{t.Id},skipped,{t.Fingerprint},\r\n"))),
-                    _ => throw new ArgumentException("拡張子は .json または .csv を指定してください。"),
-                };
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-                File.WriteAllBytes(file, bytes);
+                    case ".json":
+                        using (var stream = File.Create(file))
+                            JsonSerializer.Serialize(stream, new
+                            {
+                                results = tests.Select(t => new { id = t.Id, status = "skipped", fingerprint = t.Fingerprint, note = "" }),
+                            }, IndentedJsonOptions);
+                        break;
+                    case ".csv":
+                        using (var writer = new StreamWriter(file, append: false, Encoding.UTF8))
+                        {
+                            writer.Write("id,status,fingerprint,note\r\n");
+                            foreach (var test in tests) writer.Write($"{test.Id},skipped,{test.Fingerprint},\r\n");
+                        }
+                        break;
+                    default:
+                        throw new ArgumentException("拡張子は .json または .csv を指定してください。");
+                }
             },
             overwrite: false);
 
@@ -209,7 +216,6 @@ public static partial class CliApp
         }
 
         var report = TestResultVerifier.Verify(validation.Analysis!.Tests, entries);
-        var expectedById = report.Expected.ToDictionary(e => e.Id, StringComparer.Ordinal);
         var summary = $"対象={report.Expected.Count}, 合格={report.Passed.Count}, 失敗={report.Failed.Count}, スキップ={report.Skipped.Count}, 未対応={report.Missing.Count}, 孤立={report.Unexpected.Count}, 重複={report.DuplicateIds.Count}, 再確認が必要={report.Stale.Count}";
 
         if (report.IsSuccess)
@@ -218,6 +224,7 @@ public static partial class CliApp
             return 0;
         }
 
+        var expectedById = report.Expected.ToDictionary(e => e.Id, StringComparer.Ordinal);
         stderr.WriteLine($"実テスト突合失敗: {validation.Model!.Manifest.Name} ({summary})");
         if (report.Expected.Count == 0)
             stderr.WriteLine("突き合わせるテストケースがありません。モデルのシナリオを確認してください。");
@@ -330,7 +337,8 @@ public static partial class CliApp
         ModelAnalysisContext? baseline = null;
         if (baselineDir is not null)
         {
-            var baselineResult = LoadValidateAndReport(baselineDir, loadImages: false, stdout, stderr);
+            var baselineResult = SameModelDirectory(modelDir, baselineDir)
+                ? result : LoadValidateAndReport(baselineDir, loadImages: false, stdout, stderr);
             if (!baselineResult.IsValid)
             {
                 stderr.WriteLine("比較元のモデルに構造エラーがあります。");
@@ -342,7 +350,7 @@ public static partial class CliApp
         try
         {
             var inputs = ModelInputFiles(modelDir, result.Model!);
-            if (baseline is not null)
+            if (baseline is not null && baseline != result.Analysis)
                 inputs = inputs.Concat(ModelInputFiles(baselineDir!, baseline.Model));
 
             TestVerificationReport? report = null;
@@ -508,6 +516,10 @@ public static partial class CliApp
 
     private static bool TryParsePort(string value, out int port) =>
         int.TryParse(value, out port) && port >= 0 && port <= 65535;
+
+    private static bool SameModelDirectory(string model, string baseline) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(model)) ==
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseline));
 
     private static ValidationResult LoadValidateAndReport(
         string modelDir,

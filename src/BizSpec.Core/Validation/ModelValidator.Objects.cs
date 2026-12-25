@@ -33,14 +33,14 @@ public sealed partial class ModelValidator
         var cyclic = FindCyclicInheritance(objectsById, children);
         foreach (var obj in model.Objects)
         {
-            var attrNames = new HashSet<string>(StringComparer.Ordinal);
+            var attrNames = obj.Attributes.Count > 1 ? new HashSet<string>(obj.Attributes.Count, StringComparer.Ordinal) : null;
             foreach (var attr in obj.Attributes)
             {
                 if (string.IsNullOrWhiteSpace(attr.Name))
                 {
                     Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.attributes", "属性名が空です。");
                 }
-                else if (!attrNames.Add(attr.Name))
+                else if (attrNames is not null && !attrNames.Add(attr.Name))
                 {
                     Error(diagnostics, obj.SourceFile, $"object:{obj.Id}.attributes", $"属性名 '{attr.Name}' が重複しています。");
                 }

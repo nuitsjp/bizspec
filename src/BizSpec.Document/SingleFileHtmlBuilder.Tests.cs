@@ -146,7 +146,7 @@ public sealed partial class SingleFileHtmlBuilder
                     sb.Append($"<dt>確認する判断規則</dt><dd>{RenderBusinessScenarioRuleSummary(ctx, scenario)}</dd>");
                 sb.Append("</dl>");
                 var analysis = ctx.Analysis.AnalyzeBusinessScenario(business.UseCase, scenario);
-                sb.Append(RenderBusinessScenarioStepsTable(ctx, business.UseCase, analysis));
+                AppendBusinessScenarioStepsTable(sb, ctx, business.UseCase, analysis);
                 var graph = ctx.Analysis.GetBusinessGraph(business.UseCase);
                 ending = RenderBusinessEndingWithPostconditions(analysis.EndNodes.Distinct(StringComparer.Ordinal)
                     .Select(id => graph.Nodes[id]).ToList());
@@ -170,7 +170,7 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append($"<dt>期待結果</dt><dd>{(string.IsNullOrWhiteSpace(sc.Expected) ? "—" : SvgHelper.Esc(sc.Expected))}</dd>");
             sb.Append($"<dt>終わり方</dt><dd>{ending}</dd></dl>");
             if (ctx.Analysis.Concrete is { } concrete)
-                RenderConcrete(sb, ctx, test, concrete.Cases[test.Id]);
+                RenderConcrete(sb, ctx, suite, sc, concrete.Cases[test.Id]);
             sb.Append("</div>");
         }
         sb.Append("</section>");

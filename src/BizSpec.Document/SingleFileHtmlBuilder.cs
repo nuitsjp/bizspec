@@ -43,7 +43,6 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         /// <summary>画像と動画を別ファイルに保存し、HTML からの相対パスを返す。null なら HTML に埋め込む。</summary>
         public Func<string, byte[], string>? SaveMedia { get; init; }
         public required IReadOnlyList<SystemDefinition> OrderedSystems { get; init; }
-        public required Dictionary<string, SystemDefinition> SystemsById { get; init; }
         public required IReadOnlyList<BusinessUseCase> OrderedBucs { get; init; }
         public required IReadOnlyList<string> OrderedGroups { get; init; }
         public required Dictionary<string, List<BusinessObject>> ObjectsByGroup { get; init; }
@@ -113,7 +112,10 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         Func<string, byte[], string>? saveMedia = null)
     {
         var ctx = BuildRenderContext(model, isDevMode, analysis, results, baseline, saveMedia);
-        var document = new ViewerDocument(RenderSidebar(ctx), RenderToolbar(isDevMode), isDevMode ? model.FileVersions : null);
+        var document = new ViewerDocument(RenderSidebar(ctx), RenderToolbar(isDevMode), isDevMode ? model.FileVersions : null)
+        {
+            CanReuseBusinessPages = ctx.Analysis.Concrete is { HasDefinitions: false, Report: null }
+        };
         document.Add("/", RenderDashboard(ctx));
         document.Add("/business", RenderBusinessOverview(ctx));
         document.Add("/review", RenderReview(ctx));
@@ -126,8 +128,8 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         }
 
         // 業務の概要には複数の業務にまたがる判断規則の確認状況がある。個別のシナリオとテストだけを一緒に再利用する。
-        var unchanged = ctx.OrderedBucs.Count > 1 && ctx.Analysis.Concrete is { HasDefinitions: false, Report: null }
-            ? previous?.UnchangedBusinessIds(model) : null;
+        var unchanged = ctx.OrderedBucs.Count > 1 && document.CanReuseBusinessPages && previous is { CanReuseBusinessPages: true }
+            ? previous.UnchangedBusinessIds(model) : null;
         foreach (var buc in ctx.OrderedBucs)
         {
             var bucRoute = $"/business/use-cases/{buc.Id}";
@@ -315,7 +317,6 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             TestPage = isDevMode ? testPage : null,
             SaveMedia = saveMedia,
             OrderedSystems = orderedSystems,
-            SystemsById = orderedSystems.ToFirstById(s => s.Id),
             OrderedBucs = orderedBucs,
             OrderedGroups = orderedGroups,
             ObjectsByGroup = objectsByGroup,

@@ -5,7 +5,7 @@ let index: Entry[] | undefined;
 const limit = 24;
 const field = () => app.querySelector<HTMLInputElement>("[data-nav-search]")!;
 const results = () => app.querySelector<HTMLElement>("[data-results]")!;
-const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase("ja");
+const normalize = (s: string) => s.normalize("NFKC").toLowerCase();
 
 export function invalidateSearch() { index = undefined; }
 
@@ -30,34 +30,35 @@ function bodyText(root: Node) {
   if (saved && saved.steps.every(step => sharedSteps(step.id).text === step.text)) return saved;
   const steps: StepText[] = [];
   const text = readableText(root, steps);
-  const result = { text, key: text.toLocaleLowerCase("ja"), steps };
+  const result = { text, key: text.toLowerCase(), steps };
   indexedText.set(root, result);
   return result;
 }
 
 function buildIndex() {
-  const titles = new Map<string, string>();
+  const titles = new Map<string, IndexedText>();
   const bodies = new Map<string, HTMLElement | DocumentFragment>();
   for (const [route, page] of pages) {
     const body = pageContent(page);
     bodies.set(route, body);
-    titles.set(route, bodyText(body.querySelector("h1")!).text);
+    titles.set(route, bodyText(body.querySelector("h1")!));
   }
   const entries: Entry[] = [];
-  function add(route: string, title: string, context: string, root: Node) {
+  function add(route: string, title: string, context: string, root: Node, titleKey = normalize(title), contextKey = normalize(context)) {
     const { text, key } = bodyText(root);
-    entries.push({ route, title, context, text, titleKey: normalize(title), bodyKey: key, contextKey: normalize(context) });
+    entries.push({ route, title, context, text, titleKey, bodyKey: key, contextKey });
   }
   for (const [route, page] of pages) {
     const body = bodies.get(route)!;
-    const title = titles.get(route)!;
+    const { text: title, key: titleKey } = titles.get(route)!;
     // テストケースは個別に索引を作り、結果から該当する一件へ直接移動する。
     const cases = body.querySelectorAll<HTMLElement>("[data-case]");
     const content = cases.length ? body.querySelector("header")! : body;
-    const context = titles.get(page.dataset.parentRoute || route.slice(0, route.lastIndexOf("/"))) || "";
-    add(route, title, context, content);
+    const parent = titles.get(page.dataset.parentRoute || route.slice(0, route.lastIndexOf("/")));
+    add(route, title, parent?.text ?? "", content, titleKey, parent?.key ?? "");
     for (const card of cases) {
-      add(route + "?case=" + encodeURIComponent(card.dataset.case!), card.querySelector(".tc-title")!.textContent!, "テスト / " + title, card);
+      const name = card.querySelector(".tc-title")!.textContent!;
+      add(route + "?case=" + encodeURIComponent(card.dataset.case!), name, "テスト / " + title, card, normalize(name), "テスト / " + titleKey);
     }
     for (const row of body.querySelectorAll<HTMLTableRowElement>("tr[data-anchor]")) {
       const anchor = row.dataset.anchor!;
@@ -126,23 +127,33 @@ export function search() {
   index ??= buildIndex();
   const box = results();
   const terms = q.split(/\s+/u);
-  const selected = [];
-  for (const entry of index) {
-    const matches = terms.filter(term => entry.bodyKey.includes(term) || entry.titleKey.includes(term));
-    if (!matches.length || !terms.every(term => matches.includes(term) || entry.contextKey.includes(term))) continue;
-    const term = matches.find(t => entry.bodyKey.includes(t)) ?? matches[0];
-    const rank = entry.titleKey === q ? 3 : matches.every(t => entry.titleKey.includes(t)) ? 2 :
-      entry.route.includes("?") ? 1 : 0;
-    selected.push({ entry, rank, term });
+  // 同順位では掲載順を保つ。表示上限を超えた分は件数だけ数える。
+  const ranked: { entry: Entry; term: string }[][] = [[], [], [], []];
+  let count = 0;
+  entries: for (const entry of index) {
+    let firstTitle = "", firstBody = "";
+    let titleMatch = true;
+    for (const term of terms) {
+      const title = entry.titleKey.includes(term);
+      if (title) firstTitle ||= term;
+      if (entry.bodyKey.includes(term)) {
+        firstBody ||= term;
+        if (!title) titleMatch = false;
+      } else if (!title && !entry.contextKey.includes(term)) continue entries;
+    }
+    const term = firstBody || firstTitle;
+    if (!term) continue;
+    count++;
+    const group = ranked[entry.titleKey === q ? 0 : titleMatch ? 1 : entry.route.includes("?") ? 2 : 3];
+    if (group.length < limit) group.push({ entry, term });
   }
-  selected.sort((a, b) => b.rank - a.rank);
   const summary = document.createElement("p");
   summary.role = "status";
-  summary.textContent = selected.length ? selected.length + "件" +
-    (selected.length > limit ? "のうち先頭" + limit + "件を表示。語句を追加して絞り込めます。" : "の検索結果")
+  summary.textContent = count ? count + "件" +
+    (count > limit ? "のうち先頭" + limit + "件を表示。語句を追加して絞り込めます。" : "の検索結果")
     : "一致する仕様はありません。別の語句を試してください。";
   box.replaceChildren(summary);
-  for (const { entry: hit, term } of selected.slice(0, limit)) {
+  for (const { entry: hit, term } of ranked.flat().slice(0, limit)) {
     const link = document.createElement("a");
     link.href = "#" + hit.route;
     const label = document.createElement("strong");

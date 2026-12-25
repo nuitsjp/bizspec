@@ -19,6 +19,17 @@ public sealed partial class BpmnRenderer
 
     private sealed record Line(BpmnFlow Flow, BpmnEdge Edge, string Label, bool Default, bool Conditional, BpmnEdgeStyle? Style)
     {
+        // シナリオごとに強調する線を切り替えても、経路、検索用のキー、ラベルの位置は変わらない。
+        public string PathData { get; } = BuildPolylineData(Edge.Points.Select(p => (p.X, p.Y)).ToArray());
+        public string KeyAttribute { get; } = FormatKeys(Style);
+        public BpmnBounds? LabelBounds { get; } = Label.Length == 0 ? null : Edge.Label ?? EdgeLabel(Edge, Label);
+
+        private static string FormatKeys(BpmnEdgeStyle? style)
+        {
+            var keys = style?.RelatedKeys ?? (style?.Key is { } key ? [key] : null);
+            return keys is null ? "" : $" data-flow-keys=\"{Esc(JsonSerializer.Serialize(keys))}\"";
+        }
+
         public bool Highlighted(IReadOnlySet<string> keys) =>
             Style?.RelatedKeys?.Any(keys.Contains) ?? keys.Contains(Style?.Key ?? Flow.Id);
     }
@@ -74,10 +85,11 @@ public sealed partial class BpmnRenderer
             var flow = (BpmnFlow)elements[edge.Element];
             var label = !edge.LabelVisible ? "" : flow.Name.Length > 0 ? flow.Name : flow.MessageRef is { } id ? elements[id].Name : "";
             var source = elements[flow.From] as BpmnNode;
-            _lines.Add(new(flow, edge, label, source?.DefaultFlow == flow.Id,
-                source?.IsActivity == true && flow.Condition is not null, styles?.GetValueOrDefault(flow.Id)));
+            var line = new Line(flow, edge, label, source?.DefaultFlow == flow.Id,
+                source?.IsActivity == true && flow.Condition is not null, styles?.GetValueOrDefault(flow.Id));
+            _lines.Add(line);
             foreach (var point in edge.Points) Include(new(point.X, point.Y, 0, 0), 10);
-            if (label.Length > 0) Include(edge.Label ?? EdgeLabel(edge, label), 4);
+            if (line.LabelBounds is { } bounds) Include(bounds, 4);
         }
         _viewBox = $"{F(left)} {F(top)} {F(right - left)} {F(bottom - top)}";
     }
@@ -122,8 +134,7 @@ public sealed partial class BpmnRenderer
             var coverage = uncovered ? "uncovered" : line.Style?.Key is null ? null : "covered";
             var edge = line.Edge;
             var flow = line.Flow;
-            var keys = line.Style?.RelatedKeys ?? (line.Style?.Key is { } key ? [key] : null);
-            var keyAttribute = keys is null ? "" : $" data-flow-keys=\"{Esc(JsonSerializer.Serialize(keys))}\"";
+            var keyAttribute = line.KeyAttribute;
             sb.Append($"<g data-bpmn-id=\"{Esc(flow.Id)}\"{keyAttribute}>");
             if (flow.Documentation is { Length: > 0 } doc) sb.Append($"<title>{Esc(doc)}</title>");
             if (flow.Kind == BpmnFlowKind.Sequence)
@@ -132,7 +143,7 @@ public sealed partial class BpmnRenderer
                 if (uncovered && !hi) cls += " fl-uncovered";
                 cls += hi ? " is-highlighted" : dim ? " is-dimmed" : "";
                 var arrow = hi ? marker + "-hi" : uncovered ? marker + "-unc" : marker;
-                sb.Append(PolylinePath(edge.Points.Select(p => (p.X, p.Y)).ToList(), cls, arrow, line.Style?.Key, coverage));
+                sb.Append(PolylinePath(line.PathData, cls, arrow, line.Style?.Key, coverage));
                 if (line.Default)
                     sb.Append($"<path transform=\"{At(edge.Points[0], edge.Points[1])}\" class=\"fg\" d=\"M-14 -6 L-9 6\"/>");
                 else if (line.Conditional)
@@ -146,9 +157,8 @@ public sealed partial class BpmnRenderer
             }
             else DrawConnector(sb, line);
             sb.Append("</g>");
-            if (line.Label.Length == 0) continue;
+            if (line.LabelBounds is not { } pos) continue;
             labels.Append($"<g{keyAttribute}>");
-            var pos = edge.Label ?? EdgeLabel(edge, line.Label);
             var labelClass = (edge.IsLoop ? "ft ft-loop" : "ft") + (hi ? " ft-hi" : dim ? " is-dimmed" : "");
             if (line.Label.Contains('\n') || EstimateTextWidth(line.Label, 11.5) > pos.Width)
             {
@@ -202,7 +212,7 @@ public sealed partial class BpmnRenderer
         var points = line.Edge.Points;
         var flow = line.Flow;
         var message = flow.Kind == BpmnFlowKind.Message;
-        var path = BuildPolylineData(points.Select(p => (p.X, p.Y)).ToList());
+        var path = line.PathData;
         var dash = message ? "9 6" : "1 5";
         sb.Append($"<path d=\"{path}\" fill=\"none\" stroke=\"#1e293b\" stroke-width=\"1.6\" stroke-dasharray=\"{dash}\" stroke-linecap=\"round\"/>");
         if (message)

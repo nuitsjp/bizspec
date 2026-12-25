@@ -410,24 +410,23 @@ public sealed partial class SingleFileHtmlBuilder
     }
 
     // 同じユースケースで強調する遷移の集合が等しければ、図を一度だけ生成する。
-    private static string RenderScenarioDiagram(HtmlRenderContext ctx, string parentHref, HashSet<string> path,
+    private static void AppendScenarioDiagram(StringBuilder sb, HtmlRenderContext ctx, string parentHref, HashSet<string> path,
         Func<string> render) =>
-        RenderSharedFragment(ctx.ScenarioDiagrams, "diagram", parentHref, path.Order(StringComparer.Ordinal), render);
+        AppendSharedFragment(sb, ctx.ScenarioDiagrams, "diagram", parentHref, path.Order(StringComparer.Ordinal), render);
 
-    private static string RenderSharedFragment(Dictionary<(string Parent, string Transitions), string> fragments,
+    private static void AppendSharedFragment(StringBuilder sb, Dictionary<(string Parent, string Transitions), string> fragments,
         string kind, string parent, IEnumerable<string> transitions, Func<string> render)
     {
         var key = (Parent: parent, Transitions: string.Join('\n', transitions));
-        var template = "";
         if (!fragments.TryGetValue(key, out var id))
         {
             // 参照先は経路ごとに固定する。図や手順表を更新しても、参照元の再送は不要。
             var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{key.Parent}\n{key.Transitions}"));
             id = $"{kind}-{Convert.ToHexStringLower(digest.AsSpan(0, 16))}";
             fragments.Add(key, id);
-            template = $"<template id=\"{id}\">{render()}</template>";
+            sb.Append($"<template id=\"{id}\">").Append(render()).Append("</template>");
         }
-        return $"{template}<div data-{kind}-ref=\"{id}\"></div>";
+        sb.Append($"<div data-{kind}-ref=\"{id}\"></div>");
     }
 
     private static string RenderDiagramCard(
@@ -437,7 +436,7 @@ public sealed partial class SingleFileHtmlBuilder
         string? layoutViewKey = null,
         string? layoutViewLabel = null)
     {
-        var sb = new StringBuilder(svgHtml.Length + 768);
+        var sb = new StringBuilder(2048);
         sb.Append("<div class=\"diagram-card\" data-diagram");
         if (!string.IsNullOrEmpty(layoutViewKey))
         {
@@ -455,9 +454,7 @@ public sealed partial class SingleFileHtmlBuilder
         if (svgHtml.Contains("fl-uncovered", StringComparison.Ordinal) || svgHtml.Contains("stm-it-uncovered", StringComparison.Ordinal))
             sb.Append("<button type=\"button\" data-action=\"uncovered\" aria-pressed=\"false\" title=\"未確認の遷移を強調し、確認済みの遷移を薄くします\">未確認を強調</button>");
         sb.Append("<button type=\"button\" data-action=\"zoom-out\" aria-label=\"縮小\" title=\"縮小\">−</button>\n        <span class=\"diagram-zoom\" data-zoom-label aria-live=\"polite\">100%</span>\n        <button type=\"button\" data-action=\"zoom-in\" aria-label=\"拡大\" title=\"拡大\">＋</button>\n        <button type=\"button\" data-action=\"fit\">図全体</button>\n        <button type=\"button\" data-action=\"reset\" title=\"表示をリセット\">リセット</button>\n        <button type=\"button\" data-action=\"fullscreen\" aria-pressed=\"false\" title=\"全画面表示の切替\">全画面</button>\n      </div>\n    </div>\n  </div>\n  <div class=\"diagram-viewport\" data-viewport tabindex=\"0\" role=\"region\" aria-label=\"図の表示領域。矢印キーで移動、プラスとマイナスで拡大縮小、0でリセット\">\n    <div class=\"diagram-stage\" data-stage>");
-        sb.Append(svgHtml);
-        sb.Append("</div>\n  </div>\n</div>");
-        return sb.ToString();
+        return string.Concat(sb.ToString(), svgHtml, "</div>\n  </div>\n</div>");
     }
 
     private static string Editable(string text, string file, string[] pathSegments, bool isDevMode)

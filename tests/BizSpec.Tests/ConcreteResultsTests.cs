@@ -7,6 +7,13 @@ namespace BizSpec.Tests;
 
 public sealed class ConcreteResultsTests : IDisposable
 {
+    [Fact]
+    public void StoredRunIdKeepsTheFullScenarioName()
+    {
+        const string id = "20260501-000000-ff123456-Z-example";
+        Assert.Equal(id, RecordFolder.RunId(RecordFolder.Name(DateTimeOffset.UtcNow, id)));
+    }
+
     private readonly DirectoryInfo dir = Directory.CreateTempSubdirectory("bizspec-concrete-");
     private readonly string definitions;
     private readonly string results;
@@ -713,7 +720,7 @@ public sealed class ConcreteResultsTests : IDisposable
     }
 
     [Fact]
-    public void RepeatedManualWorkIsCheckedPerCallAndShowsHandedOverValues()
+    public async Task RepeatedManualWorkIsCheckedPerCallAndShowsHandedOverValues()
     {
         Write("business/tasks/review.yaml", """
             id: review
@@ -786,6 +793,18 @@ public sealed class ConcreteResultsTests : IDisposable
         var html = Report();
         Assert.Contains("引き継いだ値　REQ-917", html);
         Assert.DoesNotContain("38517", html);
+
+        // 2業務以上でも、定義を取得できなくなったら前回の具体テストと証跡を残さない。
+        Write("business/use-cases/other.yaml", File.ReadAllText(Path.Combine(dir.FullName, "business/use-cases/approval.yaml"))
+            .Replace("id: approval", "id: other").Replace("申請を審査する", "別の申請を審査する"));
+        string? supplied = definitions;
+        await using var server = new BizSpecDevServer(dir.FullName, results: results, describe: _ => supplied);
+        await server.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(server.Url) };
+        Assert.Contains("REQ-917", await client.GetStringAsync("/"));
+        supplied = null;
+        server.ReloadAndNotify();
+        Assert.DoesNotContain("REQ-917", await client.GetStringAsync("/"));
     }
 
     public void Dispose() => TemporaryFolder.Delete(dir.FullName);

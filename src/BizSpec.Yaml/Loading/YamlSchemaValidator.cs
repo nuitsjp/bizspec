@@ -2,8 +2,8 @@ using System.Buffers;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using BizSpec.Core.Validation;
@@ -17,6 +17,8 @@ namespace BizSpec.Yaml.Loading;
 public static partial class YamlSchemaValidator
 {
     private const int MaxYamlNodes = 100_000;
+    // JSON はモデルへの変換にだけ使う。日本語を \uXXXX に展開しない。
+    private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly Lazy<IReadOnlyDictionary<string, JsonSchema>> Schemas = new(LoadSchemas);
 
     private static readonly EvaluationOptions FlagOptions = new() { OutputFormat = OutputFormat.Flag };
@@ -64,12 +66,10 @@ public static partial class YamlSchemaValidator
     public static IReadOnlyList<Diagnostic> Validate(string relativeFile, string text,
         DiagnosticSeverity severity = DiagnosticSeverity.Error)
     {
-        var (doc, diagnostics) = ValidateAndParse(relativeFile, text, severity);
-        doc?.Dispose();
-        return diagnostics;
+        return ValidateAndParse(relativeFile, text, severity).Diagnostics;
     }
 
-    internal static (JsonDocument? Document, IReadOnlyList<Diagnostic> Diagnostics) ValidateAndParse(
+    internal static (ReadOnlyMemory<byte>? Json, IReadOnlyList<Diagnostic> Diagnostics) ValidateAndParse(
         string relativeFile,
         string text,
         DiagnosticSeverity severity = DiagnosticSeverity.Error,
@@ -81,17 +81,19 @@ public static partial class YamlSchemaValidator
             return (null, [new Diagnostic(severity, relativeFile, "", "このモデルファイルに対応するスキーマが定義されていません。")]);
 
         JsonDocument doc;
+        ReadOnlyMemory<byte> json;
         try
         {
             parsed ??= ParseDocument(text);
             var buffer = new ArrayBufferWriter<byte>(Math.Max(256, text.Length));
-            using (var writer = new Utf8JsonWriter(buffer))
+            using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
             {
                 var nodeCount = 0;
                 WriteNode(writer, parsed.RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance), ref nodeCount);
             }
 
-            doc = JsonDocument.Parse(buffer.WrittenMemory);
+            json = buffer.WrittenMemory;
+            doc = JsonDocument.Parse(json);
         }
         catch (YamlException ex)
         {
@@ -106,12 +108,12 @@ public static partial class YamlSchemaValidator
             return (null, [new Diagnostic(severity, relativeFile, "", $"YAML を読み込めませんでした。{ex.Message}")]);
         }
 
-        try
+        using (doc)
         {
             var schema = Schemas.Value[name];
             var fastResult = schema.Evaluate(doc.RootElement, FlagOptions);
             if (fastResult.IsValid)
-                return (doc, []);
+                return (json, []);
 
             var detailed = schema.Evaluate(doc.RootElement, HierarchicalOptions);
             var rawErrors = new List<(string Location, string Keyword, string Detail, string EvaluationPath)>();
@@ -123,13 +125,7 @@ public static partial class YamlSchemaValidator
                 var diag = new Diagnostic(severity, relativeFile, e.Location, FormatSchemaError(e.Keyword, e.Detail, e.EvaluationPath));
                 if (seen.Add(diag)) diagnostics.Add(diag);
             }
-            doc.Dispose();
             return (null, diagnostics);
-        }
-        catch
-        {
-            doc.Dispose();
-            throw;
         }
     }
 
@@ -453,20 +449,18 @@ public static partial class YamlSchemaValidator
     {
         var assembly = typeof(YamlSchemaValidator).Assembly;
         var resourceNames = assembly.GetManifestResourceNames();
-        string ReadWithVirtualId(string name)
+        var options = new BuildOptions { Dialect = Dialect.Draft202012, SchemaRegistry = new SchemaRegistry() };
+        JsonSchema Load(string name)
         {
             var suffix = "." + name + ".schema.json";
             var resource = resourceNames.Single(n => n.EndsWith(suffix, StringComparison.Ordinal));
             using var stream = assembly.GetManifestResourceStream(resource)!;
             using var reader = new StreamReader(stream);
-            var node = JsonNode.Parse(reader.ReadToEnd())!.AsObject();
-            node["$id"] = $"https://bizspec.local/schemas/0.1/{name}.schema.json";
-            return node.ToJsonString();
+            return JsonSchema.FromText(reader.ReadToEnd(), options, new Uri($"https://bizspec.local/schemas/0.1/{name}.schema.json"));
         }
-        var options = new BuildOptions { Dialect = Dialect.Draft202012, SchemaRegistry = new SchemaRegistry() };
-        JsonSchema.FromText(ReadWithVirtualId("common"), options);
-        return new[] { "manifest", "actors", "objects", "task", "business-use-case", "system", "ui", "screen", "system-use-case", "class-diagram", "bpmn", "bpmn-model", "screens-layout" }
-            .ToDictionary(name => name, name => JsonSchema.FromText(ReadWithVirtualId(name), options), StringComparer.Ordinal);
+        Load("common");
+        return SchemaExporter.EditorSchemaMappings.Select(mapping => mapping.SchemaFile[..^".schema.json".Length])
+            .ToDictionary(name => name, Load, StringComparer.Ordinal);
     }
 
     private sealed class FlexibleScalarStringConverter : JsonConverter<string>

@@ -30,7 +30,6 @@ public sealed partial class UmlClassRenderer
         public double Height { get; set; }
         public double HeaderHeight { get; set; }
         public double AttributeHeight { get; set; }
-        public double OperationHeight { get; set; }
         public double Cx => X + Width / 2;
         public double Cy => Y + Height / 2;
         public double Right => X + Width;
@@ -53,11 +52,13 @@ public sealed partial class UmlClassRenderer
 
     private sealed class Prepared
     {
-        public required UmlClassDiagram Diagram { get; init; }
         public required UmlClassRenderOptions Options { get; init; }
         public required List<Node> Nodes { get; init; }
         public required List<Band> Bands { get; init; }
-        public required List<Edge> Edges { get; init; }
+        public List<Edge> Edges { get; } = [];
+        public List<UmlClassRelationship> Generalizations { get; } = [];
+        public HashSet<string> InheritanceParents { get; } = new(StringComparer.Ordinal);
+        public ILookup<(string, string), UmlClassEdgeLayout>? ManualEdges { get; init; }
         public required Dictionary<string, Node> ById { get; init; }
         public required double TotalWidth { get; set; }
         public required double TotalHeight { get; set; }
@@ -87,8 +88,7 @@ public sealed partial class UmlClassRenderer
                 result.Shapes[band.PackageId] = new UmlBounds(band.X, band.Y, band.Width, band.Height);
         }
 
-        var routed = RouteEdges(prepared, includeLabels: true);
-        foreach (var item in routed)
+        foreach (var item in RouteEdges(prepared))
         {
             result.Edges[item.Edge.Relationship.Id] = item.Points
                 .Select(p => new UmlPoint(p.X, p.Y))
@@ -119,6 +119,8 @@ public sealed partial class UmlClassRenderer
     {
         ArgumentNullException.ThrowIfNull(diagram);
         var prepared = Prepare(diagram, options ?? new UmlClassRenderOptions());
+        var routed = RouteEdges(prepared);
+        ExpandViewBoxForRoutes(prepared, routed);
         var optionsValue = prepared.Options;
         var markerSuffix = string.IsNullOrWhiteSpace(optionsValue.MarkerSuffix)
             ? "cd"
@@ -164,7 +166,6 @@ public sealed partial class UmlClassRenderer
         foreach (var node in prepared.Nodes)
             RenderClassBox(sb, node, optionsValue);
 
-        var routed = RouteEdges(prepared, includeLabels: true);
         foreach (var routedEdge in routed)
         {
             var edge = routedEdge.Edge;
@@ -195,9 +196,9 @@ public sealed partial class UmlClassRenderer
             if (kind == UmlRelationshipKind.Dependency)
                 endMarker = $" marker-end=\"url(#{(edge.IsCrossPackage ? crossArrowMarker : arrowMarker)})\"";
             var dashAttr = dashed ? " stroke-dasharray=\"5 3\"" : "";
-            sb.Append($"<path class=\"{css}\"{dashAttr} d=\"{BuildPath(points)}\"{startMarker}{endMarker}/>");
+            sb.Append($"<path class=\"{css}\"{dashAttr} d=\"{SvgHelper.BuildPolylineData(points)}\"{startMarker}{endMarker}/>");
             if (kind == UmlRelationshipKind.Realization)
-                DrawTargetTriangle(sb, edge.To, routedEdge.Points, GuessBestSide(edge.To, edge.From));
+                DrawTargetTriangle(sb, edge.To, GuessBestSide(edge.To, edge.From));
 
             if (routedEdge.LabelText.Length > 0)
             {
@@ -241,19 +242,11 @@ public sealed partial class UmlClassRenderer
 
     private static void RenderGeneralizations(StringBuilder sb, Prepared prepared, List<string> labels)
     {
-        var groups = prepared.Diagram.Relationships
-            .Where(r => r.Kind == UmlRelationshipKind.Generalization
-                && prepared.ById.ContainsKey(r.SourceId)
-                && prepared.ById.ContainsKey(r.TargetId)
-                && !IsHidden(prepared, r)
-                && (prepared.Options.Coordinates is not { } coordinates
-                    || coordinates.Edges.ContainsKey(r.Id)))
-            .GroupBy(r => r.TargetId, StringComparer.Ordinal);
+        var groups = prepared.Generalizations.GroupBy(r => r.TargetId, StringComparer.Ordinal);
         foreach (var group in groups)
         {
             var parent = prepared.ById[group.Key];
             var children = group.Select(r => prepared.ById[r.SourceId]).OrderBy(n => n.Cx).ThenBy(n => n.Cy).ToList();
-            if (children.Count == 0) continue;
             UmlClassInheritanceLayout? layout = null;
             if (prepared.Options.Layout?.Inheritances.TryGetValue(parent.Class.Id, out var configuredLayout) == true)
                 layout = configuredLayout;
@@ -334,7 +327,7 @@ public sealed partial class UmlClassRenderer
         sb.Append($"<polygon class=\"cd-tri\" points=\"{points}\"/>");
     }
 
-    private static void DrawTargetTriangle(StringBuilder sb, Node target, IReadOnlyList<(double X, double Y)> points, string side)
+    private static void DrawTargetTriangle(StringBuilder sb, Node target, string side)
     {
         var tip = side switch
         {
@@ -348,16 +341,10 @@ public sealed partial class UmlClassRenderer
 
     private static IEnumerable<(UmlClassRelationship Relationship, List<(double X, double Y)> Points, (string Text, UmlPoint Position)? Label)> RouteGeneralizationEdges(Prepared prepared)
     {
-        foreach (var relationship in prepared.Diagram.Relationships.Where(r => r.Kind == UmlRelationshipKind.Generalization))
+        foreach (var relationship in prepared.Generalizations)
         {
-            if (IsHidden(prepared, relationship))
-                continue;
-            if (prepared.Options.Coordinates is { } coordinates
-                && !coordinates.Edges.ContainsKey(relationship.Id))
-                continue;
-            if (!prepared.ById.TryGetValue(relationship.SourceId, out var child)
-                || !prepared.ById.TryGetValue(relationship.TargetId, out var parent))
-                continue;
+            var child = prepared.ById[relationship.SourceId];
+            var parent = prepared.ById[relationship.TargetId];
             UmlClassInheritanceLayout? layout = null;
             if (prepared.Options.Layout?.Inheritances.TryGetValue(parent.Class.Id, out var configuredLayout) == true)
                 layout = configuredLayout;
@@ -380,13 +367,6 @@ public sealed partial class UmlClassRenderer
             yield return (relationship, points, label);
         }
     }
-
-    private static bool IsHidden(Prepared prepared, UmlClassRelationship relationship) =>
-        prepared.Options.Layout?.Edges.Any(layout =>
-            layout.Hide
-            && layout.From == relationship.SourceId
-            && layout.To == relationship.TargetId
-            && (string.IsNullOrWhiteSpace(layout.Label) || layout.Label == relationship.Name)) == true;
 
     private static string BuildRelationshipLabel(UmlClassRelationship relationship)
     {
@@ -438,12 +418,6 @@ public sealed partial class UmlClassRenderer
         }
         sb.Append("</g>");
     }
-
-    private static string BuildPath(IReadOnlyList<(double X, double Y)> points) =>
-        string.Join(" ", points.Select((p, i) => $"{(i == 0 ? "M" : "L")}{F(p.X)} {F(p.Y)}"));
-
-    private static string Sanitize(string value) =>
-        string.Concat(value.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
 
     private static string Esc(string? value) => SvgHelper.Esc(value);
 

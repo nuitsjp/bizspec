@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.Channels;
 using BizSpec.Yaml.Editing;
@@ -28,6 +29,8 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     private const int MaxIoRetries = 5;
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    // スナップショットは application/json で直接返す。HTML に埋め込む診断には使わない。
+    private static readonly JsonSerializerOptions SnapshotOptions = new(JsonOptions) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly record struct SelfWriteEntry(bool InProgress, string? Version, DateTime ExpireUtc);
     private readonly record struct SseClient(Channel<string> Channel, string? ClientId);
@@ -45,6 +48,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
+    private readonly Dictionary<string, ValidatedYaml> _validatedFiles = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, SseClient> _clients = new();
     private readonly ConcurrentDictionary<string, SelfWriteEntry> _selfWrites = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _pendingWatcherPaths = new(StringComparer.OrdinalIgnoreCase);
@@ -85,7 +89,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         _modelDir = Path.GetFullPath(modelDir);
         _definitions = definitions == null ? null : Path.GetFullPath(definitions);
         _results = results == null ? null : Path.GetFullPath(results);
-        _latest = LoadTests(YamlModelValidator.LoadAndValidate(_modelDir));
+        _latest = LoadTests(YamlModelValidator.LoadAndValidate(_modelDir, null, cache: _validatedFiles));
         if (_latest.IsValid)
         {
             _latest.Analysis!.GetCoverageReview();
@@ -212,15 +216,18 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
         app.MapGet("/api/export-tests", async (CancellationToken ct) =>
         {
-            var result = await ReadForExportAsync(ct);
+            var result = await ReadForExportAsync(ct, loadImages: false);
             if (!result.IsValid || result.Model is null)
             {
                 return Results.Problem("有効な論理モデルがないためテストケース CSV を書き出せません。", statusCode: 400);
             }
             var target = result.Model;
-            var bytes = TestCaseCsvBuilder.BuildBytes(target, result.Analysis);
             var safeName = new string(target.Manifest.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
-            return Results.File(bytes, "text/csv; charset=utf-8", $"{safeName}-test-cases.csv");
+            return Results.Stream(async stream =>
+            {
+                await using var writer = new StreamWriter(stream, Encoding.UTF8, bufferSize: 16 * 1024, leaveOpen: true);
+                foreach (var part in TestCaseCsvBuilder.Parts(result.Analysis!)) await writer.WriteAsync(part);
+            }, "text/csv; charset=utf-8", $"{safeName}-test-cases.csv");
         });
 
         MapSaveEndpoints(app);
@@ -351,7 +358,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
                 errors = result.Errors.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
                 warnings = result.Warnings.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
                 infos = result.Infos.Select(d => SingleFileHtmlBuilder.ProjectDiagnosticForUi(d, diagModel)),
-            }, JsonOptions);
+            }, SnapshotOptions);
             var renderMs = Stopwatch.GetElapsedTime(start, rendered).TotalMilliseconds;
             var snapshotMs = Stopwatch.GetElapsedTime(rendered).TotalMilliseconds;
             response.Headers["Server-Timing"] = FormattableString.Invariant($"pages;dur={renderMs:F2}, snapshot;dur={snapshotMs:F2}");
@@ -415,10 +422,10 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     // 外部編集直後はファイル監視の通知自体が届いていない場合がある。
     // 画面を更新せず、保存と排他して取得した検証済みの内容から書き出す。
-    private async Task<ValidationResult> ReadForExportAsync(CancellationToken ct)
+    private async Task<ValidationResult> ReadForExportAsync(CancellationToken ct, bool loadImages = true)
     {
         await _reloadLock.WaitAsync(ct);
-        try { return YamlModelValidator.LoadAndValidate(_modelDir); }
+        try { return YamlModelValidator.LoadAndValidate(_modelDir, null, loadImages: loadImages, cache: _validatedFiles); }
         finally { _reloadLock.Release(); }
     }
 
