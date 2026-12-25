@@ -24,15 +24,16 @@ Catalog.ConfigureRecords(record =>
     var (_, plan, business) = plans.Single(p => p.Id == record.Scenario);
     return Catalog.Describe(plan.With(record.Calls.Select(c => c.Settings).ToArray()), business).Digest();
 });
+string Definitions() => JsonSerializer.Serialize(plans.Select(p => Catalog.Describe(p.Plan, p.Business)),
+    new JsonSerializerOptions { WriteIndented = true, Encoder = Runner.Json.Encoder });
 if (connected || args.Length == 1)
 {
     foreach (var p in plans) Catalog.Describe(p.Plan, p.Business);
-    return TestHost.Run(connected ? args : [], new PurchaseSystemFactory(), levels);
+    return TestHost.Run(connected ? args : [], new PurchaseSystemFactory(), levels, Definitions);
 }
 if (args is [_, "project", var output])
 {
-    File.WriteAllBytes(output, JsonSerializer.SerializeToUtf8Bytes(plans.Select(p => Catalog.Describe(p.Plan, p.Business)),
-        new JsonSerializerOptions { WriteIndented = true, Encoder = Runner.Json.Encoder }));
+    File.WriteAllText(output, Definitions());
     return 0;
 }
 if (args is [_, "run", var id, ..])

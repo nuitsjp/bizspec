@@ -173,6 +173,84 @@ public sealed class ConcreteResultsTests : IDisposable
         Assert.Contains("承認番号 A-17", File.ReadAllText(html));
     }
 
+    private void Store(string finished, string status, string? caseId = null)
+    {
+        var record = Record(test);
+        record["status"] = status;
+        if (caseId != null) record["caseId"] = caseId;
+        Write($"store/M-01/{RecordFolder.Name(DateTimeOffset.Parse(finished), "run")}/record.json", record.ToJsonString());
+    }
+
+    [Fact]
+    public void AFolderOfRecordsUsesTheLatestFinishedVerdictOfEachTest()
+    {
+        var store = Path.Combine(dir.FullName, "store");
+        Directory.CreateDirectory(store);
+        string Latest(int code) => Run(code, "verify-tests", "--definitions", definitions, "--results", store);
+        Assert.Contains("M-01 未実行", Latest(1));
+        // 終了は 09:00Z と 09:30Z。現地時刻の順とは逆になる。
+        Store("2026-12-25T18:00:00+09:00", "合格");
+        Assert.Contains("合格=1", Latest(0));
+        Store("2026-12-25T09:30:00+00:00", "不合格");
+        Assert.Contains("M-01 不合格", Latest(1));
+        Store("2026-12-25T10:00:00+00:00", "合格");
+        Store("2026-12-25T11:00:00+00:00", "中断");
+        Store("2026-12-25T12:00:00+00:00", "不合格", caseId: "別のシナリオ");
+        Write("store/M-01/.20261225T130000Z-copying/unfinished.png", "");
+        Assert.Contains("合格=1", Latest(0));
+        Store("2026-12-25T13:00:00+00:00", "エラー");
+        Assert.Contains("M-01 エラー", Latest(1));
+
+        var html = Path.Combine(dir.FullName, "report.html");
+        Run(0, "export", "--definitions", definitions, "--results", store, "-o", html);
+        Assert.Contains("実行結果　エラー", File.ReadAllText(html));
+        Assert.Contains("テスト定義も指定", Run(1, "verify-tests", "--results", store));
+    }
+
+    [Fact]
+    public async Task LiveReviewShowsARecordAddedToTheFolder()
+    {
+        var store = Directory.CreateDirectory(Path.Combine(dir.FullName, "store")).FullName;
+        await using var server = new BizSpecDevServer(dir.FullName, definitions: definitions, results: store);
+        await server.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(server.Url) };
+        await WaitFor(client, "実行結果　未実行");
+        Store("2026-12-25T09:00:00+00:00", "合格");
+        await WaitFor(client, "実行結果　合格");
+        Store("2026-12-25T10:00:00+00:00", "不合格");
+        await WaitFor(client, "実行結果　不合格");
+    }
+
+    [Fact]
+    public async Task SuppliedDefinitionsFollowTheModelAndNeverHideTheSpecification()
+    {
+        string? supplied = definitions;
+        string? failure = null;
+        List<(string Product, string Template)> requests = [];
+        await using var server = new BizSpecDevServer(dir.FullName, results: results, describe: (product, template) =>
+        {
+            requests.Add((product, System.Text.Encoding.UTF8.GetString(template)));
+            return failure == null ? supplied : throw new InvalidDataException(failure);
+        });
+        await server.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(server.Url) };
+        await WaitFor(client, "実行結果　合格");
+        Assert.Equal("判定", requests[0].Product);
+        Assert.Equal(test.Fingerprint, JsonSerializer.Deserialize<TestTemplate[]>(requests[0].Template)!.Single().Fingerprint);
+
+        failure = "テストを起動できませんでした。";
+        server.ReloadAndNotify();
+        var snapshot = JsonNode.Parse(await client.GetStringAsync("/api/snapshot"))!;
+        Assert.True(snapshot["ok"]!.GetValue<bool>());
+        Assert.Contains(failure, snapshot["warnings"]!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Assert.DoesNotContain("実行結果　合格", snapshot["appHtml"]!.GetValue<string>());
+
+        failure = null;
+        supplied = null;
+        server.ReloadAndNotify();
+        Assert.True(JsonNode.Parse(await client.GetStringAsync("/api/snapshot"))!["ok"]!.GetValue<bool>());
+    }
+
     [Theory]
     [InlineData("record.json")]
     [InlineData("other.json")]

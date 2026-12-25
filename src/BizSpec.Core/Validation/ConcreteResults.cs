@@ -63,7 +63,9 @@ internal static class ConcreteResults
 
     internal static IReadOnlyList<TestResultEntry> Load(string file, ConcreteReview? review)
     {
-        if (review is not { HasDefinitions: true }) return TestResultVerifier.LoadResultsFile(file);
+        bool folder = Directory.Exists(file);
+        if (review is not { HasDefinitions: true })
+            return folder ? throw new InvalidDataException("実行記録のフォルダーを使うには、テスト定義も指定してください。") : TestResultVerifier.LoadResultsFile(file);
         IReadOnlyList<TestResultEntry> Legacy(string path)
         {
             review.ResultFiles.Add(path);
@@ -73,18 +75,32 @@ internal static class ConcreteResults
                     throw new InvalidDataException($"具体テストと結果ファイルの対象が重複しています。{entry.Id}");
             return entries;
         }
-        if (!file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return Legacy(file);
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(file), new JsonDocumentOptions { AllowDuplicateProperties = false });
-        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("records", out _))
-            return Legacy(file);
-
-        var selection = doc.RootElement.Deserialize<Selection>(Options)!;
-        if (selection.Records == null || selection.Records.Any(string.IsNullOrWhiteSpace)
-            || selection.Files?.Any(string.IsNullOrWhiteSpace) == true || doc.RootElement.TryGetProperty("results", out _))
-            throw new InvalidDataException("records には採用する実行記録の一覧だけを指定してください。");
-        var root = Path.GetDirectoryName(Path.GetFullPath(file))!;
         var definitions = review.Cases.Values.SelectMany(c => c.Tests).ToDictionary(t => t.Id);
-        foreach (var name in selection.Records)
+        string root;
+        string[] records, files = [];
+        if (folder)
+        {
+            root = Path.GetFullPath(file);
+            records = [.. definitions.Values.Select(t => RecordFolder.Latest(root, t)).OfType<string>().Select(run => Path.Combine(run, "record.json"))];
+            // 新しい記録が加わったことも、開発画面に反映する。
+            review.ResultFiles.UnionWith(definitions.Keys.Select(id => Path.Combine(root, id)));
+        }
+        else
+        {
+            if (!file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return Legacy(file);
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(file), new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("records", out _))
+                return Legacy(file);
+
+            var selection = doc.RootElement.Deserialize<Selection>(Options)!;
+            if (selection.Records == null || selection.Records.Any(string.IsNullOrWhiteSpace)
+                || selection.Files?.Any(string.IsNullOrWhiteSpace) == true || doc.RootElement.TryGetProperty("results", out _))
+                throw new InvalidDataException("records には採用する実行記録の一覧だけを指定してください。");
+            root = Path.GetDirectoryName(Path.GetFullPath(file))!;
+            records = selection.Records;
+            files = selection.Files ?? [];
+        }
+        foreach (var name in records)
         {
             var path = Path.GetFullPath(name, root);
             review.ResultFiles.Add(path);
@@ -157,7 +173,7 @@ internal static class ConcreteResults
                 throw new InvalidDataException($"実行記録が重複しています。{test.Id}");
         }
         var results = new List<TestResultEntry>();
-        foreach (var extra in selection.Files ?? []) results.AddRange(Legacy(Path.GetFullPath(extra, root)));
+        foreach (var extra in files) results.AddRange(Legacy(Path.GetFullPath(extra, root)));
         foreach (var item in review.Cases.Values.Where(c => c.Tests.Length != 0))
         {
             var states = item.Tests.Select(t => (t.Id, Status: review.Runs.GetValueOrDefault(t.Id)?.Status ?? "未実行")).ToArray();

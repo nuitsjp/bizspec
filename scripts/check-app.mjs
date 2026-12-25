@@ -1,7 +1,7 @@
 // 試作アプリを起動し、WebView2 の画面を操作して、判定、一時停止、停止、異常終了、録画への映り込みを確かめる。
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -47,11 +47,10 @@ function diagnose(child) {
   console.log(stdout, stderr);
 }
 
-async function open(tests, env = {}) {
-  const data = mkdtempSync(path.join(work, "run-"));
+async function open(tests, env = {}, { data = mkdtempSync(path.join(work, "run-")), results = path.join(data, "results"), model = "examples/purchase/model" } = {}) {
   // 管理者権限で動く CI では環境変数が効かないため、ポリシーで決めたポートを使う。
   const port = process.env.WEBVIEW2_DEBUG_PORT || await freePort();
-  const child = spawn(app, ["examples/purchase/model", "--tests", tests, "--data", data], {
+  const child = spawn(app, [model, "--tests", tests, "--data", data, "--results", results], {
     stdio: "ignore",
     env: { ...process.env, ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port },
   });
@@ -190,6 +189,92 @@ async function close(session) {
   console.log("Closing the app stopped the run and removed its test data");
 }
 
+// アプリのウィンドウの文字を返す。メニューの名前を渡すと、それを選ぶ。
+const window = ({ child }, menu) => execFileSync("powershell", ["-NoProfile", "-Command", `
+  [Console]::OutputEncoding = [Text.Encoding]::UTF8
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $w = [Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id ${child.pid}).MainWindowHandle)
+  foreach ($e in $w.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+    $e.Current.Name
+    foreach ($m in $e.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+      if ('${menu}' -and $m.Current.Name -eq '${menu}') { $m.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    }
+  }`], { encoding: "utf8", timeout: 30_000 });
+
+// 2台の PC の代わりに、作業フォルダーが異なるアプリを順に使い、同じ保存先を指定する。
+async function share() {
+  const folder = mkdtempSync(path.join(work, "share-"));
+  const results = path.join(folder, "results"), model = path.join(folder, "model");
+  const first = path.join(folder, "first"), second = path.join(folder, "second");
+  cpSync("examples/purchase/model", model, { recursive: true });
+  const stored = id => existsSync(path.join(results, "備品購入", id)) ? readdirSync(path.join(results, "備品購入", id)) : [];
+  const use = async (data, action, { env = {}, target = results } = {}) => {
+    const session = await open(purchase, env, { data, results: target, model });
+    try { return await action(session); } finally { await session.close(); }
+  };
+  const run = async (session, id, expected) => {
+    await session.start(id, "auto");
+    const record = await session.finished();
+    assert.equal(record.status, expected, record.failure);
+    return record;
+  };
+  // 合格したテストは後ろに並び、画面に入るまで描画されない。
+  const shown = async ({ page, base }, status) => {
+    await page.goto(base + "/#/tests/systems/purchase/apply?case=f-01");
+    return until("specification showing " + status, async () => {
+      const text = await page.evaluate(() => {
+        const card = document.querySelector('.view.is-active [data-case="f-01"]');
+        card?.scrollIntoView();
+        return card?.innerText ?? "";
+      });
+      return text.match(/実行結果\s+(\S+)/)?.[1] === status && text;
+    });
+  };
+
+  await use(first, async session => {
+    await shown(session, "未実行");
+    await session.page.goto(session.base + "/run");
+    await until("scenarios", () => session.page.locator("#scenario option").count());
+    await run(session, "F-01", "合格");
+    await shown(session, "合格");
+  });
+  await use(second, async session => {
+    await shown(session, "合格");
+    await session.page.goto(session.base + "/run");
+    await until("scenarios", () => session.page.locator("#scenario option").count());
+    await run(session, "F-01", "不合格");
+    const text = await shown(session, "不合格");
+    assert.match(text, /DB 照合で差分が 1 件ありました。/);
+    assert.match(text, /期待 承認待ち\s+実際 下書き/);
+  }, { env: { PURCHASEAPP_DEFECT: "status" } });
+  assert.equal(stored("F-01").length, 2);
+
+  await use(first, async session => {
+    await shown(session, "不合格");
+    const file = path.join(model, "systems/purchase/use-cases/apply.yaml");
+    const original = readFileSync(file, "utf8");
+    writeFileSync(file, original.replace("27インチ", "24インチ"));
+    assert.match(await shown(session, "再確認"), /品名：24インチ/);
+    writeFileSync(file, original);
+    await shown(session, "不合格");
+  });
+  console.log("Both records were kept, and the specification followed the latest verdict and the edited model");
+
+  // 保存先に接続できない間の記録は手元に残り、接続できるようになってから保存できる。
+  const offline = path.join(folder, "offline");
+  writeFileSync(offline, "");
+  await use(first, async session => {
+    await run(session, "F-02", "合格");
+    await shown(session, "不合格");
+    await until("notice", () => window(session, "").includes("実行結果はこの PC に残っています"));
+    rmSync(offline);
+    window(session, "結果を更新");
+    await until("notice to disappear", () => !window(session, "").includes("実行結果はこの PC に残っています"));
+  }, { target: path.join(offline, "results") });
+  assert.equal(readdirSync(path.join(offline, "results", "備品購入", "F-02")).length, 1);
+  console.log("A record made while the folder was unavailable was stored after reconnecting");
+}
+
 // 前面に全画面で重ねたウィンドウが、確認ダイアログを撮った画像に映るかを、重ねない場合と比べる。
 const powershell = script => ["-NoProfile", "-STA", "-Command", script];
 const user32 = `Add-Type -Namespace Win -Name Api -MemberDefinition '
@@ -251,6 +336,7 @@ async function overlap() {
 
 const steps = { access, guided, stop, crash, close };
 if (process.argv[2] === "overlap") await overlap();
+else if (process.argv[2] === "share") await share();
 else {
   const selected = process.argv[2] ? [steps[process.argv[2]]] : Object.values(steps);
   const session = await open(purchase);

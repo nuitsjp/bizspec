@@ -162,6 +162,8 @@ jobs:
         run: |
           $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
           node scripts/check-app.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/check-app.mjs share
       - name: Operate the WPF examples and check the evidence
         if: matrix.check != 'app'
         shell: pwsh

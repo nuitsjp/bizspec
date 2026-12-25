@@ -61,7 +61,12 @@ public sealed partial class BizSpecDevServer
         if (!result.IsValid) return result;
         try
         {
-            ConcreteResults.ForDisplay(result.Analysis!, _definitions, _results);
+            if (_describe == null) ConcreteResults.ForDisplay(result.Analysis!, _definitions, _results);
+            else
+            {
+                var definitions = _describe(result.Model!.Manifest.Name, JsonSerializer.SerializeToUtf8Bytes(TestTemplate.From(result.Analysis!)));
+                ConcreteResults.ForDisplay(result.Analysis!, definitions, definitions == null ? null : _results);
+            }
             return result;
         }
         catch (Exception ex) when (ex is IOException && !retryIo || ex is FileNotFoundException or
@@ -69,8 +74,10 @@ public sealed partial class BizSpecDevServer
             NotSupportedException or JsonException or InvalidDataException)
         {
             var file = result.Analysis!.Concrete == null ? _definitions : _results;
+            if (_describe != null) result.Analysis.Concrete = null;
             return new ValidationResult(result.Model,
-                [.. result.Diagnostics, new Diagnostic(DiagnosticSeverity.Error, file ?? "", "", $"テストの読み込みに失敗しました。{ex.Message}")],
+                [.. result.Diagnostics, new Diagnostic(_describe == null ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+                    file ?? "", "", $"テストの読み込みに失敗しました。{ex.Message}")],
                 result.Analysis);
         }
     }

@@ -12,14 +12,15 @@ namespace BizSpec.App;
 internal sealed record Reply(int Status, string? Text);
 
 /// <summary>
-/// テスト用 exe を別プロセスで起動し、名前付きパイプで要求を送る。exe は最初の要求で起動し、終了していれば起動し直す。
+/// テスト用 exe を別プロセスで起動し、名前付きパイプで要求を送る。exe は要求があるときに起動し、終了していれば起動し直す。
 /// 実行中に exe が終了したら、最後に受け取った状態を「エラー」の記録として保存する。
 /// </summary>
-internal sealed class TestProcess(string exe, string template, string data) : IDisposable
+internal sealed class TestProcess(string exe, string data) : IDisposable
 {
     private const int Protocol = 1;
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    private readonly string template = Path.Combine(data, "template.json");
     private readonly SemaphoreSlim turn = new(1, 1);
     private Connected? connected;
     private volatile string? current;
@@ -36,6 +37,40 @@ internal sealed class TestProcess(string exe, string template, string data) : ID
     public async Task<Reply> Send(string method, string path, string? body)
     {
         await turn.WaitAsync();
+        try { return await Request(method, path, body); }
+        finally { turn.Release(); }
+    }
+
+    /// <summary>
+    /// モデルから作ったひな形を渡して、具体的なテスト定義を受け取る。その後 exe を終了させ、テストを作り直せるようにする。
+    /// </summary>
+    public async Task<Reply> Describe(byte[] current)
+    {
+        await turn.WaitAsync();
+        try
+        {
+            if (running) return new(409, null);
+            Release();
+            await File.WriteAllBytesAsync(template, current);
+            var reply = await Request("GET", "definitions", null);
+            Release();
+            return reply;
+        }
+        finally { turn.Release(); }
+    }
+
+    // 接続を切ると、exe は自分で終了する。
+    private void Release()
+    {
+        if (connected is not { } idle) return;
+        connected = null;
+        idle.Pipe.Dispose();
+        CloseHandle(idle.Job);
+        idle.Process.Dispose();
+    }
+
+    private async Task<Reply> Request(string method, string path, string? body)
+    {
         try
         {
             if (disposed) throw new ObjectDisposedException(nameof(TestProcess));
@@ -51,7 +86,6 @@ internal sealed class TestProcess(string exe, string template, string data) : ID
         {
             return new(503, connected == null ? error.Message : Discard(connected));
         }
-        finally { turn.Release(); }
     }
 
     public async Task<Reply> Start(string body)
