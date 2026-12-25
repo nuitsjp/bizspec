@@ -7,7 +7,6 @@ public sealed class MinimumAmount : Feature<PurchaseSystem, None, RequestRef>
 {
     public override string Id => "F-03";
     public override string Title => "金額の下限を確認する";
-    public override string[] Path => ["備品購入", "購入申請"];
     public override string Goal => Catalog.Goal(Id);
 
     private static string Item => Catalog.Value("F-03", "invalid", "item");

@@ -1,17 +1,29 @@
 using System.Security.Cryptography;
 using System.Text;
+using BizSpec.Cli;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
 namespace BizSpec.App;
 
-/// <summary>仕様書のサーバーに、アプリだけが使える実行の API を加える。</summary>
-internal sealed class AppHost(TestProcess test, string runs)
+/// <summary>仕様書のサーバーに、アプリだけが使えるテストと履歴の画面と API を加える。</summary>
+/// <param name="locations">テストケース ID ごとの、仕様での分類。</param>
+/// <param name="update">定義と結果を読み直す。引数は、テストの定義も受け取り直すか。失敗したら理由を返す。</param>
+internal sealed class AppHost(TestProcess test, TestDefinitions definitions, ResultStore store,
+    Func<IReadOnlyDictionary<string, TestLocation>> locations, Func<bool, string?> update)
 {
     public const string Cookie = "bizspec-app";
 
     /// <summary>起動ごとに作る合言葉。アプリの画面だけが Cookie で送る。</summary>
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+    private sealed record DeleteRequest(string[] Ids);
+
+    private static string? ContentType(string file) => Path.GetExtension(file) switch
+    {
+        ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8",
+        ".png" => "image/png", ".webm" => "video/webm", _ => null
+    };
 
     public void Map(WebApplication app)
     {
@@ -23,8 +35,10 @@ internal sealed class AppHost(TestProcess test, string runs)
             else context.Response.StatusCode = StatusCodes.Status403Forbidden;
         });
 
-        app.MapGet("/run", () => Results.Stream(
-            typeof(AppHost).Assembly.GetManifestResourceStream("run.html")!, "text/html; charset=utf-8"));
+        static IResult Asset(string file) => typeof(AppHost).Assembly.GetManifestResourceStream("wwwroot." + file) is { } content
+            ? Results.Stream(content, ContentType(file)) : Results.NotFound();
+        app.MapGet("/run", () => Asset("run.html"));
+        app.MapGet("/run/{file}", Asset);
 
         app.MapGet("/api/tests/runs/current", () => Answer(test.Current is { } record ? new(200, record) : new(204, null)));
         app.MapGet("/api/tests/{**path}", async (string path) => Answer(await test.Send("GET", path, null)));
@@ -32,18 +46,34 @@ internal sealed class AppHost(TestProcess test, string runs)
         {
             using var reader = new StreamReader(request.Body, Encoding.UTF8);
             var body = await reader.ReadToEndAsync();
-            return Answer(path == "runs" ? await test.Start(body) : await test.Send("POST", path, body));
+            var reply = path == "runs" ? await test.Start(body) : await test.Send("POST", path, body);
+            // 実行設定はテスト定義に含まれるので、仕様書にも反映する。
+            if (path == "settings" && reply.Status == 200) await Task.Run(() => update(true));
+            return Answer(reply);
         });
 
-        app.MapGet("/api/evidence/{run}/{file}", (string run, string file) =>
+        // テスト ID ごとの分類と、仕様書へのリンク。
+        app.MapGet("/api/cases", () =>
         {
-            var type = Path.GetExtension(file) switch { ".png" => "image/png", ".webm" => "video/webm", _ => null };
-            if (type == null || Path.GetFileName(run) != run || Path.GetFileName(file) != file) return Results.NotFound();
-            var path = Path.GetFullPath(Path.Combine(runs, run, file));
-            return path.StartsWith(runs + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(path)
-                ? Results.File(path, type, enableRangeProcessing: true)
-                : Results.NotFound();
+            var found = locations();
+            return definitions.Tests.Where(t => found.ContainsKey(t.CaseId)).ToDictionary(t => t.Id, t => found[t.CaseId]);
         });
+        app.MapGet("/api/records", () => store.History());
+        app.MapPost("/api/records/delete", async (DeleteRequest request) =>
+        {
+            try { await Task.Run(() => store.Delete(request.Ids)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return Results.Text("記録を削除できませんでした。" + error.Message, "text/plain", Encoding.UTF8, 500);
+            }
+            finally { await Task.Run(() => update(false)); }
+            return Results.Ok();
+        });
+        app.MapGet("/api/records/{id}", (string id) =>
+            store.Read(id) is { } record ? Results.Text(record, "application/json", Encoding.UTF8) : Results.NotFound("この記録は削除されています。"));
+        app.MapGet("/api/evidence/{run}/{file}", (string run, string file) =>
+            Path.GetFileName(file) == file && ContentType(file) is { } type && store.Open(run, file) is { } content
+                ? Results.File(content, type, enableRangeProcessing: true) : Results.NotFound());
     }
 
     private static IResult Answer(Reply reply) => reply.Text == null

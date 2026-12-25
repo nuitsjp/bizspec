@@ -12,9 +12,11 @@ internal static class CliCases
     private const string Installed = "最小モデル、スキーマ一式、VS Code の設定がそろう。";
     private const string Matched = "20件の ID と指紋が一致し、各 ID に合格が1件ずつある。";
     private const string FailureFile = "not-a-folder";
-    private static readonly string Model = Path.GetFullPath("examples/order-management");
-    private static readonly string Sample = Path.GetFullPath("examples/results/order-management-passed.json");
-    private static readonly string[] Schemas = Directory.GetFiles("schemas", "*.schema.json").Select(f => Path.GetFullPath(f)).ToArray();
+    // アプリから起動されると、カレントフォルダーはリポジトリーの外になる。
+    private static readonly string Root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+    private static readonly string Model = Path.Combine(Root, "examples", "order-management");
+    private static readonly string Sample = Path.Combine(Root, "examples", "results", "order-management-passed.json");
+    private static readonly string[] Schemas = Directory.GetFiles(Path.Combine(Root, "schemas"), "*.schema.json");
 
     public static void Define(Catalog c)
     {

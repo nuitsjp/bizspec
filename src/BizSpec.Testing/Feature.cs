@@ -6,12 +6,17 @@ public sealed record None
     public static readonly None Value = new();
 }
 
-/// <summary>前提条件。仕様書に表示する文と、実行時の自動確認。</summary>
-public sealed record Condition<TSystem, TInput>(string Text, Func<TSystem, TInput, Observation[]> Check);
+/// <summary>
+/// 前提条件。仕様書に表示する文と、実行時の自動確認。
+/// Confirm を指定すると、自動確認の代わりに人が確かめる。Check の後で判定を待ち、受け取った判定から実測値を作る。
+/// </summary>
+public sealed record Condition<TSystem, TInput>(string Text, Func<TSystem, TInput, Observation[]> Check,
+    Func<TSystem, Judgment, Observation[]>? Confirm = null);
 
-/// <summary>事後条件。自動確認を満たしたときだけ出力を確定する。</summary>
+/// <summary>事後条件。満たしたときだけ出力を確定する。Confirm は前提条件と同じ。</summary>
 public sealed record Outcome<TSystem, TInput, TOutput>(
-    string Text, Func<TSystem, TInput, Observation[]> Check, Func<TSystem, TInput, TOutput> Output);
+    string Text, Func<TSystem, TInput, Observation[]> Check, Func<TSystem, TInput, TOutput> Output,
+    Func<TSystem, Judgment, Observation[]>? Confirm = null);
 
 /// <summary>
 /// 機能のシナリオ。事前処理、前提条件、手順、事後条件と出力、事後処理を持つ。単独でも業務からの呼び出しでも実行できる。
@@ -21,7 +26,6 @@ public abstract class Feature<TSystem, TInput, TOutput> : IScenario<TSystem>
 {
     public abstract string Id { get; }
     public abstract string Title { get; }
-    public abstract string[] Path { get; }
     public abstract string Goal { get; }
 
     /// <summary>業務の実行設定で表に出す短い名前。null なら Title を使う。</summary>
@@ -52,13 +56,13 @@ public abstract class Feature<TSystem, TInput, TOutput> : IScenario<TSystem>
         var given = Given();
         var then = Then();
         return new FeaturePlan<TSystem>(
-            Id, Title, Path, preparations.Items, new(given.Text, s => given.Check(s, Input)),
-            steps.Items, new(then.Text, s => then.Check(s, Input)), s => then.Output(s, Input), cleanups.Items,
+            Id, Title, preparations.Items, new(given.Text, s => given.Check(s, Input), given.Confirm),
+            steps.Items, new(then.Text, s => then.Check(s, Input), then.Confirm), s => then.Output(s, Input), cleanups.Items,
             input => Input = (TInput)input!, Short);
     }
 
     /// <summary>単独実行の定義。事前処理と事後処理をすべて行い、DB 照合も行う。</summary>
-    public ScenarioPlan<TSystem> Describe() => new(Id, Title, Path, Goal, null, null,
+    public ScenarioPlan<TSystem> Describe() => new(Id, Title, Goal, null, null,
         [new CallPlan<TSystem>(Plan(), CallSettings.All, VerifyDatabase: true, null, () => StandaloneInput, [], new())]);
 }
 
@@ -69,7 +73,6 @@ public abstract class Business<TSystem> : IScenario<TSystem>
 {
     public abstract string Id { get; }
     public abstract string Title { get; }
-    public abstract string[] Path { get; }
     public abstract string Goal { get; }
 
     /// <summary>仕様書に表示する前提条件と事後条件。確認は呼び出した機能がそれぞれ行う。</summary>
@@ -82,7 +85,7 @@ public abstract class Business<TSystem> : IScenario<TSystem>
     {
         var flow = new Flow<TSystem>();
         Flow(flow);
-        return new(Id, Title, Path, Goal, Given, Then, flow.Calls);
+        return new(Id, Title, Goal, Given, Then, flow.Calls);
     }
 }
 
@@ -97,7 +100,7 @@ public enum Prepare { All, AccountOnly, None }
 
 /// <summary>
 /// 呼び出しの実行設定。Initialize は DB 初期化など、Account はアカウント切り替え、Cleanup は事後処理を行うか。
-/// 既定値は C# の定義で決め、Studio で変えた値は bizspec.testing.json に保存する。
+/// 既定値は C# の定義で決め、アプリで変えた値は bizspec.testing.json に保存する。
 /// </summary>
 public sealed record CallSettings(bool Initialize, bool Account, bool Cleanup)
 {
@@ -159,9 +162,15 @@ public sealed class OutputSlot
 
 /// <summary>実行と仕様書の表示に使う、型引数を TSystem だけにした定義。Given・Then は業務でだけ持つ。</summary>
 public sealed record ScenarioPlan<TSystem>(
-    string Id, string Title, string[] Path, string Goal, string? Given, string? Then,
+    string Id, string Title, string Goal, string? Given, string? Then,
     IReadOnlyList<CallPlan<TSystem>> Calls)
 {
+    /// <summary>使えるモード（Runner.Auto または Runner.Guided）。null ならどちらでも実行できる。</summary>
+    public string? Mode { get; init; }
+
+    /// <summary>手順が不合格になったら、後続に進まずに終える。</summary>
+    public bool StopOnFailure { get; init; }
+
     /// <summary>呼び出しごとの実行設定を置き換えた定義。settings が null なら C# の定義どおり。</summary>
     public ScenarioPlan<TSystem> With(IReadOnlyList<CallSettings>? settings)
     {
@@ -172,12 +181,12 @@ public sealed record ScenarioPlan<TSystem>(
     }
 
     /// <summary>
-    /// Studio で変えた分類とグループを反映した定義。paths と groups はシナリオ ID から設定を返し、null なら C# の定義どおり。
+    /// アプリで変えたグループを反映した定義。groups はシナリオ ID から設定を返し、null なら C# の定義どおり。
     /// 業務のグループは、業務で設定するまで呼び出し先の機能のグループを使う。業務のグループは手順の通し番号の順に並べる。
     /// </summary>
-    public ScenarioPlan<TSystem> WithLayout(Func<string, string[]?> paths, Func<string, string?[]?> groups)
+    public ScenarioPlan<TSystem> WithGroups(Func<string, string?[]?> groups)
     {
-        var calls = Calls.Select(c => c with { Feature = c.Feature.WithLayout(paths(c.Feature.Id), groups(c.Feature.Id)) }).ToList();
+        var calls = Calls.Select(c => c with { Feature = c.Feature.WithGroups(groups(c.Feature.Id)) }).ToList();
         if (Given != null && groups(Id) is { } own)
         {
             int total = calls.Sum(c => c.Feature.Steps.Count);
@@ -186,11 +195,11 @@ public sealed record ScenarioPlan<TSystem>(
             for (int i = 0; i < calls.Count; i++)
             {
                 int count = calls[i].Feature.Steps.Count;
-                calls[i] = calls[i] with { Feature = calls[i].Feature.WithLayout(null, own[offset..(offset + count)]) };
+                calls[i] = calls[i] with { Feature = calls[i].Feature.WithGroups(own[offset..(offset + count)]) };
                 offset += count;
             }
         }
-        return this with { Path = paths(Id) ?? Path, Calls = calls };
+        return this with { Calls = calls };
     }
 }
 
@@ -205,7 +214,7 @@ public sealed record CallPlan<TSystem>(
 }
 
 public sealed record FeaturePlan<TSystem>(
-    string Id, string Title, string[] Path,
+    string Id, string Title,
     IReadOnlyList<Preparation<TSystem>> Preparations,
     Check<TSystem> Given,
     IReadOnlyList<Step<TSystem>> Steps,
@@ -215,15 +224,15 @@ public sealed record FeaturePlan<TSystem>(
     Action<object?> Bind,
     string? Short = null)
 {
-    /// <summary>分類と手順のグループを置き換えた定義。null の項目は変えない。空欄のグループはグループなしにする。</summary>
-    public FeaturePlan<TSystem> WithLayout(string[]? path, string?[]? groups)
+    /// <summary>手順のグループを置き換えた定義。null なら変えない。空欄のグループはグループなしにする。</summary>
+    public FeaturePlan<TSystem> WithGroups(string?[]? groups)
     {
-        if (groups != null && groups.Length != Steps.Count)
+        if (groups == null) return this;
+        if (groups.Length != Steps.Count)
             throw new InvalidOperationException($"{Id} のグループは手順 {groups.Length} 件分ですが、定義は {Steps.Count} 件です。");
         return this with
         {
-            Path = path ?? Path,
-            Steps = groups == null ? Steps : [.. Steps.Select((s, i) => new Step<TSystem>
+            Steps = [.. Steps.Select((s, i) => new Step<TSystem>
             {
                 Number = s.Number, Title = s.Title, Action = s.Action,
                 Group = string.IsNullOrWhiteSpace(groups[i]) ? null : groups[i],
@@ -233,7 +242,8 @@ public sealed record FeaturePlan<TSystem>(
     }
 }
 
-public sealed record Check<TSystem>(string Text, Func<TSystem, Observation[]> Run);
+public sealed record Check<TSystem>(string Text, Func<TSystem, Observation[]> Run,
+    Func<TSystem, Judgment, Observation[]>? Confirm = null);
 
 /// <summary>事前処理・事後処理。番号を付けず、目視判定もしない。Person はアカウント切り替えの相手。</summary>
 public sealed record Preparation<TSystem>(string Kind, string Title, Action<TSystem> Run, string? Person = null);

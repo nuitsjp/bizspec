@@ -54,7 +54,7 @@ public sealed record DatabaseComparison(TableComparison[] Tables)
             return new TableComparison(table.Id, table.Name, table.KeyName, table.Columns, rows, count);
         }).ToArray());
 
-    // NULL は null のまま残し、Studio で NULL と区別して表示する。
+    // NULL は null のまま残し、画面で NULL と区別して表示する。
     private static Dictionary<string, Dictionary<string, string?>> Index(TableSet set, TableSchema table) =>
         (set.TryGetValue(table.Id, out var rows) ? rows : []).ToDictionary(
             r => r.KeyValue,

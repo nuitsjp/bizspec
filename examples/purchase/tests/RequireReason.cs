@@ -7,7 +7,6 @@ public sealed class RequireReason : Feature<PurchaseSystem, RequestRef, RequestR
 {
     public override string Id => "F-06";
     public override string Title => "差し戻し理由を必須にする";
-    public override string[] Path => ["備品購入", "承認・差し戻し"];
     public override string Goal => Catalog.Goal(Id);
 
     protected override RequestRef StandaloneInput => new(Sample.Number, Sample.Amount);

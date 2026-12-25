@@ -84,6 +84,8 @@ public sealed partial class BizSpecDevServer
 
     private void WatchTests(ValidationResult result)
     {
+        // 定義を渡す側が、結果を変えた後に再読み込みする。変えている途中の結果は読まない。
+        if (_describe != null) return;
         HashSet<string> files = [.. result.Analysis?.Concrete?.ResultFiles ?? []];
         if (_definitions != null) files.Add(_definitions);
         if (_results != null) files.Add(_results);

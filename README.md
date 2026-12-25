@@ -122,15 +122,16 @@ Windows のデスクトップで `python scripts/run-purchase.py` を実行す�
 
 `out/purchase/execution-*/purchase.html` を開くと、手順ごとに実測値と証跡を確認できます。画像と動画は HTML に埋め込まれるので、共有の前に画面に写った情報を確認してください。
 
-Studio で実行するには、定義を生成した後で次のコマンドを使います。Studio とコマンドラインのどちらで実行しても、実行時の設定を含む指紋が記録に残ります。
+仕様書を見ながらテストを実行し、過去の結果と比べるには、Windows 用のアプリを使います。
 
-```console
-dotnet run --project examples/purchase/tests -c Release -- out/purchase/template.json
+```powershell
+dotnet build bizspec.windows.slnx -c Release
+src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe examples/purchase/model --tests examples/purchase/tests/bin/Release/net10.0-windows10.0.22621.0/PurchaseIntegration.exe
 ```
 
-別の WPF アプリのテストを書く手順は、[テストプロジェクトの作り方](docs/test-projects.md)を参照してください。
+bizspec 自身と受注管理のテストも、同じアプリで開けます。`--tests` には、どちらも `tests/Specifications/bin/Release/net10.0/Specifications.exe` を指定します。
 
-Studio で実行したテストは、採用する `runs/<開始日時>-<乱数>-<シナリオID>/record.json` を[結果の一覧](docs/model-validation.md#具体的なテスト仕様と実行記録)に記入して照合します。実行設定を変更した場合は、設定を保存してから定義を生成し直してください。
+アプリの使い方と、別の WPF アプリのテストを書く手順は、[テストプロジェクトの作り方](docs/test-projects.md)を参照してください。
 
 具体化の対象は全シナリオです。`validate` は `--definitions` で指定した JSON に具体的なテストがないケースと、必要な確認が欠けたケースを警告します。`--strict` では1件でも不足すれば終了コード1を返します。定義ファイルを指定しなかった場合は、対応を確認できないため全件を「未作成」と表示します。
 

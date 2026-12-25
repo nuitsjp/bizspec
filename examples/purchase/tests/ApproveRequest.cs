@@ -10,7 +10,6 @@ public sealed class ApproveRequest(long amount) : Feature<PurchaseSystem, Reques
     public override string Id => "F-04";
     public override string? Short => "承認";
     public override string Title => "申請を承認する";
-    public override string[] Path => ["備品購入", "承認・差し戻し"];
     public override string Goal => Catalog.Goal(Id);
 
     // 単独実行では、DB 初期化で登録する承認待ちの REQ-001 を承認する。

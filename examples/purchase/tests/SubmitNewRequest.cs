@@ -7,7 +7,6 @@ public sealed class SubmitNewRequest : Feature<PurchaseSystem, None, RequestRef>
     public override string Id => "F-01";
     public override string? Short => "新規申請";
     public override string Title => "新規申請を提出する";
-    public override string[] Path => ["備品購入", "購入申請"];
     public override string Goal => Catalog.Goal(Id);
 
     protected override void Prepare(Preparations<PurchaseSystem> p)

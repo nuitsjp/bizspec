@@ -7,7 +7,6 @@ public sealed class ApplyToApproval : PurchaseBusiness
 {
     public override string Id => "B-01";
     public override string Title => "申請から承認まで";
-    public override string[] Path => ["備品購入"];
     public override string Goal => Catalog.Goal(Id);
     public override string Given => $"青木 遥が申請者メニューを開いている。申請後に{Sample.Amount:N0}円の見積書を登録する。";
     public override string Then => $"申請した番号のまま{Sample.Amount:N0}円で承認され、申請内容は変更できない。";

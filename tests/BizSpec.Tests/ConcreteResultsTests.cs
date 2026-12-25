@@ -196,7 +196,7 @@ public sealed class ConcreteResultsTests : IDisposable
         Store("2026-12-25T10:00:00+00:00", "合格");
         Store("2026-12-25T11:00:00+00:00", "中断");
         Store("2026-12-25T12:00:00+00:00", "不合格", caseId: "別のシナリオ");
-        Write("store/M-01/.20261225T130000Z-copying/unfinished.png", "");
+        Write("store/M-01/20261225T130000Z-copying/unfinished.png", "");
         Assert.Contains("合格=1", Latest(0));
         Store("2026-12-25T13:00:00+00:00", "エラー");
         Assert.Contains("M-01 エラー", Latest(1));

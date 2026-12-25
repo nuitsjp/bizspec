@@ -1,7 +1,5 @@
-// bizspec Studio の画面。仕様書の表示、実行、伴走モードの判定、実行履歴を扱う。
-// データは api.js の api(path, body) で取得・変更する。要求には C#（Studio.cs）が応える。
-const $ = selector => document.querySelector(selector);
-const $$ = selector => [...document.querySelectorAll(selector)];
+// テストの画面。テスト仕様書の表示、実行、伴走モードの判定、記録の確認を扱う。履歴の一覧と比較は history.js にある。
+// データは api.js の api(path, body) で取得・変更する。要求には C#（AppHost.cs と、テスト用プログラムの TestService.cs）が応える。
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const button = (action, label, symbol, style = "secondary", attributes = "") =>
   `<button class="${style}" data-action="${action}" ${attributes}>${symbol ? icon(symbol, 16) : ""}${label}</button>`;
@@ -24,7 +22,7 @@ const differences = comparison => comparison.tables.reduce((n, t) => n + t.diffe
 
 // selected は選択中の行（"step-3"、"database"、"c0-before-1" など）、view は after・before・database・failure。
 const state = {
-  project: null, history: [], live: null, following: false, tab: "spec", scenario: null, opened: null,
+  project: null, cases: {}, history: [], references: {}, live: null, keepEvidence: false, following: false, tab: "spec", scenario: null, opened: null,
   mode: "auto", selected: null, view: "after", rendered: "", tableFilter: "all", differencesOnly: false, rowFilter: ""
 };
 let record;
@@ -59,8 +57,7 @@ const followKey = r => r.waiting ?? rows(r).filter(row => row.item.status).at(-1
 const failedProcedure = r => rows(r).find(row => row.item.status === "ng" && !row.step && !row.db);
 
 function pathOf(id) {
-  const { levels, paths } = state.project;
-  return levels.map((name, i) => ({ name, value: paths[id][i] })).filter(f => f.value);
+  return state.cases[id]?.group ?? [];
 }
 
 // 開いた記録の最初の選択。結果では停止した処理の停止理由、DB 照合の差分か不合格、最初の不合格の手順、最後に実行した手順の順。
@@ -90,12 +87,12 @@ function shown() {
 
 function draw(force = true, scroll = force) {
   const page = state.tab === "history" && !state.opened;
+  if (page && !force) return;
   $("#workspace").hidden = page;
   $("#history").hidden = !page;
   if (page) {
     phase = "read";
     state.rendered = "";
-    renderTabs(true);
     renderTree();
     return historyPage();
   }
@@ -112,31 +109,25 @@ function draw(force = true, scroll = force) {
   const text = JSON.stringify([record, state.selected, state.view, state.mode, state.tab]);
   if (!force && text === state.rendered) return;
   state.rendered = text;
-  renderTabs(phase === "review");
   renderTree();
   renderHeading();
+  // 画面を録画しないテストでは、実行が終わるまで表示する画像がない。
+  $("#workspace").classList.toggle("no-screen", Boolean(fixedMode(record.scenario)) && phase !== "review");
   renderGate();
   renderSteps(scroll);
   renderPlayer();
-}
-
-function renderTabs(history) {
-  $(history ? "#historyTab" : "#specTab").setAttribute("aria-current", "page");
-  $(history ? "#specTab" : "#historyTab").removeAttribute("aria-current");
-  $("#specTab").disabled = $("#historyTab").disabled = busy();
-  $("#historyCount").textContent = state.history.length || "";
 }
 
 function buildTree(term) {
   const root = { folders: [], scenarios: [] };
   for (const s of state.project.scenarios) {
     const path = pathOf(s.scenario);
-    const text = [s.scenario, s.title, s.goal, ...path.flatMap(f => [f.name, f.value])].join(" ").toLowerCase();
+    const text = [s.scenario, s.title, s.goal, ...path].join(" ").toLowerCase();
     if (term && !text.includes(term.toLowerCase())) continue;
     let branch = root;
-    for (const { name, value } of path) {
-      let folder = branch.folders.find(f => f.name === name && f.value === value);
-      if (!folder) branch.folders.push(folder = { name, value, folders: [], scenarios: [] });
+    for (const value of path) {
+      let folder = branch.folders.find(f => f.value === value);
+      if (!folder) branch.folders.push(folder = { value, folders: [], scenarios: [] });
       branch = folder;
     }
     branch.scenarios.push(s);
@@ -160,10 +151,10 @@ function renderTree() {
     }).join("");
     const folders = node.folders.map((f, i) => {
       const key = parent + "-" + i;
-      const active = onPath && activePath[depth]?.value === f.value && activePath[depth].name === f.name;
+      const active = onPath && activePath[depth] === f.value;
       const open = term || (folderState.get(key) ?? active);
       return `<div class="folder">
-        <button data-folder="${key}" aria-expanded="${Boolean(open)}" title="${esc(f.name)}">
+        <button data-folder="${key}" aria-expanded="${Boolean(open)}">
           ${icon(open ? "down" : "right", 14)}${icon("folder", 17)}<span>${esc(f.value)}</span>
         </button>
         <div class="children" ${open ? "" : "hidden"}>${branch(f, key, depth + 1, active)}</div>
@@ -172,7 +163,7 @@ function renderTree() {
     return items + folders;
   }
   const html = branch(buildTree(term), "");
-  $("#tree").innerHTML = html || `<div class="empty">一致するシナリオがありません。${button("clear", "検索をクリア", "", "quiet")}</div>`;
+  $("#tree").innerHTML = html || `<div class="empty">一致するテストがありません。${button("clear", "検索をクリア", "", "quiet")}</div>`;
   $("#total").textContent = count;
   $("#catalog").inert = busy();
 }
@@ -180,9 +171,14 @@ function renderTree() {
 function renderHeading() {
   $("#scenarioId").textContent = record.scenario;
   $("#title").textContent = record.title;
-  document.title = record.scenario + " " + record.title + " ｜ bizspec";
+  const link = state.cases[record.scenario]?.link;
+  $("#specLink").hidden = !link;
+  if (link) $("#specLink").href = link;
+  document.title = record.scenario + " " + record.title + " | bizspec";
   $(".show-catalog").disabled = busy();
   const other = running(state.live) ? "disabled" : "";
+  const count = state.history.filter(h => h.scenario === record.scenario).length;
+  const past = count ? button("history-of", `履歴 ${count}件`, "history", "quiet") : "";
   let controls;
   if (busy()) {
     controls = `<span class="mode-text" title="${modeLabel[record.mode]}">${icon(record.mode === "guided" ? "people" : "auto")}</span>` +
@@ -191,19 +187,26 @@ function renderHeading() {
         record.mode === "guided" ? button("pause", "一時停止", "pause", "primary") : '<span class="live">実行中</span>') +
       iconButton("stop", "stop", "実行を中断");
   } else if (phase === "review") {
-    controls = iconButton("export", "download", "結果を保存") + button("rerun", "再実行", "reset", "primary", other);
+    controls = (state.opened ? button("history", "実行履歴", "back") : past) + iconButton("export", "download", "結果を保存") +
+      iconButton("delete", "trash", "記録を削除") + button("rerun", "再実行", "reset", "primary", other);
   } else {
-    controls = `<label class="mode-select">${icon(state.mode === "guided" ? "people" : "auto")}
+    const fixed = fixedMode(record.scenario);
+    controls = past +
+      (fixed ? `<span class="mode-text">${modeLabel[fixed]}</span>` : `<label class="keep"><input type="checkbox" id="keepEvidence" ${state.keepEvidence ? "checked" : ""}>合格した画像と動画も残す</label>
+      <label class="mode-select">${icon(state.mode === "guided" ? "people" : "auto")}
       <select id="mode" aria-label="実行モード">
         <option value="guided" ${state.mode === "guided" ? "selected" : ""}>${modeLabel.guided}</option>
         <option value="auto" ${state.mode === "auto" ? "selected" : ""}>${modeLabel.auto}</option>
-      </select>${icon("down", 14)}</label>` + button("start", "実行", "play", "primary", other);
+      </select>${icon("down", 14)}</label>`) + button("start", "実行", "play", "primary", other);
   }
   $("#actions").innerHTML = controls;
   $("#result").innerHTML = phase === "review" ? runBanner() : "";
   $("#workspace").dataset.phase = phase;
   $("#editGroups").hidden = phase !== "read";
 }
+
+// 使えるモードが決まっているテストの、そのモード。
+const fixedMode = id => state.project.scenarios.find(s => s.scenario === id)?.mode;
 
 // DB 照合の差分で、後続の手順に進まずに終わったか。
 const dbStopped = r => rows(r).some(row => row.step && !row.item.status) && rows(r).some(row => row.db && row.item.comparison && differences(row.item.comparison));
@@ -281,7 +284,7 @@ function lifecycleRows(items, c, part, label, detail) {
       item.kind === "account" && c > 0 ? `<button type="button" data-key="${key}" ${busy() ? "disabled" : ""}>${esc(item.title)}</button>` : esc(item.title);
     return `<tr class="${!detail && state.selected === key ? "current-prep" : ""}">
       ${i === 0 ? `<th class="phase-label" rowspan="${items.length}">${label}</th>` : ""}
-      <th colspan="2">${title}</th><td>${procedureState(item)}</td></tr>`;
+      <th colspan="2">${title}</th><td>${!detail && record.waiting === key ? checkChoices() : procedureState(item)}</td></tr>`;
   }).join("")}</tbody>`;
 }
 
@@ -311,10 +314,9 @@ function verificationRow(db, detail) {
 function stepTable(detail = false) {
   const business = record.calls.length > 1;
   const body = record.calls.map((call, c) => {
-    const category = call.path.filter(Boolean).at(-1);
     const flowLabel = `${esc(call.scenario)} の${record.status ? "処理記録" : "実行設定"}`;
     let html = business ? `<tbody class="feature-heading"><tr>
-      <th colspan="4"><div>${category ? `${icon("folder", 16)}<span>${esc(category)}</span>${icon("right", 13)}` : ""}<small>${esc(call.scenario)}</small>${esc(call.title)}
+      <th colspan="4"><div><small>${esc(call.scenario)}</small>${esc(call.title)}
         ${busy() || detail ? "" : `<button type="button" class="prep-summary icon" data-flow="c${c}-call" title="${flowLabel}" aria-label="${flowLabel}">${icon(record.status ? "history" : "tune", 15)}</button>`}</div></th>
     </tr></tbody>` : "";
     html += lifecycleRows(call.setups, c, "setup", "準備", detail) + lifecycleRows(call.before, c, "before", "事前", detail);
@@ -373,17 +375,31 @@ function renderGate() {
   if (panel.dataset.target === target) return;
   panel.dataset.target = target;
   const db = target === "database" && rowOf("database").item;
+  const row = target ? rowOf(target) : null;
+  const call = row && record.calls[row.c];
+  const required = Boolean(fixedMode(record.scenario));
+  // 前の作業から引き継いだ値と、次の作業に渡す値の記入を求める場面を示す。
+  const given = row?.item.kind === "given", then = row?.item.kind === "then";
   panel.innerHTML = target ? `<div id="gate">
+    ${given && call.input ? `<p><b>${esc(call.inputText ?? "引き継いだ値")}</b><br>${esc(call.input).replaceAll("\n", "<br>")}</p>` : ""}
+    ${then && required ? "<p>番号、版、判断など、次の作業に引き継ぐ値も実測内容に含めます。</p>" : ""}
     ${db && differences(db.comparison) ? "<h3>DB差分のため判定後に不合格で終了します</h3>" : ""}
-    <input id="comment" type="text" placeholder="コメント（任意）" aria-label="判定コメント" maxlength="240">
+    <input id="comment" type="text" placeholder="${required ? "実測内容（必須）" : "コメント（任意）"}" aria-label="${required ? "実測内容" : "判定コメント"}" maxlength="240">
   </div>` : "";
-  if (target) $("#announce").textContent = (target === "database" ? "DB照合結果" : "手順 " + target.slice(5) + " ") + "の確認をお願いします。";
+  if (target) $("#announce").textContent = (db ? "DB照合結果" : row.step ? "手順 " + row.item.number + " " : kindName[row.item.kind]) + "の確認をお願いします。";
 }
 
-const fileOf = (r, file) => `${state.project.runs}${encodeURIComponent(r.id)}/${file}`;
+const fileOf = (r, file) => `/api/evidence/${encodeURIComponent(r.id)}/${file}`;
 const runFile = file => fileOf(record, file);
-// 参照記録。仕様書のプレビューに使う、そのシナリオの直近の記録のうち、実行全体の動画を残したもの（run <ID> --keep-evidence）。
-const referenceOf = id => state.history.find(r => r.scenario === id && r.movie);
+// 参照記録。仕様書のプレビューに使う、そのシナリオの直近の記録のうち、実行全体の動画を残したもの。
+const referenceOf = id => state.references[id];
+async function loadReference(id) {
+  const latest = state.history.find(r => r.scenario === id && r.movie);
+  if (latest?.id === state.references[id]?.id) return;
+  if (latest) state.references[id] = await api("records/" + encodeURIComponent(latest.id));
+  else delete state.references[id];
+  if (state.scenario === id && phase === "read") draw(true);
+}
 const movie = $("#movie");
 const timeText = value => {
   const total = Math.max(0, Math.floor(value || 0));
@@ -428,7 +444,7 @@ function renderPlayer() {
   movie.hidden = !moving;
   $("#placeholder").hidden = Boolean(file) || moving;
   $("#placeholder").innerHTML = `${icon("monitor", 32)}<p>${busy() ? "この行の画面はまだ記録していません。" : reference ?
-    "この行の画面は参照記録にありません。" : "実行すると、操作した画面をここに表示します。<br>証跡を残して実行した記録（run &lt;ID&gt; --keep-evidence）があれば、実行前にも手順ごとの画面と動画を表示します。"}</p>`;
+    "この行の画面は参照記録にありません。" : "実行すると、操作した画面をここに表示します。<br>「合格した画像と動画も残す」を選んで実行した記録があれば、実行前にも手順ごとの画面と動画を表示します。"}</p>`;
   renderTransport(reference);
 }
 
@@ -752,18 +768,18 @@ function openDialog(title, content, style = "") {
 
 // 設定を保存した後は、設定を反映した仕様書を読み直して描き直す。
 async function saved(message) {
-  state.project = await api("project");
+  state.project = await api("tests/project");
   modal.close();
   draw(true);
   notify(message);
 }
 
 function info() {
-  const path = record.status ? record.path.map(value => ({ name: "", value })) : pathOf(record.scenario);
+  const path = pathOf(record.scenario);
   const given = record.given ?? record.calls[0].before.find(p => p.kind === "given")?.title;
   const then = record.then ?? record.calls.at(-1).after.find(p => p.kind === "then")?.title;
   openDialog(esc(record.scenario) + "　" + esc(record.title), `<div class="dialog-body spec-sheet">
-    ${path.length ? `<p>${path.map(f => (f.name ? esc(f.name) + "　" : "") + esc(f.value)).join(" ／ ")}</p>` : ""}
+    ${path.length ? `<p>${path.map(esc).join(" ／ ")}</p>` : ""}
     <dl><dt>目的</dt><dd>${esc(record.goal)}</dd><dt>前提</dt><dd>${esc(given)}</dd>
     <dt>終了時</dt><dd>${esc(then)}</dd></dl>
     <h3>テスト手順</h3>
@@ -772,20 +788,19 @@ function info() {
 }
 
 function help() {
-  openDialog("Studio の使い方", `<div class="dialog-body guide">
-    <p>C# で定義したテストシナリオを WPF アプリに対して実行します。設定はテストプロジェクトの bizspec.testing.json に保存し、コマンドラインの実行にも使います。</p>
-    <h3>${icon("book")}仕様とプレビュー</h3>
-    <p>手順を選ぶと操作前後の画面と動画を確認できます（証跡を残して実行した記録がある場合）。再生だけでは履歴は残りません。タイトル横の情報アイコンで目的や前提条件を開けます。</p>
+  openDialog("使い方", `<div class="dialog-body guide">
     <h3>${icon("play")}実行と判定</h3>
-    <p>自動モードでは画面の値と実行条件を照合します。伴走モードでは各手順とDB照合で止まります。コメントは判定前に入力します。合格か不合格を選ぶと次へ進みます。</p>
-    <h3>${icon("route")}実行設定</h3>
-    <p>業務では、機能ごとにDB初期化、アカウント切り替え、データ削除を選べます。準備と後処理は判定を待ちません。前提・事後条件が合わない場合は後続の処理を止めます。</p>
+    <p>自動モードでは、画面の値と実行条件を期待値と照合します。伴走モードでは、手順とDB照合ごとに止まり、合格か不合格を選ぶと次へ進みます。コメントは判定の前に入力します。</p>
+    <h3>${icon("film")}画像と動画</h3>
+    <p>不合格や中断になった呼び出しの分を残します。「合格した画像と動画も残す」を選ぶと、すべて残します。残した記録があると、実行前にも手順ごとの画面と動画を確認できます。</p>
+    <h3>${icon("tune")}実行設定</h3>
+    <p>業務のテストでは、機能ごとにDB初期化、アカウント切り替え、データ削除を選べます。前提条件や事後条件を満たさないときは、後続の処理を行いません。</p>
     <h3>${icon("database")}DB照合</h3>
-    <p>登録を伴う機能の単独実行では、期待するテーブルの行と列を実際の値と比べます。値の相違は列ごと、過不足は行ごとに数えます。差分があれば目視判定にかかわらず不合格で終了します。業務では後続の画面で登録結果を確認します。</p>
+    <p>機能のテストでは、登録後のテーブルを行と列ごとに期待値と比べます。値の相違は列ごと、過不足は行ごとに数えます。差分があれば、目視判定にかかわらず不合格で終了します。</p>
     <h3>${icon("history")}実行履歴</h3>
-    <p>結果欄から取得値と判定を確認できます。画像と動画を残すのは不合格になった呼び出しだけです。再実行には記録したモードと実行設定を使います。目視判定は改めて行います。</p>
-    <h3>${icon("layers")}分類とグループ</h3>
-    <p>分類設定で階層を変更できます。手順表のグループ編集で同じ機能の連続した手順をまとめられます。業務で個別に編集するまでは機能側のグループを使います。</p>
+    <p>同じテストの記録を2件選ぶと、結果を比べられます。削除した記録は元に戻せません。</p>
+    <h3>${icon("layers")}グループと設定の共有</h3>
+    <p>手順のグループと実行設定は、テストプロジェクトの bizspec.testing.json に保存します。コミットすると、ほかの担当者とコマンドラインの実行にも使われます。</p>
   </div>`);
 }
 
@@ -859,69 +874,9 @@ function editGroups(groups) {
     event.preventDefault();
     const names = steps.map(() => null);
     for (const g of read()) for (let i = g.first; i <= g.last; i++) names[i - 1] = g.name;
-    try { await api("groups", { scenario: record.scenario, groups: names }); } catch (error) { return notify(error.message); }
+    try { await api("tests/groups", { scenario: record.scenario, groups: names }); } catch (error) { return notify(error.message); }
     saved("手順のグループを保存しました");
   };
-}
-
-// 分類設定。列が分類の階層で、すべてのシナリオの分類を保存する。空欄の階層は飛ばす。
-let draft;
-function config() {
-  const cols = draft.levels.map((level, i) => `<th scope="col">
-    <div class="config-tools">
-      <span>第${i + 1}階層</span>
-      ${iconButton("earlier", "back", "左に移動", `data-col="${i}" ${i ? "" : "disabled"}`)}
-      ${iconButton("later", "arrow", "右に移動", `data-col="${i}" ${i === draft.levels.length - 1 ? "disabled" : ""}`)}
-      ${iconButton("remove", "trash", "この階層を削除", `data-col="${i}" ${draft.levels.length > 1 ? "" : "disabled"}`)}
-    </div>
-    <input required maxlength="24" aria-label="第${i + 1}階層の分類名" data-level="${i}" value="${esc(level)}" placeholder="分類名">
-  </th>`).join("");
-  const body = state.project.scenarios.map(s => `<tr><th scope="row"><small>${esc(s.scenario)}</small>${esc(s.title)}</th>
-    ${draft.paths[s.scenario].map((value, i) => `<td><input maxlength="36" data-path="${esc(s.scenario)}" data-level="${i}"
-      aria-label="${esc(s.scenario)} 第${i + 1}階層" value="${esc(value)}" placeholder="指定なし"></td>`).join("")}</tr>`).join("");
-  openDialog("分類設定", `<form id="configForm">
-    <div class="config-note"><p>列が分類の階層になります。空欄の階層は飛ばします。<br>階層を削除してもシナリオと過去の結果は残ります。</p>
-    ${button("add", "階層を追加", "plus", "secondary", 'type="button"')}</div>
-    <div class="table-scroll"><table><thead><tr><th scope="col">シナリオ</th>${cols}</tr></thead><tbody>${body}</tbody></table></div>
-    <div class="dialog-actions">
-      ${button("defaults", "初期設定に戻す", "reset", "quiet", 'type="button"')}<div class="spacer"></div>
-      ${button("close", "キャンセル", "", "secondary", 'type="button"')}<button class="primary" type="submit">設定を保存</button>
-    </div>
-  </form>`, "config");
-  $("#configForm").oninput = event => {
-    const { level, path } = event.target.dataset;
-    (path ? draft.paths[path] : draft.levels)[Number(level)] = event.target.value;
-    for (const head of $$("th input[data-level]")) head.setCustomValidity("");
-  };
-  $("#configForm").onsubmit = async event => {
-    event.preventDefault();
-    const levels = draft.levels.map(v => v.trim());
-    const invalid = levels.findIndex((value, i) => !value || levels.indexOf(value) !== i);
-    if (invalid >= 0) {
-      const input = $(`th input[data-level="${invalid}"]`);
-      input.setCustomValidity("空白や同じ分類名は使えません。");
-      input.reportValidity();
-      return;
-    }
-    const paths = Object.fromEntries(Object.entries(draft.paths).map(([id, values]) => [id, values.map(v => v.trim())]));
-    try { await api("layout", { levels, paths }); } catch (error) { return notify(error.message); }
-    folderState.clear();
-    $("#search").value = "";
-    saved("分類設定を保存しました");
-  };
-}
-
-function editColumns(action, i) {
-  for (const row of [draft.levels, ...Object.values(draft.paths)]) {
-    if (action === "add") row.push("");
-    else if (action === "remove") row.splice(i, 1);
-    else {
-      const target = i + (action === "earlier" ? -1 : 1);
-      [row[i], row[target]] = [row[target], row[i]];
-    }
-  }
-  config();
-  if (action === "add") $$("th input[data-level]").at(-1).focus();
 }
 
 // 実行設定と処理記録。処理を実行順のノードに並べる。業務では呼び出しごとに DB 初期化・アカウント切り替え・データ削除を選ぶ。
@@ -1156,49 +1111,18 @@ function openFlow(key) {
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    try { await api("settings", { scenario: record.scenario, calls: settings }); } catch (error) { return notify(error.message); }
+    try { await api("tests/settings", { scenario: record.scenario, calls: settings }); } catch (error) { return notify(error.message); }
     saved("実行設定を保存しました");
   };
 }
 
-function historyPage() {
-  const items = state.history.map(h => {
-    const status = statusKey[h.status] ?? "pending";
-    const steps = h.calls.flatMap(c => c.steps);
-    const db = h.calls.find(c => c.database)?.database;
-    const total = steps.length + (db ? 1 : 0);
-    const auto = steps.filter(s => s.status && automated(s)).length + (db?.comparison && !differences(db.comparison) ? 1 : 0);
-    const stopped = failedProcedure(h);
-    const failed = rows(h).find(row => row.step && row.item.status === "ng");
-    const issue = stopped ? (h.calls[stopped.c].scenario === h.scenario ? "" : h.calls[stopped.c].scenario + "　") + kindName[stopped.item.kind] + "で停止" :
-      db?.comparison && differences(db.comparison) && dbStopped(h) ? "DB照合で停止" :
-      failed ? `手順 ${failed.item.number}　${failed.item.title}` : db?.judgment?.passed === false ? "DB照合の目視判定" : "";
-    const media = h.calls.filter(c => c.movie).map(c => c.scenario);
-    return `<button class="run-row" data-run="${esc(h.id)}">
-      <span><strong class="badge ${status}">${esc(h.status)}</strong></span>
-      <span><small>${esc(h.scenario)}</small>${esc(h.title)}
-        ${media.length ? `<small class="history-media" title="画像・動画">${icon("film", 14)}${media.filter(id => id !== h.scenario).join("、")}</small>` : ""}
-        ${issue ? `<span class="history-issue">${esc(issue)}</span>` : ""}</span><span>${dateText(h.startedAt)}</span>
-      <span>${modeLabel[h.mode]}</span><span>${auto} / ${total}${db?.comparison ? `<small>DB　${differences(db.comparison) ? "差分 " + differences(db.comparison) + "件" : "一致"}</small>` : ""}</span>
-      <span>${h.mode === "guided" ? verdictSummary(h) : '<span class="idle-mark">—</span>'}</span>${icon("right", 15)}
-    </button>`;
-  }).join("");
-  $("#history").innerHTML = `<div class="history-inner">
-    <div class="history-title"><h1>実行履歴</h1><span class="count">${state.history.length}</span></div>
-    ${items ? `<div class="records"><div class="run-row"><span>結果</span><span>シナリオ</span><span>開始日時</span><span>実行モード</span>
-      <span>自動合格</span><span>目視判定</span></div>${items}</div>` :
-      `<div class="empty-history">${icon("history", 32)}<h2>まだ実行履歴はありません</h2>
-      <p>テストを実行すると、結果がテストプロジェクトの runs フォルダーに保存されます。</p>${button("spec", "仕様書を開く", "book", "primary")}</div>`}
-  </div>`;
-}
-
 async function loadHistory() {
-  state.history = await api("runs");
+  state.history = await api("records");
 }
 
 // 実行中は記録を取り直し、変化があったときだけ描き直す。
 async function poll() {
-  state.live = await api("runs/current");
+  state.live = await api("tests/runs/current");
   if (running(state.live)) {
     draw(false);
     setTimeout(poll, 400);
@@ -1210,25 +1134,33 @@ async function poll() {
     initialSelection(state.live);
   }
   draw(true);
+  loadReference(state.scenario);
   $("#announce").textContent = "実行結果　" + (state.live?.status ?? "");
 }
 
-async function startRun(scenario, mode, settings, groups) {
-  try { await api("runs", { scenario, mode, settings, groups }); } catch (error) { return notify(error.message); }
+async function startRun(scenario, mode, settings) {
+  try { await api("tests/runs", { scenario, mode, settings, keepEvidence: state.keepEvidence }); } catch (error) { return notify(error.message); }
   Object.assign(state, { tab: "spec", scenario, opened: null, following: true, selected: null, view: "after" });
-  history.replaceState(null, "", "#" + scenario);
+  remember(scenario);
   $("#workspace").classList.remove("drawer");
   poll();
 }
 
+// 仕様書と行き来しても同じテストを開けるように、選んだテストを覚える。
+function remember(id) {
+  history.replaceState(null, "", "#" + id);
+  sessionStorage.setItem("scenario", id);
+}
+
 function openScenario(id) {
   if (id !== state.scenario) folderState.clear();
-  Object.assign(state, { tab: "spec", scenario: id, opened: null, following: false });
-  history.replaceState(null, "", "#" + id);
+  Object.assign(state, { tab: "spec", scenario: id, opened: null, following: running(state.live) && state.live.scenario === id });
+  remember(id);
   $("#workspace").classList.remove("drawer");
   record = shown();
   initialSelection(record);
   draw(true);
+  loadReference(id);
 }
 
 function select(key) {
@@ -1257,13 +1189,14 @@ function stopDialog() {
 function judge(verdict) {
   if (phase !== "waiting") return;
   const comment = $("#comment")?.value.trim() ?? "";
-  api("runs/current/judgment", { target: record.waiting, passed: verdict === "ok", comment }).catch(error => notify(error.message));
+  api("tests/runs/current/judgment", { target: record.waiting, passed: verdict === "ok", comment }).catch(error => notify(error.message));
 }
 
 let stopping = false;
 const pauseToRead = () => { if (phase === "running" && record.mode === "guided") commands.pause(); };
 
 const commands = {
+  ...historyCommands,
   show: () => {
     $("#workspace").classList.remove("collapsed");
     $("#workspace").classList.add("drawer");
@@ -1276,34 +1209,22 @@ const commands = {
   },
   clear: () => { $("#search").value = ""; renderTree(); $("#search").focus(); },
   spec: () => openScenario(state.scenario),
-  history: async () => {
-    Object.assign(state, { tab: "history", opened: null, following: false });
-    history.replaceState(null, "", "#history");
-    await loadHistory();
-    draw(true);
-  },
+  history: openHistory,
+  "history-of": () => { Object.assign(filter, { scenario: record.scenario, status: "" }); openHistory(); },
+  delete: () => deleteDialog([record.id]),
   groups: () => editGroups(rangesOf(record.calls.flatMap(c => c.steps.map(s => s.group)))),
-  config: () => {
-    draft = { levels: [...state.project.levels], paths: structuredClone(state.project.paths) };
-    config();
-  },
-  defaults: () => {
-    draft = { levels: [...state.project.defaults.levels], paths: structuredClone(state.project.defaults.paths) };
-    config();
-  },
   flow: () => openFlow(record.status ? state.selected : ""),
   close: () => modal.close(),
   // 伴走モードで使い方や仕様の詳細を開いたら、読んでいる間は実行を止める。
   detail: () => { pauseToRead(); info(); },
   help: () => { pauseToRead(); help(); },
-  start: () => startRun(state.scenario, state.mode),
+  start: () => startRun(state.scenario, fixedMode(state.scenario) ?? state.mode),
   // 再実行では記録時のモードと実行設定を使う。
-  // 再実行は記録時のモード、実行設定、グループを使う（分類は現在の設定）。
-  rerun: () => startRun(record.scenario, record.mode, record.calls.map(c => c.settings), record.calls.flatMap(c => c.steps.map(s => s.group))),
+  rerun: () => startRun(record.scenario, record.mode, record.calls.map(c => c.settings)),
   stop: stopDialog,
-  end: () => { stopping = true; modal.close(); api("runs/current/stop", {}); },
-  pause: () => api("runs/current/pause", {}).catch(error => notify(error.message)),
-  resume: () => api("runs/current/resume", {}).catch(error => notify(error.message)),
+  end: () => { stopping = true; modal.close(); api("tests/runs/current/stop", {}); },
+  pause: () => api("tests/runs/current/pause", {}).catch(error => notify(error.message)),
+  resume: () => api("tests/runs/current/resume", {}).catch(error => notify(error.message)),
   export: () => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }));
@@ -1332,7 +1253,7 @@ const commands = {
     const control = $(state.view === "database" ? '#database [data-action="expand"]' : '#transport [data-action="expand"]');
     control.title = control.ariaLabel = on ? "元の大きさに戻す" : "画面を拡大";
     control.innerHTML = icon(on ? "close" : "expand");
-    $(".appbar").inert = $(".scenario-top").inert = $(".steps").inert = on;
+    $(".scenario-top").inert = $(".steps").inert = on;
     $("#catalog").inert = on || busy();
     if (on) control.focus();
   }
@@ -1355,7 +1276,6 @@ document.addEventListener("click", event => {
   if (data.action) {
     event.preventDefault();
     if (data.action === "database" && modal.open) modal.close();
-    if (["add", "remove", "earlier", "later"].includes(data.action)) return editColumns(data.action, Number(data.col));
     return commands[data.action]();
   }
   if (data.folder) {
@@ -1367,11 +1287,7 @@ document.addEventListener("click", event => {
   } else if (data.scenario) {
     openScenario(data.scenario);
   } else if (data.run) {
-    const opened = state.history.find(h => h.id === data.run);
-    Object.assign(state, { tab: "history", opened, scenario: opened.scenario, following: false });
-    record = opened;
-    initialSelection(opened);
-    draw(true);
+    openRecord(data.run);
   } else if (data.key) {
     select(data.key);
   } else if (data.view) {
@@ -1384,6 +1300,7 @@ document.addEventListener("click", event => {
 
 $("#search").oninput = renderTree;
 $("#actions").onchange = event => {
+  if (event.target.id === "keepEvidence") state.keepEvidence = event.target.checked;
   if (event.target.id === "mode") {
     state.mode = event.target.value;
     draw(true);
@@ -1422,20 +1339,22 @@ function stepBy(delta) {
   if (i >= 0 && keys[i + delta]) select(keys[i + delta]);
 }
 
+// アプリのメニューと仕様書のリンクは、アドレスの # より後ろで開くテストか履歴を指定する。
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (id === "history") return openHistory();
+  const ids = state.project.scenarios.map(s => s.scenario);
+  openScenario([id, sessionStorage.getItem("scenario")].find(i => ids.includes(i)) ?? ids[0]);
+}
+
 async function start() {
   for (const mark of $$("[data-icon]")) mark.outerHTML = icon(mark.dataset.icon);
-  state.project = await api("project");
-  $("#projectTitle").textContent = state.project.title;
-  const ids = state.project.scenarios.map(s => s.scenario);
-  state.scenario = ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : ids[0];
-  state.live = await api("runs/current");
+  [state.project, state.cases, state.live] = await Promise.all([api("tests/project"), api("cases"), api("tests/runs/current")]);
   await loadHistory();
-  state.following = running(state.live) && state.live.scenario === state.scenario;
-  record = shown();
-  initialSelection(record);
-  if (location.hash === "#history") return commands.history();
-  draw(true);
+  state.scenario = state.project.scenarios[0].scenario;
+  route();
   if (running(state.live)) poll();
 }
 
-start();
+window.onhashchange = route;
+start().catch(error => { document.body.innerHTML = `<p class="start-error">${esc(error.message)}</p>`; });

@@ -51,7 +51,7 @@ def purchase():
 
 def packages():
     """Build the test libraries as packages and use them from a project that has no project references to them."""
-    for project in ("BizSpec.Testing", "BizSpec.Testing.Wpf", "BizSpec.Testing.Capture", "BizSpec.Testing.Studio"):
+    for project in ("BizSpec.Testing", "BizSpec.Testing.Wpf", "BizSpec.Testing.Capture"):
         subprocess.run(["dotnet", "pack", f"src/{project}", "-c", "Release", "--nologo"], cwd=root, check=True)
     # The version stays the same between builds, so do not reuse packages from the shared cache.
     cache = tempfile.mkdtemp(prefix="packages-", dir=work)

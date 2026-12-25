@@ -1,8 +1,6 @@
 using BizSpec.Core.Validation;
 using BizSpec.Testing;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 
 namespace PurchaseTests;
 
@@ -22,12 +20,13 @@ public abstract class PurchaseBusiness : Business<PurchaseSystem>
 {
     protected Reference<RequestRef> Submit(Flow<PurchaseSystem> flow)
     {
-        Sources.Clear();
+        Sources[Id] = [];
         var feature = new SubmitNewRequest();
         return new(flow.Call(feature, Prepare.All, cleanup: false), feature.Id, 1);
     }
 
-    internal List<(Reference<RequestRef> From, long Amount)> Sources { get; } = [];
+    /// <summary>業務の ID ごとの、2件目以降の呼び出しが引き継ぐ値。</summary>
+    internal static Dictionary<string, List<(Reference<RequestRef> From, long Amount)>> Sources { get; } = [];
 
     protected Reference<T> Continue<T>(Flow<PurchaseSystem> flow, Feature<PurchaseSystem, RequestRef, T> feature,
         Reference<RequestRef> previous, long amount, bool cleanup = false)
@@ -35,8 +34,8 @@ public abstract class PurchaseBusiness : Business<PurchaseSystem>
         var call = flow.Call(feature, Prepare.AccountOnly, cleanup,
             $"{previous.Feature}（呼び出し{previous.Index}）の申請番号を引き継ぐ。期待金額 {amount:N0}円。", () => new RequestRef(previous.Output.Number, amount));
 
-        Sources.Add((previous, amount));
-        return new(call, feature.Id, Sources.Count + 1);
+        Sources[Id].Add((previous, amount));
+        return new(call, feature.Id, Sources[Id].Count + 1);
     }
 }
 
@@ -48,52 +47,19 @@ internal static class Catalog
         cases = JsonSerializer.Deserialize<TestTemplate[]>(File.ReadAllBytes(file))!
             .ToDictionary(t => t.Id.Split('/')[^1], StringComparer.OrdinalIgnoreCase);
 
-    // Both Studio and the command line save RunRecord through Runner.Json.
-    public static void ConfigureRecords(Func<RunRecord, string> fingerprint)
-    {
-        var resolver = new DefaultJsonTypeInfoResolver();
-        resolver.Modifiers.Add(info =>
-        {
-            void Add(string name, Func<object, string> value)
-            {
-                var property = info.CreateJsonPropertyInfo(typeof(string), name);
-                property.Get = value;
-                info.Properties.Add(property);
-            }
+    public static string Definitions(IReadOnlyList<ScenarioPlan<PurchaseSystem>> plans) =>
+        JsonSerializer.Serialize(plans.Select(Describe), new JsonSerializerOptions { WriteIndented = true, Encoder = Runner.Json.Encoder });
 
-            if (info.Type == typeof(RunRecord))
-            {
-                Add("caseId", obj => cases[((RunRecord)obj).Scenario].Id);
-                Add("fingerprint", obj => cases[((RunRecord)obj).Scenario].Fingerprint);
-                Add("definitionFingerprint", obj => fingerprint((RunRecord)obj));
-            }
-            if (info.Type == typeof(CallRecord))
-            {
-                Add("caseId", obj => cases[((CallRecord)obj).Scenario].Id);
-                Add("fingerprint", obj => cases[((CallRecord)obj).Scenario].Fingerprint);
-            }
-        });
-        Runner.Json.TypeInfoResolver = resolver;
-        Runner.Json.Converters.Add(new StudioSettings());
+    public static void Identify(RunRecord record, ScenarioPlan<PurchaseSystem> plan)
+    {
+        var test = Describe(plan);
+        (record.CaseId, record.Fingerprint, record.DefinitionFingerprint) = (test.CaseId, test.Fingerprint, test.Digest());
+        foreach (var (call, definition) in record.Calls.Zip(test.Calls))
+            (call.CaseId, call.Fingerprint) = (definition.CaseId, definition.Fingerprint);
     }
 
-    private static bool InvalidSettings(CallSettings? settings, int index, int count) =>
-        settings == null || (index > 0 && settings.Initialize) || (index < count - 1 && settings.Cleanup);
-
-    // Studio can override the saved settings when starting or repeating a run.
-    private sealed class StudioSettings : JsonConverter<CallSettings[]>
-    {
-        public override CallSettings[] Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
-        {
-            var calls = JsonSerializer.Deserialize<CallSettings[]>(ref reader, JsonSerializerOptions.Web)!;
-            if (calls.Where((call, index) => InvalidSettings(call, index, calls.Length)).Any())
-                throw new JsonException("業務の途中でデータを初期化または削除できません。");
-            return calls;
-        }
-
-        public override void Write(Utf8JsonWriter writer, CallSettings[] value, JsonSerializerOptions options) =>
-            JsonSerializer.Serialize(writer, value, JsonSerializerOptions.Web);
-    }
+    private static bool InvalidSettings(CallSettings settings, int index, int count) =>
+        (index > 0 && settings.Initialize) || (index < count - 1 && settings.Cleanup);
 
     public static string Goal(string id) => $"{cases[id].Expected}　対応する仕様　{cases[id].Id}";
 
@@ -136,16 +102,16 @@ internal static class Catalog
         params Probe[] checks) =>
         builder.Expect(expected, new Checks(checks).Run);
 
-    public static ConcreteTest Describe(ScenarioPlan<PurchaseSystem> plan, PurchaseBusiness? business)
+    private static ConcreteTest Describe(ScenarioPlan<PurchaseSystem> plan)
     {
         var test = cases[plan.Id];
         return new(plan.Id, test.Id, test.Fingerprint, plan.Calls.Select((call, index) =>
         {
             var feature = call.Feature;
             var target = cases[feature.Id];
-            var input = index == 0 ? null : business!.Sources[index - 1].From;
+            var input = index == 0 ? null : PurchaseBusiness.Sources[plan.Id][index - 1].From;
             JsonElement? values = input != null
-                ? JsonSerializer.SerializeToElement(new { amount = business!.Sources[index - 1].Amount })
+                ? JsonSerializer.SerializeToElement(new { amount = PurchaseBusiness.Sources[plan.Id][index - 1].Amount })
                 : call.Value() is RequestRef request ? JsonSerializer.SerializeToElement(new { number = request.Number, amount = request.Amount }) : null;
             ConcreteDatabase? database = null;
             if (call.VerifyDatabase && feature.Steps.FirstOrDefault(s => s.Database != null) is { } verified)

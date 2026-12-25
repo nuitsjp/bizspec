@@ -3,39 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>bizspec Studio</title>
-  <link rel="icon" href="mark.svg">
-  <link rel="stylesheet" href="studio.css">
-  <link rel="stylesheet" href="flow.css">
-  <link rel="stylesheet" href="database.css">
-  <script defer src="icons.js"></script>
-  <script defer src="api.js"></script>
-  <script defer src="studio.js"></script>
+  <title>テスト | bizspec</title>
+  <link rel="stylesheet" href="run/run.css">
+  <link rel="stylesheet" href="run/flow.css">
+  <link rel="stylesheet" href="run/database.css">
+  <script defer src="run/icons.js"></script>
+  <script defer src="run/api.js"></script>
+  <script defer src="run/history.js"></script>
+  <script defer src="run/run.js"></script>
 </head>
 <body>
-  <header class="appbar">
-    <div class="product"><img src="mark.svg" width="33" height="33" alt="">bizspec</div>
-    <nav aria-label="メイン">
-      <button id="specTab" data-action="spec" aria-current="page"><i data-icon="book"></i>テスト仕様書</button>
-      <button id="historyTab" data-action="history"><i data-icon="history"></i>実行履歴<span id="historyCount"></span></button>
-    </nav>
-    <div class="project"><i data-icon="box"></i><span id="projectTitle"></span></div>
-    <button class="icon help" data-action="help" title="使い方" aria-label="使い方"><i data-icon="help"></i></button>
-  </header>
   <main id="workspace">
-    <aside id="catalog" aria-label="シナリオ一覧">
+    <aside id="catalog" aria-label="テスト一覧">
       <div class="side-heading">
-        <h2>シナリオ</h2><span id="total" class="count"></span>
+        <h2>テスト</h2><span id="total" class="count"></span>
+        <button class="icon help" data-action="help" title="使い方" aria-label="使い方"><i data-icon="help"></i></button>
         <button class="icon" data-action="hide" title="一覧を閉じる" aria-label="一覧を閉じる"><i data-icon="panel"></i></button>
       </div>
       <label class="search"><i data-icon="search"></i>
-        <input type="search" id="search" aria-label="シナリオを検索" placeholder="検索" autocomplete="off">
+        <input type="search" id="search" aria-label="テストを検索" placeholder="検索" autocomplete="off">
         <kbd>/</kbd>
       </label>
       <div id="tree"></div>
-      <button class="configure" data-action="config"><i data-icon="tune"></i>分類設定<i data-icon="right"></i></button>
     </aside>
-    <section class="studio" aria-label="シナリオ詳細">
+    <section class="detail-pane" aria-label="テストの詳細">
       <div class="scenario-top">
         <div class="headline">
           <div class="title-line">
@@ -43,6 +34,7 @@
             <span class="id" id="scenarioId"></span>
             <h1 id="title"></h1>
             <button class="icon" data-action="detail" id="details" title="仕様の詳細" aria-label="仕様の詳細"><i data-icon="info"></i></button>
+            <a class="quiet" id="specLink">仕様書</a>
           </div>
           <div id="result"></div>
           <div id="actions"></div>

@@ -19,7 +19,7 @@ if sys.argv[1] == "generate":
     template = folder / "template.json"
     subprocess.run([*cli, "export-template", model, "-o", template], check=True)
     subprocess.run(["dotnet", "run", "--project", "examples/purchase/tests", "-c", "Release", "--",
-                    template, "project", definitions], check=True)
+                    template, "definitions", definitions], check=True)
     # The standalone seed uses F-07's quote. F-06 supplies its own reason, independently of F-05.
     with tempfile.TemporaryDirectory() as temp:
         changed = Path(temp) / "template.json"
@@ -31,7 +31,7 @@ if sys.argv[1] == "generate":
         next(i for i in reason if i["Transition"] == "return")["Value"] = "different reason"
         changed.write_text(json.dumps(items), encoding="utf-8")
         subprocess.run(["dotnet", "run", "--project", "examples/purchase/tests", "-c", "Release", "--no-build",
-                        "--", changed, "project", output], check=True)
+                        "--", changed, "definitions", output], check=True)
         calls = {t["Id"]: t["Calls"][0] for t in json.loads(output.read_bytes())}
         for feature in ("F-05", "F-06"):
             assert quote["Id"] + "/changed" in calls[feature]["BoundValues"]
