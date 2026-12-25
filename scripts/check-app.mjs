@@ -310,7 +310,7 @@ const choose = (pid, name) => automate(pid, startWindow, `
 const text = (pid, title = startWindow) => automate(pid, title, "foreach ($e in $all) { $e.Current.Name }");
 const click = (pid, title, name) => until(name, () => press(pid, title, name));
 // ファイルを選ぶダイアログに、フルパスを入力して決定する。ファイル名の欄は UI オートメーションで取得できないため、ウィンドウとして探す。
-const pick = (pid, title, file) => until(title, () => execFileSync("powershell", ["-NoProfile", "-Command", `
+const pick = (pid, title, file) => until(title, () => { const out = execFileSync("powershell", ["-NoProfile", "-Command", `
   Add-Type -Namespace Win -Name Picker -MemberDefinition '
 public delegate bool Found(IntPtr h, IntPtr p);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
@@ -319,7 +319,18 @@ public delegate bool Found(IntPtr h, IntPtr p);
 [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, Found f, IntPtr p);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+[DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessage")] public static extern IntPtr Select(IntPtr h, uint m, IntPtr w, IntPtr l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessage")] public static extern IntPtr Read(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder l);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+public static string List(IntPtr dialog) {
+  var all = new System.Text.StringBuilder();
+  EnumChildWindows(dialog, (h, p) => {
+    var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+    if (c.ToString() == "Edit") { var t = new System.Text.StringBuilder(1024); Read(h, 0xD, (IntPtr)1024, t); var q = new System.Text.StringBuilder(64); GetClassName(GetParent(h), q, 64);
+      all.Append("EDIT id=" + GetDlgCtrlID(h) + " visible=" + IsWindowVisible(h) + " parent=" + q + " text=" + t + "; "); }
+    return true; }, IntPtr.Zero);
+  return all.ToString(); }
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 public static IntPtr Name(IntPtr dialog) {
   IntPtr name = IntPtr.Zero;
@@ -333,14 +344,15 @@ public static IntPtr Name(IntPtr dialog) {
     $null = [Win.Picker]::GetWindowThreadProcessId($h, [ref]$owner)
     $name = [Win.Picker]::Name($h)
     if ($owner -eq ${pid} -and $name -ne [IntPtr]::Zero) {
-      # 開いた直後のダイアログは、入力した後から既定のファイル名を書き込むことがある。1秒続けて残るまで入力し直す。
-      for ($kept = 0; $kept -lt 5 -and [Win.Picker]::GetWindowThreadProcessId($name, [ref]$owner); $kept++) {
-        $text = New-Object Text.StringBuilder 1024; $null = [Win.Picker]::Read($name, 0xD, [IntPtr]1024, $text)
-        if ($text.ToString() -ne '${file}') { $null = [Win.Picker]::SendMessage($name, 0xC, [IntPtr]::Zero, '${file}'); $kept = -1 }
-        Start-Sleep -Milliseconds 200
-      }
+      Start-Sleep -Milliseconds 300
+      [Win.Picker]::List($h)
+      # 文字列をまとめて設定すると、保存のダイアログが既定のファイル名を使うことがある。全体を選択し、1文字ずつ入力する。
+      $null = [Win.Picker]::Select($name, 0xB1, [IntPtr]::Zero, [IntPtr](-1))
+      foreach ($c in '${file}'.ToCharArray()) { $null = [Win.Picker]::Select($name, 0x102, [IntPtr][int]$c, [IntPtr]1) }
+      Start-Sleep -Milliseconds 300
+      [Win.Picker]::List($h)
       if ([Win.Picker]::PostMessage($h, 0x111, [IntPtr]1, [IntPtr]::Zero)) { 'done' }; break } }`],
-  { encoding: "utf8", timeout: 30_000 }).includes("done"));
+  { encoding: "utf8", timeout: 30_000 }); if (out.trim()) console.log("PICK", title, out); return out.includes("done"); });
 
 // 2台の PC の代わりに、作業フォルダーが異なるアプリを順に使い、同じ保存先を指定する。
 async function share() {
