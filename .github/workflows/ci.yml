@@ -176,16 +176,34 @@ jobs:
         shell: pwsh
         env:
           CHECK: ${{ matrix.check }}
+          PACKAGE_VERSION: ${{ inputs.version }}
         run: |
           $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
           python scripts/check-windows-tests.py $env:CHECK
-      - name: Cover the target with the app while recording
+      - name: Package the app and extract it
         if: matrix.check == 'packages'
-        timeout-minutes: 6
+        env:
+          PACKAGE_VERSION: ${{ inputs.version || '0.1.0' }}
+        run: python scripts/package-app.py --version $env:PACKAGE_VERSION --output out/packages
+      - name: Run the project built from the packages in the extracted app, covering the target while recording
+        if: matrix.check == 'packages'
+        timeout-minutes: 8
         shell: pwsh
+        env:
+          BIZSPEC_APP: out/app/BizSpec.App/BizSpec.App.exe
         run: |
           $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
-          node scripts/check-app.mjs overlap
+          foreach ($check in 'overlap', 'first') {
+            node scripts/check-app.mjs $check
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Upload tested packages
+        if: matrix.check == 'packages' && inputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages-testing
+          path: out/packages/*
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

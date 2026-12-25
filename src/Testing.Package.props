@@ -9,6 +9,11 @@
     <PackageProjectUrl>https://github.com/nuitsjp/bizspec</PackageProjectUrl>
     <RepositoryUrl>https://github.com/nuitsjp/bizspec</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>bizspec;testing;wpf;specification</PackageTags>
     <PackageOutputPath>$(MSBuildThisFileDirectory)../out/packages</PackageOutputPath>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)BizSpec.Testing/README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 </Project>

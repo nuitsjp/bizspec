@@ -12,19 +12,22 @@ WPF アプリのテストには .NET 10 SDK、PATH 上の FFmpeg、WebView2 ラ�
 
 ## プロジェクトの作成
 
-[CounterTests](../tests/CounterTests) はパッケージだけを参照する最小の例である。パッケージは nuget.org に公開していないので、リポジトリーのルートで作る。
-
-```powershell
-foreach ($project in 'BizSpec.Testing', 'BizSpec.Testing.Wpf', 'BizSpec.Testing.Capture') { dotnet pack "src/$project" -c Release }
-```
+[CounterTests](../tests/CounterTests) はパッケージだけを参照する最小の例である。
 
 1. コンソールアプリを作り、[CounterTests.csproj](../tests/CounterTests/CounterTests.csproj) と同じ設定にする。
-2. [nuget.config](../tests/CounterTests/nuget.config) のように、`out/packages` をパッケージの取得先に加える。
+2. nuget.org から3つのパッケージを加える。バージョンはアプリとそろえる。
+
+   ```powershell
+   foreach ($package in 'BizSpec.Testing', 'BizSpec.Testing.Wpf', 'BizSpec.Testing.Capture') { dotnet add package $package --version 0.1.0-preview.3 }
+   ```
+
 3. 対象アプリを操作するクラスと、起動と終了を行うファクトリーを作る（[CounterSystem.cs](../tests/CounterTests/CounterSystem.cs)）。
 4. `Feature` を継承してシナリオを書く（[CountUp.cs](../tests/CounterTests/CountUp.cs)）。
 5. `Program.cs` から `TestHost.Run` を呼ぶ。
 
 bizspec のモデルと対応させる方法は、[備品購入のテストプロジェクト](../examples/purchase/tests)を参照する。
+
+このリポジトリーの CounterTests は、開発中のライブラリを確かめるために `out/packages` のパッケージを使う。先に `python scripts/check-windows-tests.py packages` を実行すると、パッケージの作成からテストの実行までをまとめて確かめられる。
 
 ## 実行
 
@@ -52,10 +55,10 @@ dotnet run --project tests/CounterTests -c Release -- run C-01 --keep-evidence  
 
 ## アプリからの実行
 
-Windows アプリ（[BizSpec.App](../src/BizSpec.App)）では、仕様書を見ながらテストを実行し、過去の結果と比べられる。
+Windows アプリでは、仕様書を見ながらテストを実行し、過去の結果と比べられる。[リリース](https://github.com/nuitsjp/bizspec/releases)の `bizspec-app-<バージョン>-win-x64.zip` を展開し、モデルとテスト用 exe を指定して起動する。
 
 ```powershell
-src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe examples/purchase/model --tests <テストの exe>
+BizSpec.App\BizSpec.App.exe <モデル> --tests <テストの exe>
 ```
 
 - 仕様書を開くと、対応する具体的なテスト定義を受け取るためにテスト用 exe を起動する。初めて使う exe では、起動する前に場所を表示して確認を求める。
@@ -97,5 +100,7 @@ src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe examples/purchase/mo
 ## 動作確認
 
 `python scripts/check-windows-tests.py purchase` は、備品購入の11件が合格することと、対象アプリに不具合を起こした2件が不合格になり、必要な証跡を残すことを確かめる。先に `python scripts/check-purchase.py generate` を実行しておく。`packages` を指定すると、パッケージを作って CounterTests から使えることを確かめる。CI でも同じ検査を実行する。
+
+`python scripts/package-app.py` は、配布用の ZIP を `out/smoke` に作り、`out/app` に展開する。環境変数 `BIZSPEC_APP` に展開した exe を指定すると、次の検査を配布用のアプリで実行できる。
 
 `node scripts/check-app.mjs` は、アプリの画面を操作して実行、判定、異常終了を確かめる。引数に `share`（共有、比較、削除）、`first`（初回の確認と既定の保存先）、`all`（備品購入の全件）、`models`（bizspec と受注管理）、`overlap`（録画への映り込み）を渡すと、それぞれの検査を行う。

@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- 仕様の閲覧とテストの実行を行う Windows アプリの試作。まだ配布しない。 -->
+  <!-- 仕様の閲覧とテストの実行を行う Windows アプリ。scripts/package-app.py で配布用の ZIP を作る。 -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <Version>0.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

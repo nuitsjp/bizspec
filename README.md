@@ -137,21 +137,36 @@ bizspec 自身と受注管理のテストも、同じアプリで開けます。
 
 ## 別のリポジトリーで使う
 
-[プレビュー版 0.1.0-preview.1](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.1) から、使うファイルと `SHA256SUMS` をダウンロードします。ファイルを置いたディレクトリーでハッシュ値を照合してください。
+[プレビュー版 0.1.0-preview.3](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.3) を、用途に合わせて導入します。
 
-| 環境 | ダウンロードするファイル | 確認方法 |
+| 用途 | 導入するもの | 必要な環境 |
 |---|---|---|
-| Windows x64 | `bizspec-0.1.0-preview.1-win-x64.zip` | PowerShellの `Get-FileHash` でファイルのSHA-256を求め、`SHA256SUMS` の該当行と比較します。 |
-| Linux x64 | `bizspec-0.1.0-preview.1-linux-x64.tar.gz` | `sha256sum --check --ignore-missing SHA256SUMS` で対象のファイルが `OK` になることを確認します。 |
-| .NET 10 SDK | `BizSpec.0.1.0-preview.1.nupkg` | 上記のうち、使用しているOSの方法で確認します。 |
+| モデルの検証と仕様書の書き出し | nuget.org の [BizSpec](https://www.nuget.org/packages/BizSpec)（.NET Tool） | .NET 10 SDK |
+| 同上（.NET SDK を使わない場合） | `bizspec-0.1.0-preview.3-win-x64.zip` または `bizspec-0.1.0-preview.3-linux-x64.tar.gz` | Windows x64、Linux x64 |
+| 仕様書を見ながらのテストの実行と履歴の確認 | `bizspec-app-0.1.0-preview.3-win-x64.zip` | Windows 11 x64、WebView2 ランタイム |
+| WPF アプリのテストの作成 | nuget.org の [BizSpec.Testing](https://www.nuget.org/packages/BizSpec.Testing)、`BizSpec.Testing.Wpf`、`BizSpec.Testing.Capture` | .NET 10 SDK、Windows 11 22H2 以降、FFmpeg |
 
-ZIPまたはtar.gzを展開した場合は、そのディレクトリーで `./bizspec --version` を実行します。`bizspec 0.1.0-preview.1` と表示されたら、次の例の `dotnet bizspec` を実行ファイルのパスに置き換えて使えます。.NET SDKとNode.jsは不要です。
+ダウンロードしたファイルは、同じ場所に置いた `SHA256SUMS` と照合します。Linux では `sha256sum --check --ignore-missing SHA256SUMS` を実行します。Windows では PowerShell の `Get-FileHash` で求めた値を、`SHA256SUMS` の該当行と比べます。
 
-.NET 10 SDKでバージョンを固定する場合は、導入先のリポジトリーに `packages/` を作って `.nupkg` を置き、ルートで次のコマンドを実行します。ツールマニフェストが既にあれば1行目は不要です。
+### アプリ
+
+ZIP を展開し、モデルとテスト用 exe を指定して起動します。.NET の導入は要りません。
+
+```powershell
+BizSpec.App\BizSpec.App.exe spec --tests <テストの exe>
+```
+
+テスト結果は、既定では展開したフォルダーの `Share` に保存されます。新しいバージョンに入れ替えるときは `Share` を残すか、メニューの「結果の保存先…」で別のフォルダーを選んでください。テスト用 exe の作り方とアプリの使い方は、[テストプロジェクトの作り方](docs/test-projects.md)で説明しています。
+
+### CLI
+
+ZIP または tar.gz を展開した場合は、そのディレクトリーで `./bizspec --version` を実行します。`bizspec 0.1.0-preview.3` と表示されたら、次の例の `dotnet bizspec` を実行ファイルのパスに置き換えて使えます。
+
+.NET Tool としてバージョンを固定する場合は、導入先のリポジトリーのルートで次のコマンドを実行します。ツールマニフェストが既にあれば1行目は不要です。
 
 ```bash
 dotnet new tool-manifest
-dotnet tool install BizSpec --source ./packages --version 0.1.0-preview.1
+dotnet tool install BizSpec --version 0.1.0-preview.3
 dotnet bizspec --version
 
 # 最小の論理モデル雛形・JSON Schema・VS Code 設定をまとめて作成する
@@ -172,7 +187,7 @@ dotnet bizspec verify-tests spec --results out/test-results.json
 dotnet bizspec export-schemas -o schemas
 ```
 
-`init` 直後は業務の流れやシナリオが未記入です。まず `validate spec` で構造を確認し、シナリオを記述した後に `validate spec --strict` で未確認の項目を調べます。別の環境でツールを復元するには、同じパッケージを `packages/` に置いて `dotnet tool restore --add-source ./packages` を実行します。
+`init` 直後は業務の流れやシナリオが未記入です。まず `validate spec` で構造を確認し、シナリオを記述した後に `validate spec --strict` で未確認の項目を調べます。別の環境では `dotnet tool restore` でツールを復元します。
 
 `init` は既存のモデルを保持します。設定やスキーマが競合すると書き込みを始めず、該当箇所を知らせます。詳しくは[導入とスキーマ更新](docs/model-validation.md#導入とスキーマ更新)を参照してください。
 

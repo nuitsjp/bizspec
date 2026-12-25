@@ -53,7 +53,8 @@ jobs:
         env:
           PACKAGE_VERSION: ${{ needs.version.outputs.value }}
         run: |
-          sha256sum "BizSpec.$PACKAGE_VERSION.nupkg" \
+          sha256sum BizSpec{,.Testing,.Testing.Wpf,.Testing.Capture}."$PACKAGE_VERSION.nupkg" \
+            "bizspec-app-$PACKAGE_VERSION-win-x64.zip" \
             "bizspec-$PACKAGE_VERSION-win-x64.zip" \
             "bizspec-$PACKAGE_VERSION-linux-x64.tar.gz" > SHA256SUMS
           sha256sum --check SHA256SUMS
@@ -83,13 +84,15 @@ jobs:
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: nuits.jp
-      - name: Publish BizSpec
+      - name: Publish the tool and the test libraries
         env:
           PACKAGE_VERSION: ${{ needs.version.outputs.value }}
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
-          dotnet nuget push "assets/BizSpec.$PACKAGE_VERSION.nupkg" \
-            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          for id in BizSpec.Testing BizSpec.Testing.Wpf BizSpec.Testing.Capture BizSpec; do
+            dotnet nuget push "assets/$id.$PACKAGE_VERSION.nupkg" \
+              --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
 
   publish:
     needs: [version, nuget]

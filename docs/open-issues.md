@@ -56,7 +56,7 @@ ucspec の設計思想は BizSpec に取り込みましたが、既存 ucspec �
 
 ## O-14 実装技術と配布形態
 
-実装は .NET CLI とし、.NET Tool と自己完結バイナリを配布します。外部プロジェクトの導入とスキーマ更新は `init` と `export-schemas` で行います（[ADR-67](decisions.md#adr-67-net-toolbizspecと自己完結バイナリで配布しinitとexport-schemasで外部リポジトリー導入を整える)）。
+実装は .NET CLI とし、.NET Tool と自己完結バイナリを配布します。外部プロジェクトの導入とスキーマ更新は `init` と `export-schemas` で行います（[ADR-67](decisions.md#adr-67-net-toolbizspecと自己完結バイナリで配布しinitとexport-schemasで外部リポジトリー導入を整える)）。テストを実行する Windows アプリは ZIP で、テスト用ライブラリは nuget.org で配布します（[ADR-120](decisions.md#adr-120-windows-アプリを自己完結の-zip-でテスト用ライブラリを-nugetorg-で配布する)）。
 
 ## O-15 名称の重複確認
 
