@@ -1,0 +1,13 @@
+<Window x:Class="CounterApp.ConfirmWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="確認" SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+    FontFamily="Yu Gothic UI" FontSize="16">
+  <StackPanel Margin="24" Width="260">
+    <TextBlock Text="押した回数を 0 に戻しますか？" TextWrapping="Wrap" Margin="0,0,0,20"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="Ok" Content="リセットする" Padding="14,5" IsDefault="True" Click="Accept"/>
+      <Button x:Name="Cancel" Content="キャンセル" Padding="14,5" Margin="10,0,0,0" IsCancel="True"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

@@ -1,0 +1,6 @@
+<Project>
+  <!-- Studio で変えた分類、グループ、実行設定の保存先（テストプロジェクトの bizspec.testing.json）を実行ファイルに埋め込む。 -->
+  <ItemGroup>
+    <AssemblyMetadata Include="BizSpec.Testing.Settings" Value="$(MSBuildProjectDirectory)\bizspec.testing.json" />
+  </ItemGroup>
+</Project>

@@ -1,5 +1,5 @@
 using BizSpec.Cli;
-using SpecRipresa;
+using BizSpec.Testing;
 
 namespace Specifications;
 

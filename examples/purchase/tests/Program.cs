@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using PurchaseTests;
-using SpecRipresa;
+using BizSpec.Testing;
 
 if (args.Length < 1)
 {
@@ -25,7 +25,7 @@ Catalog.ConfigureRecords(record =>
 if (args.Length == 1)
 {
     foreach (var p in plans) Catalog.Describe(p.Plan, p.Business);
-    return SpecRipresaHost.Run([], new PurchaseSystemFactory(), levels);
+    return TestHost.Run([], new PurchaseSystemFactory(), levels);
 }
 if (args is [_, "project", var output])
 {

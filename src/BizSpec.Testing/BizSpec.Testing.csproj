@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Testing.Package.props" />
+  <PropertyGroup>
+    <Description>テスト仕様書を C# で定義する型（機能・業務シナリオ、手順、期待値、DB 照合、実行記録）と、自動モード・伴走モードの実行。</Description>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+</Project>

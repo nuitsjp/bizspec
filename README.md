@@ -7,7 +7,6 @@ bizspecは、業務の流れをYAMLに書き、シナリオで確かめた範囲
 .NET 10 SDK と Node.js 24 を用意し、このリポジトリーのルートで次のコマンドを実行します。
 
 ```bash
-git submodule update --init SpecRipresa
 dotnet run --project tests/Specifications -c Release -- examples/order-management
 dotnet run --project src/BizSpec.Cli -- export-tests examples/order-management -o out/orders.csv
 ```
@@ -77,10 +76,9 @@ JSON と CSV の実テスト結果には実行したテスト仕様を識別す�
 
 ## bizspec と受注管理の具体的なテスト仕様を読む
 
-[テスト定義](tests/Specifications/)の C# には、準備するデータ、操作、期待結果、確認先を記述しています。モデルや定義を編集したら、リポジトリーのルートで該当するコマンドを実行します。SpecRipresa の定義から JSON を作り、全件を厳格検証してから仕様書を書き出します。
+[テスト定義](tests/Specifications/)の C# には、準備するデータ、操作、期待結果、確認先を記述しています。モデルや定義を編集したら、リポジトリーのルートで該当するコマンドを実行します。テスト定義から JSON を作り、全件を厳格検証してから仕様書を書き出します。
 
 ```bash
-git submodule update --init SpecRipresa
 dotnet run --project tests/Specifications -c Release -- spec
 dotnet run --project tests/Specifications -c Release -- examples/order-management
 ```
@@ -110,10 +108,9 @@ dotnet run --project tests/Specifications -c Release -- examples/order-managemen
 
 ## 備品購入で具体的なテスト仕様を確認する
 
-[備品購入のモデル](examples/purchase/model/bizspec.yaml)には業務3件と機能8件のシナリオがあります。Windows でこのリポジトリーのルートから次のコマンドを実行すると、SpecRipresa のテスト定義を読み込み、画面操作の手順と期待値を含む仕様書を作れます。.NET 10 SDK、Node.js 24、Python 3.13 を使います。
+[備品購入のモデル](examples/purchase/model/bizspec.yaml)には業務3件と機能8件のシナリオがあります。Windows でこのリポジトリーのルートから次のコマンドを実行すると、[テスト定義](examples/purchase/tests)を読み込み、画面操作の手順と期待値を含む仕様書を作れます。.NET 10 SDK、Node.js 24、Python 3.13 を使います。
 
 ```powershell
-git submodule update --init SpecRipresa
 npm ci
 dotnet build src/BizSpec.Cli -c Release
 python scripts/check-purchase.py generate
@@ -130,6 +127,8 @@ Studio で実行するには、定義を生成した後で次のコマンドを�
 ```console
 dotnet run --project examples/purchase/tests -c Release -- out/purchase/template.json
 ```
+
+別の WPF アプリのテストを書く手順は、[テストプロジェクトの作り方](docs/test-projects.md)を参照してください。
 
 Studio で実行したテストは、採用する `runs/<日時>-<ID>/record.json` を[結果の一覧](docs/model-validation.md#具体的なテスト仕様と実行記録)に記入して照合します。実行設定を変更した場合は、設定を保存してから定義を生成し直してください。
 
@@ -183,9 +182,6 @@ dotnet bizspec export-schemas -o schemas
 ```bash
 # 必要なツール（.NET / Node.js / Python）の導入
 mise install
-
-# テスト仕様の検証と書き出しに使うサブモジュールの取得
-git submodule update --init SpecRipresa
 
 # bizspec のモデルと具体的なテスト仕様の厳格検証
 mise run spec:validate
@@ -258,3 +254,7 @@ mise run benchmark
 | [法人受注・出荷管理の参考モデル](examples/order-management/bizspec.yaml) | 決定表・並列処理の全体終了・画面入力チェック・複数システムを含む実業務の参考モデル |
 
 文書の中で、決定していない事項には【提案】【未決】と書いています。表記のないものは決定済みです。
+
+## ライセンス
+
+[MIT License](LICENSE) で公開しています。

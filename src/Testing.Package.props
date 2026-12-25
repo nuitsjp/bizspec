@@ -1,0 +1,14 @@
+<Project>
+  <!-- BizSpec.Testing の各パッケージに共通の設定。dotnet pack で out/packages に出力する。 -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0</Version>
+    <Authors>nuitsjp</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/nuitsjp/bizspec</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/nuitsjp/bizspec</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)../out/packages</PackageOutputPath>
+  </PropertyGroup>
+</Project>

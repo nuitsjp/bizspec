@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    BizSpec.Testing を NuGet パッケージから使うテスト仕様書の例。この実行ファイルが Studio とコマンドラインの実行を兼ねる。
+    パッケージは nuget.config の out/packages（dotnet pack の出力先）から取得する。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Product>カウンター</Product>
+    <!-- Friendly のパッケージは .NET Framework 向けのみのため。 -->
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BizSpec.Testing.Studio" Version="0.1.0" />
+    <PackageReference Include="BizSpec.Testing.Wpf" Version="0.1.0" />
+    <PackageReference Include="BizSpec.Testing.Capture" Version="0.1.0" />
+    <!-- テスト対象のアプリを同じ出力フォルダーに置く。 -->
+    <ProjectReference Include="..\CounterApp\CounterApp.csproj" />
+  </ItemGroup>
+</Project>

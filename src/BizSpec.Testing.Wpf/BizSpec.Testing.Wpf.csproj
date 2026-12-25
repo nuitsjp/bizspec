@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Testing.Package.props" />
+  <!-- Friendly のパッケージは .NET Framework 向けのみのため NU1701 を抑止する。対象プロセスにも読み込まれるため依存は MessagePack だけにする。 -->
+  <PropertyGroup>
+    <Description>Friendly で WPF アプリを起動・接続する補助と、.NET 9 以降で必要な MessagePack のシリアライザー。</Description>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Codeer.Friendly.Windows" Version="2.18.0" />
+    <PackageReference Include="RM.Friendly.WPFStandardControls" Version="1.65.0" />
+    <PackageReference Include="MessagePack" Version="3.1.12" />
+  </ItemGroup>
+</Project>

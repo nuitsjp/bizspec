@@ -1,0 +1,50 @@
+// 24 × 24 の線画。ボタンの読み上げには外側のラベルを使う。
+const paths = {
+  skip: "M5 12h14",
+  info: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.3",
+  route: "M4 3h6v5H4zM14 16h6v5h-6zM7 8v9a2 2 0 0 0 2 2h5M16 3h4v5h-4zM7 12h9a2 2 0 0 0 2-2V8",
+  database: "M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0",
+  launch: "M14 4h6v6m0-6L9 15M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5",
+  book: "M12 6C9 4 5 4 2 5v15c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v15",
+  history: "M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2",
+  box: "m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5",
+  help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2.2m0 3h.01",
+  search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5",
+  right: "m9 5 7 7-7 7",
+  down: "m5 9 7 7 7-7",
+  up: "m5 15 7-7 7 7",
+  close: "M6 6l12 12M6 18 18 6",
+  plus: "M4 12h16M12 4v16",
+  panel: "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M9 4v16",
+  tune: "M3 7h9m5 0h4M3 17h4m5 0h9M17 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M12 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0",
+  folder: "M3 7V5a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 9h18",
+  doc: "M5 4a1.5 1.5 0 0 1 1.5-1.5H14l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20ZM14 3v5h5M9 12h6m-6 4h5",
+  list: "M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1",
+  layers: "m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5",
+  monitor: "M4 3h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M12 17v4m-4 0h8",
+  film: "M3 5h18v14H3zM7 5v14M17 5v14M3 10h4m-4 4h4m10-4h4m-4 4h4",
+  download: "M12 3v12M7 10l5 5 5-5M4 15v5h16v-5",
+  expand: "M9 3H3v6m12-6h6v6m0 6v6h-6M3 15v6h6",
+  play: "M6 4.5Q6 3 7.5 4L20 11.2q1.4.8 0 1.6L7.5 20Q6 21 6 19.5Z",
+  pause: "M6 4h3v16H6zm9 0h3v16h-3z",
+  stop: "M5 5h14v14H5z",
+  prev: "M6 5v14M19 5 9 12l10 7z",
+  next: "M18 5v14M5 5l10 7-10 7z",
+  eye: "M2 12Q12-3 22 12 12 27 2 12ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
+  people: "M15 20v-2q0-4-6-4t-6 4v2M12.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4q5 3 0 6m1 4q4 1 4 5",
+  auto: "M6 4h12v4l-6 4-6-4zM6 20h12v-4l-6-4-6 4z",
+  tick: "m4 12 5 5L20 6",
+  check: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6",
+  flag: "M5 21V4c5-4 9 4 15 0v11c-6 4-10-4-15 0",
+  trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+  reset: "M4 11a8 8 0 1 1 2 7M4 5v6h6",
+  time: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l4 2",
+  arrow: "M4 12h16m-6-6 6 6-6 6",
+  back: "M20 12H4m6-6-6 6 6 6",
+  lock: "M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"
+};
+
+function icon(name, size = 17) {
+  const fill = ["play", "pause", "stop", "prev", "next"].includes(name) ? "currentColor" : "none";
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+}

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>bizspec Studio</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="flow.css">
+  <link rel="stylesheet" href="database.css">
+  <script defer src="icons.js"></script>
+  <script defer src="api.js"></script>
+  <script defer src="studio.js"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="product"><img src="mark.svg" width="33" height="33" alt="">bizspec</div>
+    <nav aria-label="メイン">
+      <button id="specTab" data-action="spec" aria-current="page"><i data-icon="book"></i>テスト仕様書</button>
+      <button id="historyTab" data-action="history"><i data-icon="history"></i>実行履歴<span id="historyCount"></span></button>
+    </nav>
+    <div class="project"><i data-icon="box"></i><span id="projectTitle"></span></div>
+    <button class="icon help" data-action="help" title="使い方" aria-label="使い方"><i data-icon="help"></i></button>
+  </header>
+  <main id="workspace">
+    <aside id="catalog" aria-label="シナリオ一覧">
+      <div class="side-heading">
+        <h2>シナリオ</h2><span id="total" class="count"></span>
+        <button class="icon" data-action="hide" title="一覧を閉じる" aria-label="一覧を閉じる"><i data-icon="panel"></i></button>
+      </div>
+      <label class="search"><i data-icon="search"></i>
+        <input type="search" id="search" aria-label="シナリオを検索" placeholder="検索" autocomplete="off">
+        <kbd>/</kbd>
+      </label>
+      <div id="tree"></div>
+      <button class="configure" data-action="config"><i data-icon="tune"></i>分類設定<i data-icon="right"></i></button>
+    </aside>
+    <section class="studio" aria-label="シナリオ詳細">
+      <div class="scenario-top">
+        <div class="headline">
+          <div class="title-line">
+            <button class="icon show-catalog" data-action="show" aria-label="一覧を開く" title="一覧を開く"><i data-icon="panel"></i></button>
+            <span class="id" id="scenarioId"></span>
+            <h1 id="title"></h1>
+            <button class="icon" data-action="detail" id="details" title="仕様の詳細" aria-label="仕様の詳細"><i data-icon="info"></i></button>
+          </div>
+          <div id="result"></div>
+          <div id="actions"></div>
+        </div>
+      </div>
+      <div class="panes">
+        <section class="steps panel" aria-labelledby="stepsTitle">
+          <div class="panel-heading">
+            <h2 id="stepsTitle"><i data-icon="list"></i>テスト手順</h2>
+            <span id="stepCount"></span>
+            <button data-action="groups" class="icon" id="editGroups" aria-label="グループ編集" title="グループ編集"><i data-icon="layers"></i></button>
+            <button id="flowBar" class="quiet flow-link" data-action="flow"></button>
+          </div>
+          <div id="steps"></div>
+          <div id="decision"></div>
+        </section>
+        <section class="viewer panel" id="viewer" aria-labelledby="screenTitle">
+          <div class="panel-heading">
+            <h2 id="screenTitle"><i data-icon="monitor"></i><span id="viewTitle">画面プレビュー</span></h2>
+            <div id="viewModes" class="switch" role="group" aria-label="画面の表示方法">
+              <button data-view="before">操作前</button>
+              <button data-view="after">操作後</button>
+              <button data-view="movie"><i data-icon="film"></i>動画</button>
+            </div>
+          </div>
+          <div class="stage">
+            <div id="frame">
+              <img id="still" alt="">
+              <video id="movie" muted playsinline preload="auto" aria-label="操作動画" hidden></video>
+              <div id="placeholder" class="placeholder"></div>
+            </div>
+          </div>
+          <div id="transport">
+            <div id="timeline">
+              <div id="chapters" aria-hidden="true"></div>
+              <input type="range" id="seek" aria-label="動画の再生位置" min="0" value="0" step="0.01">
+            </div>
+            <div class="controlbar">
+              <button class="icon" data-action="prev" title="前の手順" aria-label="前の手順"><i data-icon="prev"></i></button>
+              <button class="icon" id="play" data-action="play"></button>
+              <button class="icon" data-action="next" title="次の手順" aria-label="次の手順"><i data-icon="next"></i></button>
+              <div class="time"><span id="time"></span> / <span id="duration"></span></div>
+              <div class="spacer"></div>
+              <select id="speed" aria-label="再生速度" title="再生速度">
+                <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option><option value="2">2×</option>
+              </select>
+              <a id="download" class="icon" download title="操作動画を保存" aria-label="操作動画を保存"><i data-icon="download"></i></a>
+              <button class="icon" data-action="expand" aria-label="画面を拡大" title="画面を拡大"><i data-icon="expand"></i></button>
+            </div>
+          </div>
+          <section id="evidence" hidden></section>
+          <section id="database" aria-label="DB照合" hidden></section>
+        </section>
+      </div>
+    </section>
+  </main>
+  <section id="history" hidden aria-label="実行履歴"></section>
+  <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+  <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

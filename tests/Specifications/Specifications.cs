@@ -1,5 +1,5 @@
 using BizSpec.Core.Validation;
-using SpecRipresa;
+using BizSpec.Testing;
 
 namespace Specifications;
 
@@ -54,7 +54,7 @@ internal sealed class Workflow(TestTemplate test, Scenario[] features, Part[] pa
         {
             var part = parts[i];
             var sources = part.Sources.Select(n => calls[n - 1]).ToArray();
-            calls.Add(flow.Call(features[i], SpecRipresa.Prepare.None, false, part.Input, () =>
+            calls.Add(flow.Call(features[i], BizSpec.Testing.Prepare.None, false, part.Input, () =>
                 sources.Length == 0 ? null : string.Join("\n", sources.SelectMany(s => s.Output.Split('\n')).Distinct())));
         }
     }
