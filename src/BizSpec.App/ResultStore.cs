@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BizSpec.Core.Validation;
@@ -139,10 +140,23 @@ internal sealed class ResultStore(string data, string product, UserData user, Te
     }
 
     // 途中で失敗しても壊れた記録が残らないように、record.json から先に消す。
+    // 一覧の読み込みやウイルス対策などがファイルを一時的に開いていると、削除を拒否される。閉じるまで少し待ってやり直す。
     private static void Remove(string run)
     {
-        File.Delete(Path.Combine(run, "record.json"));
-        Directory.Delete(run, recursive: true);
+        const int limitMilliseconds = 1000;
+        var watch = Stopwatch.StartNew();
+        while (Directory.Exists(run))
+        {
+            try
+            {
+                File.Delete(Path.Combine(run, "record.json"));
+                Directory.Delete(run, recursive: true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && watch.ElapsedMilliseconds < limitMilliseconds)
+            {
+                Thread.Sleep(20);
+            }
+        }
     }
 
     // 途中までコピーしたフォルダーを読まれないように、record.json を最後に置く。
