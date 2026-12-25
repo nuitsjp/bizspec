@@ -206,6 +206,6 @@ public sealed class UmlIntegrationTests
             Assert.Equal(0, Run("export-uml", "--help"));
             Assert.Equal(0, Run("render-uml", "--help"));
         }
-        finally { temp.Delete(recursive: true); }
+        finally { TemporaryFolder.Delete(temp.FullName); }
     }
 }

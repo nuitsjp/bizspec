@@ -226,17 +226,16 @@ public sealed class ConcreteResultsTests : IDisposable
     {
         string? supplied = definitions;
         string? failure = null;
-        List<(string Product, string Template)> requests = [];
-        await using var server = new BizSpecDevServer(dir.FullName, results: results, describe: (product, template) =>
+        List<string> requests = [];
+        await using var server = new BizSpecDevServer(dir.FullName, results: results, describe: template =>
         {
-            requests.Add((product, System.Text.Encoding.UTF8.GetString(template)));
+            requests.Add(System.Text.Encoding.UTF8.GetString(template));
             return failure == null ? supplied : throw new InvalidDataException(failure);
         });
         await server.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(server.Url) };
         await WaitFor(client, "実行結果　合格");
-        Assert.Equal("判定", requests[0].Product);
-        Assert.Equal(test.Fingerprint, JsonSerializer.Deserialize<TestTemplate[]>(requests[0].Template)!.Single().Fingerprint);
+        Assert.Equal(test.Fingerprint, JsonSerializer.Deserialize<TestTemplate[]>(requests[0])!.Single().Fingerprint);
 
         failure = "テストを起動できませんでした。";
         server.ReloadAndNotify();
@@ -630,7 +629,7 @@ public sealed class ConcreteResultsTests : IDisposable
             File.WriteAllText(selection, """{"records":[]}""");
             await WaitFor(client, "実行結果　未実行");
         }
-        finally { external.Delete(recursive: true); }
+        finally { TemporaryFolder.Delete(external.FullName); }
     }
 
     [Fact]
@@ -789,5 +788,5 @@ public sealed class ConcreteResultsTests : IDisposable
         Assert.DoesNotContain("38517", html);
     }
 
-    public void Dispose() => dir.Delete(recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(dir.FullName);
 }

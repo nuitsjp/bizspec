@@ -190,7 +190,7 @@ public sealed class CliInitSafetyTests
     private static void DeleteWorkspace(string workspace)
     {
         if (Directory.Exists(workspace))
-            Directory.Delete(workspace, recursive: true);
+            TemporaryFolder.Delete(workspace);
     }
 
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

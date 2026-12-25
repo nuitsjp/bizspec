@@ -126,10 +126,10 @@ Windows のデスクトップで `python scripts/run-purchase.py` を実行す�
 
 ```powershell
 dotnet build bizspec.windows.slnx -c Release
-src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe examples/purchase/model --tests examples/purchase/tests/bin/Release/net10.0-windows10.0.22621.0/PurchaseIntegration.exe
+src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe
 ```
 
-bizspec 自身と受注管理のテストも、同じアプリで開けます。`--tests` には、どちらも `tests/Specifications/bin/Release/net10.0/Specifications.exe` を指定します。
+「セットのファイルを開く…」で `examples/purchase.bizspec` を選びます。bizspec 自身は `bizspec.bizspec`、受注管理は `examples/order-management.bizspec` から開けます。
 
 アプリの使い方と、別の WPF アプリのテストを書く手順は、[テストプロジェクトの作り方](docs/test-projects.md)を参照してください。
 
@@ -137,36 +137,37 @@ bizspec 自身と受注管理のテストも、同じアプリで開けます。
 
 ## 別のリポジトリーで使う
 
-[プレビュー版 0.1.0-preview.3](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.3) を、用途に合わせて導入します。
+[プレビュー版 0.1.0-preview.4](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.4) を、用途に合わせて導入します。
 
 | 用途 | 導入するもの | 必要な環境 |
 |---|---|---|
 | モデルの検証と仕様書の書き出し | nuget.org の [BizSpec](https://www.nuget.org/packages/BizSpec)（.NET Tool） | .NET 10 SDK |
-| 同上（.NET SDK を使わない場合） | `bizspec-0.1.0-preview.3-win-x64.zip` または `bizspec-0.1.0-preview.3-linux-x64.tar.gz` | Windows x64、Linux x64 |
-| 仕様書を見ながらのテストの実行と履歴の確認 | `bizspec-app-0.1.0-preview.3-win-x64.zip` | Windows 11 x64、WebView2 ランタイム |
+| 同上（.NET SDK を使わない場合） | `bizspec-0.1.0-preview.4-win-x64.zip` または `bizspec-0.1.0-preview.4-linux-x64.tar.gz` | Windows x64、Linux x64 |
+| 仕様書を見ながらのテストの実行と履歴の確認 | `bizspec-app-0.1.0-preview.4-win-x64.zip` | Windows 11 x64、WebView2 ランタイム |
 | WPF アプリのテストの作成 | nuget.org の [BizSpec.Testing](https://www.nuget.org/packages/BizSpec.Testing)、`BizSpec.Testing.Wpf`、`BizSpec.Testing.Capture` | .NET 10 SDK、Windows 11 22H2 以降、FFmpeg |
 
 ダウンロードしたファイルは、同じ場所に置いた `SHA256SUMS` と照合します。Linux では `sha256sum --check --ignore-missing SHA256SUMS` を実行します。Windows では PowerShell の `Get-FileHash` で求めた値を、`SHA256SUMS` の該当行と比べます。
 
 ### アプリ
 
-ZIP を展開し、モデルとテスト用 exe を指定して起動します。.NET の導入は要りません。
+ZIP を展開して `BizSpec.App\BizSpec.App.exe` を起動し、仕様とテスト用プログラムのセットを選びます。.NET の導入は要りません。
 
-```powershell
-BizSpec.App\BizSpec.App.exe spec --tests <テストの exe>
-```
+- セットのファイル（`.bizspec`）がある製品では、「セットのファイルを開く…」で選びます。
+- セットのファイルがない製品では、テスト用プログラムをビルドしてから「新しいセット…」で作ります。
 
-テスト結果は、既定では展開したフォルダーの `Share` に保存されます。新しいバージョンに入れ替えるときは `Share` を残すか、メニューの「結果の保存先…」で別のフォルダーを選んでください。テスト用 exe の作り方とアプリの使い方は、[テストプロジェクトの作り方](docs/test-projects.md)で説明しています。
+一度開いたセットは「最近使ったセット」に並びます。
+
+テスト結果は、既定では展開したフォルダーの `Share` に保存されます。新しいバージョンに入れ替えるときは `Share` を残すか、メニューの「結果の保存先…」で、製品ごとに別のフォルダーを選んでください。テスト用 exe の作り方とアプリの使い方は、[テストプロジェクトの作り方](docs/test-projects.md)で説明しています。
 
 ### CLI
 
-ZIP または tar.gz を展開した場合は、そのディレクトリーで `./bizspec --version` を実行します。`bizspec 0.1.0-preview.3` と表示されたら、次の例の `dotnet bizspec` を実行ファイルのパスに置き換えて使えます。
+ZIP または tar.gz を展開した場合は、そのディレクトリーで `./bizspec --version` を実行します。`bizspec 0.1.0-preview.4` と表示されたら、次の例の `dotnet bizspec` を実行ファイルのパスに置き換えて使えます。
 
 .NET Tool としてバージョンを固定する場合は、導入先のリポジトリーのルートで次のコマンドを実行します。ツールマニフェストが既にあれば1行目は不要です。
 
 ```bash
 dotnet new tool-manifest
-dotnet tool install BizSpec --version 0.1.0-preview.3
+dotnet tool install BizSpec --version 0.1.0-preview.4
 dotnet bizspec --version
 
 # 最小の論理モデル雛形・JSON Schema・VS Code 設定をまとめて作成する

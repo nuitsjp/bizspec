@@ -9,7 +9,7 @@ public sealed class BpmnLayoutTests : IDisposable
 {
     private readonly string _root = ManualProcessTests.CreateReviewModel();
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(_root);
 
     private ValidationResult Load(string yaml)
     {

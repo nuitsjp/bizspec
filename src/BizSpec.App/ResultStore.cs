@@ -15,25 +15,36 @@ internal sealed record RunSummary(string Id, string Scenario, string Title, stri
 /// 終了した実行の記録を保存先へ移し、テストごとの最新の記録を手元に写す。
 /// 仕様書は手元の写しから表示するので、保存先に接続できない間も開ける。
 /// </summary>
-/// <param name="folder">コマンドラインで指定した保存先。指定がなければ利用者の設定を使い、設定もなければアプリの直下の Share に保存する。</param>
-internal sealed class ResultStore(string data, string? folder, UserSettings settings, TestDefinitions definitions)
+internal sealed class ResultStore(string data, string product, UserData user, TestDefinitions definitions)
 {
     private readonly Lock gate = new();
     private readonly string runs = Directory.CreateDirectory(Path.Combine(data, "runs")).FullName;
     // 保存した記録は変わらないので、一度読んだ要約を使い回す。
     private readonly ConcurrentDictionary<string, RunSummary> summaries = new();
 
-    public string Folder { get; private set; } = folder ?? settings.Results ?? Path.Combine(AppContext.BaseDirectory, "Share");
+    /// <summary>結果の保存先。同じ製品を開いた別のウィンドウで選び直した場合も、次に使うときから従う。</summary>
+    public string Folder => user.ResultsOf(product);
 
     /// <summary>テストごとの最新の記録の写し。</summary>
     public string Latest { get; } = Directory.CreateDirectory(Path.Combine(data, "latest")).FullName;
 
-    private string Product => Path.Combine(Folder, string.Join('_', definitions.Product.Split(Path.GetInvalidFileNameChars())));
+    private string Product => ProductFolder(user, product);
 
-    public void Choose(string chosen)
+    public void Choose(string chosen) => user.ChooseResults(product, chosen);
+
+    private static string ProductFolder(UserData user, string product) => Path.Combine(user.ResultsOf(product), UserData.NameOf(product));
+
+    /// <summary>手元に残っている、終了した実行の記録。</summary>
+    public static string[] Unsaved(string data) => Path.Combine(data, "runs") is var runs && Directory.Exists(runs)
+        ? [.. Directory.EnumerateDirectories(runs).Where(RecordFolder.HasRecord)] : [];
+
+    /// <summary>手元に残っている記録を、製品の保存先へ移す。</summary>
+    /// <returns>製品の保存先。</returns>
+    public static string Save(string data, UserData user, string product)
     {
-        settings.Results = chosen;
-        Folder = chosen;
+        var target = Directory.CreateDirectory(ProductFolder(user, product)).FullName;
+        foreach (var run in Unsaved(data)) Store(run, target);
+        return target;
     }
 
     /// <returns>最新の記録が変わったか。</returns>
@@ -41,14 +52,13 @@ internal sealed class ResultStore(string data, string? folder, UserSettings sett
     {
         lock (gate)
         {
-            var product = Directory.CreateDirectory(Product).FullName;
-            foreach (var run in Directory.EnumerateDirectories(runs).Where(RecordFolder.HasRecord).ToArray()) Store(run, product);
+            var saved = Save(data, user, product);
 
             bool changed = false;
             foreach (var test in definitions.Tests)
             {
                 var mirror = Directory.CreateDirectory(Path.Combine(Latest, test.Id)).FullName;
-                var latest = RecordFolder.Latest(product, test);
+                var latest = RecordFolder.Latest(saved, test);
                 var target = latest == null ? null : Path.Combine(mirror, Path.GetFileName(latest));
                 if (target != null && !RecordFolder.HasRecord(target))
                 {
@@ -67,7 +77,7 @@ internal sealed class ResultStore(string data, string? folder, UserSettings sett
 
     /// <summary>この製品のすべての記録。新しい順に並べる。保存先に接続できない間は、手元に残っている記録だけを返す。</summary>
     public RunSummary[] History() =>
-        [.. Directory.EnumerateDirectories(runs).Where(RecordFolder.HasRecord).Concat(Stored()).AsParallel().WithDegreeOfParallelism(8).Select(Summarize).OfType<RunSummary>()
+        [.. Unsaved(data).Concat(Stored()).AsParallel().WithDegreeOfParallelism(8).Select(Summarize).OfType<RunSummary>()
             .DistinctBy(r => r.Id).OrderByDescending(r => r.FinishedAt)];
 
     /// <returns>記録の JSON。削除されていれば null。</returns>

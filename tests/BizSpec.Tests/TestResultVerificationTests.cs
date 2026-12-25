@@ -468,7 +468,7 @@ public sealed class TestResultVerificationTests
         }
         finally
         {
-            directory.Delete(recursive: true);
+            TemporaryFolder.Delete(directory.FullName);
         }
     }
 

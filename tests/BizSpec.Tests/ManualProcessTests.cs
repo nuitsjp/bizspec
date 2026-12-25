@@ -133,7 +133,7 @@ public sealed class ManualProcessTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            TemporaryFolder.Delete(root);
         }
     }
 
@@ -190,7 +190,7 @@ public sealed class ManualProcessTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            TemporaryFolder.Delete(root);
         }
     }
 }

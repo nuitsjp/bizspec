@@ -44,6 +44,21 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
     }
 
     /// <summary>
+    /// テストプロジェクトの bizspec.testing.json を変える要求を送る。exe はこのファイルを起動時にだけ読むので、起動し直してから送る。
+    /// 同じ exe を使う別のセットのウィンドウで保存した内容を、古い内容で上書きしないため。
+    /// </summary>
+    public async Task<Reply> SendChange(string path, string? body)
+    {
+        await turn.WaitAsync();
+        try
+        {
+            if (!running) Release();
+            return await Request("POST", path, body);
+        }
+        finally { turn.Release(); }
+    }
+
+    /// <summary>
     /// モデルから作ったひな形を渡して、具体的なテスト定義を受け取る。その後 exe を終了させ、テストを作り直せるようにする。
     /// </summary>
     public async Task<Reply> Describe(byte[] current)
@@ -159,6 +174,11 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
         // 実行記録に残す（BizSpec.Testing の RunEnvironment.AppVersion）。
         info.Environment["BIZSPEC_APP_VERSION"] = typeof(TestProcess).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
         Process process;
+        if (!File.Exists(exe))
+        {
+            pipe.Dispose();
+            throw new InvalidOperationException($"テスト用プログラムがありません。ビルドしてから「結果を更新」を選択してください。\n{exe}");
+        }
         try { process = Process.Start(info)!; }
         catch (Exception error)
         {

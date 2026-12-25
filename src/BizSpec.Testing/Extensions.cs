@@ -22,8 +22,11 @@ public interface IEvidenceRecorder : IDisposable
     /// <summary>録画対象のウィンドウが最小化されていれば元に戻し、戻した画面が届くまで待つ。手順の操作の前に呼ぶ。</summary>
     void Restore();
 
-    /// <summary>指定した時刻（Stopwatch.GetTimestamp）より後の画面が届くまで待つ。</summary>
-    void WaitForChange(long timestamp);
+    /// <summary>
+    /// 指定した時刻（Stopwatch.GetTimestamp）より後の画面が届き、画面の変化が止まるまで待つ。手順の操作の後の画像を撮る前に呼ぶ。
+    /// ready は、手順の CaptureWhen で表示を確かめた後なら true。変化を待たず、確かめた画面が届くまでだけ待つ。
+    /// </summary>
+    void WaitForChange(long timestamp, bool ready);
 
     /// <summary>
     /// 画面の変化が止まるまで待つ。事前処理など、画面の変化を待たずに続けた操作の後、最初の手順の操作前の画像を撮る前に呼ぶ。

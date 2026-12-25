@@ -141,7 +141,7 @@ public sealed class BpmnModelSchemaTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            TemporaryFolder.Delete(root);
         }
     }
 }

@@ -64,7 +64,7 @@ public sealed partial class BizSpecDevServer
             if (_describe == null) ConcreteResults.ForDisplay(result.Analysis!, _definitions, _results);
             else
             {
-                var definitions = _describe(result.Model!.Manifest.Name, JsonSerializer.SerializeToUtf8Bytes(TestTemplate.From(result.Analysis!)));
+                var definitions = _describe(JsonSerializer.SerializeToUtf8Bytes(TestTemplate.From(result.Analysis!)));
                 ConcreteResults.ForDisplay(result.Analysis!, definitions, definitions == null ? null : _results);
             }
             return result;

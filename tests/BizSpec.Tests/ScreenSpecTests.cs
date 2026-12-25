@@ -124,7 +124,7 @@ public sealed class ScreenSpecTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        TemporaryFolder.Delete(_root);
     }
 
     private void Write(string file, string yaml)

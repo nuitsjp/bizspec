@@ -230,7 +230,7 @@ public sealed class PathEvaluationTests
 
     private static void DeleteWorkspace(string root)
     {
-        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        TemporaryFolder.Delete(root);
     }
 
     private static bool HasAdjacentPair(IReadOnlyList<string> path, string first, string second) =>

@@ -1,0 +1,24 @@
+<Window x:Class="BizSpec.App.ConsentWindow" x:ClassModifier="internal" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="テスト用プログラムの確認" Width="720" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Background="White">
+  <Window.Resources>
+    <ResourceDictionary Source="pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Light.xaml" />
+  </Window.Resources>
+  <StackPanel Margin="24,20">
+    <TextBlock Text="テスト用プログラムの確認" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,14" />
+    <ItemsControl x:Name="Items" Focusable="False">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <DockPanel Margin="0,4">
+            <TextBlock Text="{Binding Key}" Width="170" Foreground="#5C5C5C" />
+            <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+          </DockPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock Text="セットを開くと、このテスト用プログラムを起動します。入手元を信頼できる場合だけ開いてください。" TextWrapping="Wrap" Margin="0,14,0,20" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Content="開く" MinWidth="88" Padding="14,6" Click="OnAllow" />
+      <Button x:Name="Cancel" Content="キャンセル" MinWidth="88" Padding="14,6" Margin="8,0,0,0" IsDefault="True" IsCancel="True" Style="{StaticResource AccentButtonStyle}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

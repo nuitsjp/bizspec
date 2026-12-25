@@ -65,6 +65,17 @@ public static class Runner
             }
         }
 
+        void WaitUntilReady(Func<bool> ready)
+        {
+            const int limitSeconds = 10;
+            var watch = Stopwatch.StartNew();
+            while (!ready())
+            {
+                if (watch.Elapsed.TotalSeconds > limitSeconds) throw new TimeoutException($"{limitSeconds}秒待っても、画像を撮る条件（CaptureWhen）を満たしませんでした。");
+                Thread.Sleep(20);
+            }
+        }
+
         Judgment Wait(string target)
         {
             recorder!.Pause();
@@ -101,7 +112,7 @@ public static class Runner
             long operated = Stopwatch.GetTimestamp();
             try { Procedure(r, run, failure); }
             finally { Update(() => r.End = recorder.Seconds); }
-            recorder.WaitForChange(operated);
+            recorder.WaitForChange(operated, ready: false);
             recorder.SaveStill(File(after));
             Update(() => { r.After = Saved(after); r.End = recorder.Seconds; });
         }
@@ -185,7 +196,8 @@ public static class Runner
                 {
                     long operated = Stopwatch.GetTimestamp();
                     step.Do(system);
-                    recorder.WaitForChange(operated);
+                    if (step.Ready != null) WaitUntilReady(() => step.Ready(system));
+                    recorder.WaitForChange(operated, step.Ready != null);
                     recorder.SaveStill(File(after));
                     observations = step.Check(system);
                 }

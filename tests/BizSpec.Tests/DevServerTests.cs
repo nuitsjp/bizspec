@@ -42,7 +42,7 @@ public sealed class DevServerTests : IDisposable
     {
         foreach (var dir in _tempDirs)
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            TemporaryFolder.Delete(dir);
         }
     }
 

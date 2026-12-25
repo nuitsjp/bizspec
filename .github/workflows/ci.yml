@@ -166,7 +166,7 @@ jobs:
           CHECK: ${{ matrix.check }}
         run: |
           $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
-          $checks = $env:CHECK -eq 'app' ? @('', 'share', 'first') : @('all', 'models')
+          $checks = $env:CHECK -eq 'app' ? @('', 'share', 'first', 'sets') : @('all', 'models')
           foreach ($check in $checks) {
             node scripts/check-app.mjs $check
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -210,6 +210,6 @@ jobs:
           name: windows-tests-${{ matrix.check }}
           path: |
             out/windows-tests/*/runs/
-            out/app-tests/*/runs/
+            out/app-tests/*/sets/*/runs/
             out/app-tests/*/results/
             out/app-tests/*.png
