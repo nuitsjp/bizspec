@@ -42,7 +42,7 @@ public sealed class CoverageReviewTests : IDisposable
         return JsonSerializer.Deserialize<JsonElement>(result.Text);
     }
 
-    public void Dispose() => _dir.Delete(true);
+    public void Dispose() => TemporaryFolder.Delete(_dir.FullName);
 
     [Fact]
     public void EmptyModelIsNotAPassingTestSuiteAndInvalidJsonReportIncludesDiagnostics()

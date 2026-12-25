@@ -27,6 +27,7 @@ public sealed class CountUp : Feature<CounterSystem, None, int>
         });
         s.Step("リセットを始める", "「リセット」を押す。")
          .Do(x => x.Reset())
+         .CaptureWhen(x => x.ConfirmationShown)
          .Expect("確認ダイアログが開き、押した回数は 2 のまま。", x => [
              Expect.True("確認ダイアログ", x.Confirming),
              Expect.Equal("押した回数", 2, x.Count)]);

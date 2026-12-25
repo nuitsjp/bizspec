@@ -186,7 +186,7 @@ public sealed class SchemaTests
             Assert.Null(model);
             Assert.Contains(diagnostics, d => d.FilePath == "bizspec.yaml" && d.Element == "/schema_version");
         }
-        finally { Directory.Delete(root, true); }
+        finally { TemporaryFolder.Delete(root); }
     }
 
     [Fact]

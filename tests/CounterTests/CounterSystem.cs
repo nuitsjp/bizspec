@@ -22,6 +22,9 @@ public sealed class CounterSystem(FriendlyApp app)
     /// <summary>確認ダイアログが開いているか。</summary>
     public bool Confirming => !((AppVar)Dialog).IsNull;
 
+    /// <summary>確認ダイアログの中身が表示されているか。</summary>
+    public bool ConfirmationShown => (bool)Dialog.Ok.IsVisible;
+
     /// <summary>「リセット」を押し、確認ダイアログが開くまで待つ。ダイアログはモーダルのため、押す操作は非同期にする。</summary>
     public void Reset()
     {

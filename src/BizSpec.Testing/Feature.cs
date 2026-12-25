@@ -236,7 +236,7 @@ public sealed record FeaturePlan<TSystem>(
             {
                 Number = s.Number, Title = s.Title, Action = s.Action,
                 Group = string.IsNullOrWhiteSpace(groups[i]) ? null : groups[i],
-                Expected = s.Expected, Do = s.Do, Check = s.Check, Database = s.Database
+                Expected = s.Expected, Do = s.Do, Ready = s.Ready, Check = s.Check, Database = s.Database
             })]
         };
     }
@@ -271,6 +271,8 @@ public sealed class Step<TSystem>
     public string? Group { get; init; }
     public string Expected { get; internal set; } = "";
     public Action<TSystem> Do { get; internal set; } = _ => { };
+    /// <summary>操作後の画像を撮ってよいか。null なら、画面の変化が止まったときに撮る。</summary>
+    public Func<TSystem, bool>? Ready { get; internal set; }
     public Func<TSystem, Observation[]> Check { get; internal set; } = _ => [];
     public DatabaseVerification<TSystem>? Database { get; internal set; }
 }
@@ -301,6 +303,16 @@ public sealed class StepBuilder<TSystem>(Step<TSystem> step)
     public StepBuilder<TSystem> Do(Action<TSystem> action)
     {
         step.Do = action;
+        return this;
+    }
+
+    /// <summary>
+    /// 操作の後、条件を満たしてから画像を撮り、期待値を確かめる。読み込みに時間がかかる画面など、表示が遅れて変わる手順に付ける。
+    /// 10秒以内に満たさなければ、この手順を不合格にする。
+    /// </summary>
+    public StepBuilder<TSystem> CaptureWhen(Func<TSystem, bool> ready)
+    {
+        step.Ready = ready;
         return this;
     }
 

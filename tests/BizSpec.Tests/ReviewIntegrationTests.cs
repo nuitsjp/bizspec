@@ -28,7 +28,7 @@ public sealed class ReviewIntegrationTests : IDisposable
         }
     }
 
-    public void Dispose() => _work.Delete(recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(_work.FullName);
 
     private string Export(string model, string baseline, params string[] options)
     {

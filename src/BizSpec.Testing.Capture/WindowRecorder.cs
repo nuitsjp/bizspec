@@ -47,6 +47,8 @@ public sealed class WindowRecorder : IEvidenceRecorder
     private byte[]? latest;
     private Picture? still;
     private long latestTicks;
+    // ウィンドウが増えたことに最後に気付いた時刻。書き込みスレッドが先に見つけることもある。
+    private long opened;
     private long frames;
     private volatile bool paused, stopping;
 
@@ -86,39 +88,39 @@ public sealed class WindowRecorder : IEvidenceRecorder
         long restored = Stopwatch.GetTimestamp();
         const int restore = 9;
         ShowWindow(window, restore);
-        WaitForChange(restored);
+        WaitForChange(restored, ready: false);
     }
 
-    // 操作の後、画面の変化を反映したフレームが届くまで待つ。変化がなければ上限で打ち切る。
-    // 操作で開いたダイアログを取りこぼさないよう、ウィンドウを調べ直し、新しいウィンドウは最初のフレームまで待つ。
-    public void WaitForChange(long ticks)
+    // 操作の後、画面の変化を反映したフレームが届き、描画が止まるまで待つ。変化がなければ上限で打ち切る。
+    // 操作で開いたダイアログを取りこぼさないよう、ウィンドウを調べ直し、録画を始めたウィンドウは最初のフレームまで待つ。
+    public void WaitForChange(long ticks, bool ready)
     {
         const int limitMilliseconds = 1000;
         var watch = Stopwatch.StartNew();
-        while (Interlocked.Read(ref latestTicks) <= ticks && watch.ElapsedMilliseconds < limitMilliseconds) Thread.Sleep(10);
-        long discovered = Stopwatch.GetTimestamp();
-        if (Discover())
+        while (!ready && Interlocked.Read(ref latestTicks) <= ticks && watch.ElapsedMilliseconds < limitMilliseconds) Thread.Sleep(10);
+        Discover();
+        watch.Restart();
+        while (watch.ElapsedMilliseconds < limitMilliseconds)
         {
-            watch.Restart();
-            while (watch.ElapsedMilliseconds < limitMilliseconds)
-            {
-                lock (gate)
-                    if (others.Values.All(c => c.Frame != null) && (cropped.Count == 0 || monitor?.Arrived > discovered)) break;
-                Thread.Sleep(10);
-            }
+            lock (gate)
+                if (others.Values.All(c => c.Frame != null) && (cropped.Count == 0 || monitor?.Arrived > opened)) break;
+            Thread.Sleep(10);
         }
-        Thread.Sleep(1000 / Fps * 2);   // 書き込みスレッドがそのフレームを動画に書くまで
+        // 開いたウィンドウの最初のフレームは中身を描く前のことがあるため、長めに待つ。表示を確かめた後なら要らない。
+        bool drawing = !ready && Interlocked.Read(ref opened) > ticks;
+        WaitForQuiet(drawing ? 300 : 100, limitMilliseconds);
     }
 
-    // 呼び出してから一定の時間、新しいフレームが届かなければ止まったとみなす。描画待ちのフレームはこの時間内に届く。
-    public void Settle()
+    public void Settle() => WaitForQuiet(300, 3000);
+
+    // 呼び出してから quietMilliseconds の間、新しいフレームが届かなければ止まったとみなす。
+    // 書き込みスレッドが最後のフレームを動画に書けるよう、2フレーム分（100ミリ秒）以上にする。
+    private void WaitForQuiet(int quietMilliseconds, int limitMilliseconds)
     {
-        const int quietMilliseconds = 200, limitMilliseconds = 3000;
         long start = Stopwatch.GetTimestamp(), quiet = Stopwatch.Frequency * quietMilliseconds / 1000;
         var watch = Stopwatch.StartNew();
         while (Stopwatch.GetTimestamp() - Math.Max(Interlocked.Read(ref latestTicks), start) < quiet && watch.ElapsedMilliseconds < limitMilliseconds)
             Thread.Sleep(10);
-        Thread.Sleep(1000 / Fps * 2);   // 書き込みスレッドがそのフレームを動画に書くまで
     }
 
     public void SaveStill(string path)
@@ -135,11 +137,12 @@ public sealed class WindowRecorder : IEvidenceRecorder
         png.Save(file);
     }
 
-    /// <summary>同じプロセスの表示中のウィンドウを調べ、録画を始めたり終えたりする。ウィンドウが増えたら true。</summary>
-    private bool Discover()
+    /// <summary>同じプロセスの表示中のウィンドウを調べ、録画を始めたり終えたりする。</summary>
+    private void Discover()
     {
         lock (discovery)
         {
+            long now = Stopwatch.GetTimestamp();
             var found = new List<IntPtr>();
             EnumWindows((handle, _) =>
             {
@@ -178,12 +181,12 @@ public sealed class WindowRecorder : IEvidenceRecorder
                 if (cropped.Count == 0 && monitor != null) (ended, monitor) = (monitor, null);
                 reordered = !order.SequenceEqual(found);
                 order = found;
+                if (captures.Count > 0 || crops.Count > 0) Interlocked.Exchange(ref opened, now);
             }
             foreach (var c in captures) c.Start();
             started?.Start();
             ended?.Dispose();
             if (closed.Count > 0 || uncropped || reordered) Compose();
-            return captures.Count > 0 || crops.Count > 0;
         }
     }
 

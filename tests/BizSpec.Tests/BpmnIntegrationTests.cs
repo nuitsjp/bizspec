@@ -33,7 +33,7 @@ public sealed class BpmnIntegrationTests : IDisposable
     {
         _stdout.Dispose();
         _stderr.Dispose();
-        Directory.Delete(_root, recursive: true);
+        TemporaryFolder.Delete(_root);
     }
 
     [Theory]

@@ -60,7 +60,7 @@ public sealed class CliDistributionTests
         finally
         {
             if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, recursive: true);
+                TemporaryFolder.Delete(tempDir);
         }
     }
 
@@ -89,7 +89,7 @@ public sealed class CliDistributionTests
         }
         finally
         {
-            directory.Delete(recursive: true);
+            TemporaryFolder.Delete(directory.FullName);
         }
     }
 
@@ -144,7 +144,7 @@ public sealed class CliDistributionTests
         finally
         {
             if (Directory.Exists(workspaceDir))
-                Directory.Delete(workspaceDir, recursive: true);
+                TemporaryFolder.Delete(workspaceDir);
         }
     }
 
@@ -180,7 +180,7 @@ public sealed class CliDistributionTests
         finally
         {
             if (Directory.Exists(workspaceDir))
-                Directory.Delete(workspaceDir, recursive: true);
+                TemporaryFolder.Delete(workspaceDir);
         }
     }
 }

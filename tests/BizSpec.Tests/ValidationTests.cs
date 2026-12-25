@@ -19,7 +19,7 @@ public sealed class ValidationTests : IDisposable
     {
         foreach (var dir in _tempDirs)
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            TemporaryFolder.Delete(dir);
         }
     }
 

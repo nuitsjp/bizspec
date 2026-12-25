@@ -18,7 +18,7 @@ public sealed class YamlPatcherTests : IDisposable
     {
         foreach (var dir in _tempDirs)
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            TemporaryFolder.Delete(dir);
         }
     }
 

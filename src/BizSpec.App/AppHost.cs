@@ -12,7 +12,8 @@ namespace BizSpec.App;
 internal sealed class AppHost(TestProcess test, TestDefinitions definitions, ResultStore store,
     Func<IReadOnlyDictionary<string, TestLocation>> locations, Func<bool, string?> update)
 {
-    public const string Cookie = "bizspec-app";
+    /// <summary>Cookie の名前。Cookie はポートでは分かれないので、同時に開いた別のセットの合言葉を上書きしないように名前を分ける。</summary>
+    public static string CookieOf(int port) => "bizspec-app-" + port;
 
     /// <summary>起動ごとに作る合言葉。アプリの画面だけが Cookie で送る。</summary>
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -30,7 +31,7 @@ internal sealed class AppHost(TestProcess test, TestDefinitions definitions, Res
         var expected = Encoding.UTF8.GetBytes(Token);
         app.Use(async (context, next) =>
         {
-            var actual = Encoding.UTF8.GetBytes(context.Request.Cookies[Cookie] ?? "");
+            var actual = Encoding.UTF8.GetBytes(context.Request.Cookies[CookieOf(context.Connection.LocalPort)] ?? "");
             if (CryptographicOperations.FixedTimeEquals(actual, expected)) await next();
             else context.Response.StatusCode = StatusCodes.Status403Forbidden;
         });
@@ -46,7 +47,12 @@ internal sealed class AppHost(TestProcess test, TestDefinitions definitions, Res
         {
             using var reader = new StreamReader(request.Body, Encoding.UTF8);
             var body = await reader.ReadToEndAsync();
-            var reply = path == "runs" ? await test.Start(body) : await test.Send("POST", path, body);
+            var reply = path switch
+            {
+                "runs" => await test.Start(body),
+                "settings" or "groups" => await test.SendChange(path, body),
+                _ => await test.Send("POST", path, body)
+            };
             // 実行設定はテスト定義に含まれるので、仕様書にも反映する。
             if (path == "settings" && reply.Status == 200) await Task.Run(() => update(true));
             return Answer(reply);

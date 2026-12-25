@@ -17,7 +17,7 @@ public sealed class SaveSafetyTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "business/actors.yaml"), "actors: []\n");
         File.WriteAllText(Path.Combine(_root, "business/objects.yaml"), "objects: []\n");
     }
-    public void Dispose() => Directory.Delete(_root, true);
+    public void Dispose() => TemporaryFolder.Delete(_root);
 
     [Fact]
     public void TextSaveRejectsInvalidAndStaleRequestsWithoutChangingSource()
@@ -37,6 +37,20 @@ public sealed class SaveSafetyTests : IDisposable
         Assert.Equal(after, File.ReadAllText(path));
         Assert.False(patcher.ApplyEdit(_root, new("bizspec.yaml", ["name"], "no version")).Success);
         Assert.Equal(after, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task SaveWaitsForAProgramThatBrieflyOpensTheFile()
+    {
+        var path = Path.Combine(_root, "bizspec.yaml");
+        var version = FileRevision.Read(path);
+        // 削除を許さない共有で開いている間、Windows では置き換えを拒否される。
+        var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var closing = Task.Run(async () => { await Task.Delay(200); reader.Dispose(); });
+        var result = new YamlTextPatcher().ApplyEdit(_root, new("bizspec.yaml", ["name"], "changed", version));
+        await closing;
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Contains("changed", File.ReadAllText(path));
     }
 
     [Fact]

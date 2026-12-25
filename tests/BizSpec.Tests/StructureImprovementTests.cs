@@ -14,7 +14,7 @@ public sealed class StructureImprovementTests : IDisposable
     {
         foreach (var root in _temporaryRoots)
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            TemporaryFolder.Delete(root);
         }
     }
 

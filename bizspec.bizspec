@@ -1,0 +1,4 @@
+{
+  "model": "spec",
+  "tests": "tests/Specifications/bin/Release/net10.0/Specifications.exe"
+}

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -55,11 +56,23 @@ public static class FileRevision
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 File.WriteAllText(temporary, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: emitBom));
 
-                if (ReadVersionAndBom(path).Version != expectedVersion)
-                    return ("保存の途中で、ほかの場所から仕様が変更されました。最新の内容に更新するので、確かめてからやり直してください。", true, null);
-
-                File.Move(temporary, path, overwrite: true);
-                return (null, false, Hash(text));
+                // ウイルス対策ソフトなどが置き換え先を一時的に開いていると、置き換えを拒否される。閉じるまで少し待ってやり直す。
+                const int limitMilliseconds = 1000;
+                var watch = Stopwatch.StartNew();
+                while (true)
+                {
+                    if (ReadVersionAndBom(path).Version != expectedVersion)
+                        return ("保存の途中で、ほかの場所から仕様が変更されました。最新の内容に更新するので、確かめてからやり直してください。", true, null);
+                    try
+                    {
+                        File.Move(temporary, path, overwrite: true);
+                        return (null, false, Hash(text));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.ElapsedMilliseconds < limitMilliseconds)
+                    {
+                        Thread.Sleep(20);
+                    }
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

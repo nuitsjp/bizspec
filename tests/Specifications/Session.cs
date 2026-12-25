@@ -90,7 +90,7 @@ internal sealed class Session : IEvidenceRecorder
     public void Pause() { }
     public void Resume() { }
     public void Restore() { }
-    public void WaitForChange(long timestamp) { }
+    public void WaitForChange(long timestamp, bool ready) { }
     public void Settle() { }
     public void SaveStill(string path) { }
     public void Stop() { }

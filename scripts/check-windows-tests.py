@@ -61,8 +61,14 @@ def packages():
                    env={**os.environ, "NUGET_PACKAGES": cache})
     command = [root / f"tests/CounterTests/{framework}/CounterTests.exe"]
     run(command, "C-01", 0)
-    _, files = run(command, "C-01", 1, COUNTERAPP_DEFECT="reset")
-    assert "03-after.png" in files, files
+    # The dialog draws its content late. Its image must match the one taken without the delay.
+    sizes = []
+    for delay in ({}, {"COUNTERAPP_DELAY": "700"}):
+        _, files = run(command, "C-01", 1, COUNTERAPP_DEFECT="reset", **delay)
+        assert "03-after.png" in files, files
+        latest = max(work.glob("C-01-*/runs/*/03-after.png"), key=lambda file: file.stat().st_mtime)
+        sizes.append(latest.stat().st_size)
+    assert sizes[1] > sizes[0] * 0.8, f"The dialog was captured before its content appeared: {sizes}"
 
 
 checks = {"purchase": purchase, "packages": packages}

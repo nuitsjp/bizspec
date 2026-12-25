@@ -37,7 +37,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     private readonly string? _definitions;
     private readonly string? _results;
     private readonly Action<WebApplication>? _extend;
-    private readonly Func<string, byte[], string?>? _describe;
+    private readonly Func<byte[], string?>? _describe;
     private readonly List<FileSystemWatcher> _testWatchers = [];
     private HashSet<string> _testWatchTargets = [];
     private readonly YamlTextPatcher _patcher = new();
@@ -70,12 +70,12 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     public string Url { get; private set; } = "";
 
     /// <param name="describe">
-    /// 製品名とテストのひな形を受け取り、具体的なテスト定義のファイルを返す。指定すると <paramref name="definitions"/> の代わりに使い、
+    /// テストのひな形を受け取り、具体的なテスト定義のファイルを返す。指定すると <paramref name="definitions"/> の代わりに使い、
     /// テストを読み込めないときも警告を付けて仕様書を表示する。定義と結果の変更は監視しないので、<see cref="ReloadAndNotify"/> で知らせる。
     /// </param>
     /// <param name="testPage">具体的なテスト仕様から開く実行画面のアドレス。後ろにテスト ID を付ける。</param>
     public BizSpecDevServer(string modelDir, bool primePaths = false, string? definitions = null, string? results = null,
-        Action<WebApplication>? extend = null, Func<string, byte[], string?>? describe = null, string? testPage = null)
+        Action<WebApplication>? extend = null, Func<byte[], string?>? describe = null, string? testPage = null)
     {
         _standard = new(false, testPage);
         _extended = new(true, testPage);

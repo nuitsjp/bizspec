@@ -72,7 +72,7 @@ public sealed class ConformanceTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            TemporaryFolder.Delete(root);
         }
     }
 
@@ -313,7 +313,7 @@ public sealed class ConformanceTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            TemporaryFolder.Delete(root);
         }
     }
 
@@ -455,7 +455,7 @@ public sealed class ConformanceTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            TemporaryFolder.Delete(root);
         }
     }
 
