@@ -33,6 +33,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
     private readonly bool _primePaths;
     private readonly string? _definitions;
     private readonly string? _results;
+    private readonly Action<WebApplication>? _extend;
     private readonly List<FileSystemWatcher> _testWatchers = [];
     private HashSet<string> _testWatchTargets = [];
     private readonly YamlTextPatcher _patcher = new();
@@ -64,8 +65,10 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
 
     public string Url { get; private set; } = "";
 
-    public BizSpecDevServer(string modelDir, bool primePaths = false, string? definitions = null, string? results = null)
+    public BizSpecDevServer(string modelDir, bool primePaths = false, string? definitions = null, string? results = null,
+        Action<WebApplication>? extend = null)
     {
+        _extend = extend;
         _primePaths = primePaths;
         _modelDir = Path.GetFullPath(modelDir);
         _definitions = definitions == null ? null : Path.GetFullPath(definitions);
@@ -127,6 +130,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
             }
             await next();
         });
+        _extend?.Invoke(app);
 
         PageCache Mode(HttpRequest request) =>
             _primePaths || request.Query["prime-paths"] == "1" ? _extended : _standard;

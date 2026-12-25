@@ -9,6 +9,7 @@ namespace BizSpec.Testing;
 ///   run &lt;ID&gt; [--mode auto] [--keep-evidence] : 無人実行する。終了コードは 0（合格）、1（不合格）、2（中断・実行エラー）。
 ///                         --keep-evidence を付けると、合格した呼び出しの画像と動画も残す
 ///   project &lt;ファイル&gt;   : Studio が表示する仕様書（分類、手順、実行設定と、それぞれの既定値）を JSON で書き出す
+///   connect &lt;パイプ名&gt;  : アプリから起動されたときに、画面からの要求をパイプで受け取る
 /// いずれも bizspec.testing.json の分類、グループ、実行設定を使う。
 /// 実行記録はカレントフォルダーの runs に保存する。
 /// </summary>
@@ -57,6 +58,7 @@ public static class TestHost
             return 0;
         }
         Directory.CreateDirectory(runs);
+        if (args is ["connect", var pipe, ..]) return Connection.Serve(studio, title, pipe);
         HideOwnConsole();
         // WPF のウィンドウは STA のスレッドで動かす。テストプロジェクトの Main は STA とは限らない。
         var ui = new Thread(() => new System.Windows.Application().Run(new StudioWindow(title, runs, studio)));
