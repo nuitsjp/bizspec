@@ -130,7 +130,7 @@ dotnet run --project examples/purchase/tests -c Release -- out/purchase/template
 
 別の WPF アプリのテストを書く手順は、[テストプロジェクトの作り方](docs/test-projects.md)を参照してください。
 
-Studio で実行したテストは、採用する `runs/<日時>-<ID>/record.json` を[結果の一覧](docs/model-validation.md#具体的なテスト仕様と実行記録)に記入して照合します。実行設定を変更した場合は、設定を保存してから定義を生成し直してください。
+Studio で実行したテストは、採用する `runs/<開始日時>-<乱数>-<シナリオID>/record.json` を[結果の一覧](docs/model-validation.md#具体的なテスト仕様と実行記録)に記入して照合します。実行設定を変更した場合は、設定を保存してから定義を生成し直してください。
 
 具体化の対象は全シナリオです。`validate` は `--definitions` で指定した JSON に具体的なテストがないケースと、必要な確認が欠けたケースを警告します。`--strict` では1件でも不足すれば終了コード1を返します。定義ファイルを指定しなかった場合は、対応を確認できないため全件を「未作成」と表示します。
 

@@ -1,7 +1,7 @@
 namespace BizSpec.Testing;
 
 /// <summary>
-/// 実行記録。runs/&lt;開始日時&gt;-&lt;シナリオID&gt;/record.json に保存する。
+/// 実行記録。runs/&lt;開始日時&gt;-&lt;乱数&gt;-&lt;シナリオID&gt;/record.json に保存する。
 /// 未実行の記録（Status が null）は仕様書の表示にも使う。機能の単独実行は呼び出し1件の記録になる。
 /// </summary>
 public sealed class RunRecord
@@ -20,6 +20,7 @@ public sealed class RunRecord
     public string? Status { get; set; }
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
+    public RunEnvironment? Environment { get; set; }
 
     /// <summary>後続に進めなくなった理由。</summary>
     public string? Failure { get; set; }

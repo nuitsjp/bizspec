@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -27,7 +28,9 @@ public static class Runner
         record.Mode = mode;
         record.Status = "実行中";
         record.StartedAt = DateTimeOffset.Now;
-        record.Id = $"{record.StartedAt:yyyyMMdd-HHmmss}-{plan.Id}";
+        record.Environment = RunEnvironment.Current();
+        // 複数の PC で同時に始めた実行も区別できるように、乱数を加える。
+        record.Id = $"{record.StartedAt:yyyyMMdd-HHmmss}-{RandomNumberGenerator.GetHexString(8, lowercase: true)}-{plan.Id}";
         Directory.CreateDirectory(System.IO.Path.Combine(runs, record.Id));
         return record;
     }

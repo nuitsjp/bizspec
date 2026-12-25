@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -39,7 +40,7 @@ def check(model, count, *args):
                 for path in json.loads(selection.read_bytes())["records"]]
         assert len(runs) == 21 and all(run["status"] == "合格" for run in runs)
         report = (selection.parent / "report.html").read_text(encoding="utf-8")
-        assert report.count("<p>実行結果　合格</p>") == 21
+        assert len(re.findall("<p>実行結果　合格　[^<]+　自動モード</p>", report)) == 21
         assert report.count("<p>実行結果　未実行</p>") == 41
         # Only the CLI cases ran. A complete pass here would incorrectly certify manual cases.
         verify = subprocess.run([*cli, "verify-tests", model, "--definitions", definitions, "--results", selection],

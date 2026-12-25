@@ -1,0 +1,25 @@
+<Project>
+  <!--
+    ビルドしたコミットと、未コミットの変更の有無を、テスト用の実行ファイルに埋め込む。実行記録に残す。
+    実行時に調べると、ビルド後に進んだコミットを記録してしまう。Git で管理していなければ何も埋め込まない。
+  -->
+  <Target Name="BizSpecTestingSource" BeforeTargets="GetAssemblyAttributes">
+    <Exec Command="git rev-parse HEAD" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_BizSpecGitExit" />
+      <Output TaskParameter="ConsoleOutput" PropertyName="_BizSpecCommit" />
+    </Exec>
+    <Exec Command="git status --porcelain" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" Condition="'$(_BizSpecGitExit)' == '0'">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_BizSpecChanges" />
+    </Exec>
+    <PropertyGroup>
+      <_BizSpecModified>false</_BizSpecModified>
+      <_BizSpecModified Condition="'$(_BizSpecChanges)' != ''">true</_BizSpecModified>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_BizSpecGitExit)' == '0'">
+      <AssemblyMetadata Include="BizSpec.Testing.Commit" Value="$(_BizSpecCommit)" />
+      <AssemblyMetadata Include="BizSpec.Testing.Modified" Value="$(_BizSpecModified)" />
+    </ItemGroup>
+  </Target>
+</Project>

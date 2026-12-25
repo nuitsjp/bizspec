@@ -3,13 +3,21 @@ using System.Text.Json;
 namespace BizSpec.Core.Validation;
 
 internal sealed record MeasuredStep(string Status, string[] Observations, string? Before, string? After, string? Video, double? Start);
-internal sealed record MeasuredTest(string Status, MeasuredStep[] Steps);
+internal sealed record MeasuredProcedure(string Kind, string Title, string Status, string[] Observations);
+internal sealed record MeasuredDatabase(string Title, int AfterStep, string Status, string? Judgment, DatabaseTable[] Tables);
+internal sealed record DatabaseTable(string Name, string KeyName, Dictionary<string, string> Columns, DatabaseRow[] Rows, int Differences);
+internal sealed record DatabaseRow(string Key, string[] Changed, Dictionary<string, string?>? Expected, Dictionary<string, string?>? Actual);
+internal sealed record MeasuredCall(string[] Handoff, MeasuredProcedure[] Before, MeasuredStep[] Steps, MeasuredDatabase? Database,
+    MeasuredProcedure[] After);
+/// <summary>Calls は、指紋が現在の仕様と違う記録（再確認）では空にする。</summary>
+internal sealed record MeasuredTest(string Status, string? Mode, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt,
+    string? Failure, MeasuredCall[] Calls);
 
 internal static class ConcreteResults
 {
     private sealed record Selection(string[] Records, string[]? Files);
     private sealed record Run(string Scenario, string CaseId, string Fingerprint, string DefinitionFingerprint,
-        string Status, Call[] Calls, string? Movie, string? Mode, string? Failure);
+        string Status, Call[] Calls, string? Movie, string? Mode, string? Failure, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt);
     private sealed record Call(string Scenario, string CaseId, string Fingerprint, string? Status, Step[] Steps,
         Procedure[] Setups, Procedure[] Before, Procedure[] After, Database? Database, Settings? Settings,
         JsonElement? Input, JsonElement? Output, string? Movie, double? Start);
@@ -19,12 +27,18 @@ internal static class ConcreteResults
     private sealed record Database(string? Status, Judgment? Judgment, JsonElement? Comparison, string Title, int AfterStep);
     private sealed record Step(string? Status, Observation[]? Observations, string? After, double? Start,
         Judgment? Judgment, string Title, string Action, string Expected, string? Error, string? Before);
-    private sealed record Judgment(bool Passed, string? Comment);
+    private sealed record Judgment(bool Passed, string? Comment, DateTimeOffset? Time);
+    private sealed record Comparison(DatabaseTable[] Tables);
     private sealed record Observation(string Name, string Expected, string Actual, bool? Passed)
     {
         public bool Matches => !string.IsNullOrWhiteSpace(Name) && Expected != null && Expected == Actual && Passed != false;
     }
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { AllowDuplicateProperties = false };
+
+    private static readonly JsonSerializerOptions Strict = new(Options)
+    {
+        RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true
+    };
 
     internal static ConcreteReview ForDisplay(ModelAnalysisContext analysis, string? definitions, string? results)
     {
@@ -32,7 +46,7 @@ internal static class ConcreteResults
         if (results == null) return review;
         var entries = Load(results, review);
         review.Report = TestResultVerifier.Verify(analysis.Tests, entries);
-        foreach (var step in review.Runs.Values.SelectMany(r => r.Steps))
+        foreach (var step in review.Runs.Values.SelectMany(r => r.Calls).SelectMany(c => c.Steps))
         {
             Capture(step.Before);
             Capture(step.After);
@@ -91,31 +105,41 @@ internal static class ConcreteResults
                 review.ResultFiles.Add(local);
                 return File.Exists(local) && !File.GetAttributes(local).HasFlag(FileAttributes.ReparsePoint) ? local : null;
             }
-            var steps = new List<MeasuredStep>();
+            var calls = new List<MeasuredCall>();
             var fullMovie = Evidence(run.Movie, ".webm");
             foreach (var call in run.Calls)
             {
+                var steps = new List<MeasuredStep>();
                 var clip = Evidence(call.Movie, ".webm");
                 var movie = fullMovie ?? clip;
-                foreach (var procedure in (call.Setups ?? []).Concat(call.Before ?? []).Concat(call.After ?? []))
+                MeasuredProcedure[] Procedures(IEnumerable<Procedure> source)
                 {
-                    Evidence(procedure?.Before, ".png");
-                    Evidence(procedure?.After, ".png");
+                    var measured = new List<MeasuredProcedure>();
+                    foreach (var procedure in source)
+                    {
+                        if (procedure == null) throw new InvalidDataException($"準備または後処理の記録が不正です。{name}");
+                        Evidence(procedure.Before, ".png");
+                        Evidence(procedure.After, ".png");
+                        // 実行設定で省略した処理は、テスト仕様にも載らない。
+                        if (procedure.Enabled != false)
+                            measured.Add(new(procedure.Kind, procedure.Expected == null ? procedure.Title : $"{procedure.Title} {procedure.Expected}", Status(procedure.Status),
+                                Observations(procedure.Observations, null, procedure.Error, name)));
+                    }
+                    return [.. measured];
                 }
+                var beforeSteps = Procedures([.. call.Setups ?? [], .. call.Before ?? []]);
+                var afterSteps = Procedures(call.After ?? []);
                 foreach (var step in call.Steps)
                 {
-                    if (step == null || step.Observations?.Any(o => o is null) == true)
-                        throw new InvalidDataException($"手順の記録が不正です。{name}");
-                    var observations = (step.Observations ?? []).Select(o => $"{o.Name}　期待 {o.Expected} ／ 実測 {o.Actual}").ToList();
-                    if (step.Judgment is { } judgment)
-                        observations.Add($"目視で{(judgment.Passed ? "合格" : "不合格")}　{judgment.Comment}");
-                    if (!string.IsNullOrWhiteSpace(step.Error)) observations.Add(step.Error);
+                    if (step == null) throw new InvalidDataException($"手順の記録が不正です。{name}");
+                    var observations = Observations(step.Observations, step.Judgment, step.Error, name);
                     var before = Evidence(step.Before, ".png");
                     double? start = fullMovie != null ? step.Start : step.Start - call.Start;
-                    steps.Add(new(step.Status ?? "未実行", [.. observations],
+                    steps.Add(new(Status(step.Status), observations,
                         step.Status == "ng" || step.Error != null ? before : null,
                         Evidence(step.After, ".png"), movie, start >= 0 ? start : null));
                 }
+                if (fresh) calls.Add(new(Handoff(call.Input, test.Calls[calls.Count].Sources), beforeSteps, [.. steps], Measure(call.Database), afterSteps));
             }
             if (fresh && run.Status == "合格")
             {
@@ -128,7 +152,8 @@ internal static class ConcreteResults
                     offset += run.Calls[i].Steps.Length;
                 }
             }
-            if (!review.Runs.TryAdd(test.Id, new(fresh ? run.Status : "再確認", fresh ? [.. steps] : [])))
+            if (!review.Runs.TryAdd(test.Id, new(fresh ? run.Status : "再確認", run.Mode, run.StartedAt, run.FinishedAt,
+                fresh ? run.Failure : null, [.. calls])))
                 throw new InvalidDataException($"実行記録が重複しています。{test.Id}");
         }
         var results = new List<TestResultEntry>();
@@ -144,6 +169,30 @@ internal static class ConcreteResults
         }
         return results;
     }
+
+    private static string Status(string? status) => status switch { "ok" => "合格", "ng" => "不合格", _ => "未実行" };
+
+    private static string Describe(Judgment judgment) =>
+        $"目視で{(judgment.Passed ? "合格" : "不合格")}　{judgment.Comment}" + (judgment.Time is { } time ? $"（{time:yyyy-MM-dd HH:mm:ss}）" : "");
+
+    private static string[] Observations(Observation[]? observations, Judgment? judgment, string? error, string file)
+    {
+        if (observations?.Any(o => o is null) == true) throw new InvalidDataException($"実測値の記録が不正です。{file}");
+        var lines = (observations ?? []).Select(o => $"{o.Name}　期待 {o.Expected} ／ 実測 {o.Actual}").ToList();
+        if (judgment != null) lines.Add(Describe(judgment));
+        if (!string.IsNullOrWhiteSpace(error)) lines.Add(error);
+        return [.. lines];
+    }
+
+    // 前の作業から受け取った項目だけを示す。入力には、テスト仕様で指定した値も含まれる。
+    private static string[] Handoff(JsonElement? input, ConcreteSource[] sources) =>
+        input is not { } value ? [] : [.. sources.Select(s => s.Member).Distinct()
+            .Select(member => member == null ? value : value.ValueKind == JsonValueKind.Object && value.TryGetProperty(member, out var item) ? item : default)
+            .Where(v => v.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)).Select(v => v.ToString())];
+
+    private static MeasuredDatabase? Measure(Database? database) => database?.Comparison is not { ValueKind: JsonValueKind.Object } comparison ? null
+        : new(database.Title, database.AfterStep, Status(database.Status), database.Judgment is { } judgment ? Describe(judgment) : null,
+            comparison.Deserialize<Comparison>(Strict)!.Tables);
 
     private static void ValidatePassedCall(Run run, int index, ConcreteCall definition, int offset, string file)
     {

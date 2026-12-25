@@ -10,6 +10,8 @@ root = Path(__file__).resolve().parents[1]
 framework = "bin/Release/net10.0-windows10.0.22621.0"
 work = root / "out/windows-tests"
 work.mkdir(parents=True, exist_ok=True)
+revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+modified = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=root))
 
 
 def run(command, scenario, expected, **defect):
@@ -18,9 +20,12 @@ def run(command, scenario, expected, **defect):
     records = list(folder.glob("runs/*/record.json"))
     if code != expected or len(records) != 1:
         raise SystemExit(f"{scenario} {defect}: exit code {code} (expected {expected}), {len(records)} records in {folder}")
+    record = json.loads(records[0].read_bytes())
+    environment = record["environment"]
+    assert environment["commit"] == revision and environment["modified"] is modified, environment
     files = {file.name for file in records[0].parent.iterdir()}
     print(f"{scenario} {defect or ''}: exit code {code}, {len(files)} files", flush=True)
-    return json.loads(records[0].read_bytes()), files
+    return record, files
 
 
 def purchase():

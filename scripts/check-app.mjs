@@ -141,6 +141,7 @@ async function guided(session) {
   assert.equal(record.status, "合格", record.failure);
   const saved = session.saved(record.id);
   assert.equal(saved.mode, "guided");
+  assert.match(saved.environment.app, /^\d+\.\d+\.\d+/);
   assert.ok(saved.calls[0].steps.every(s => s.judgment.passed));
   assert.equal(saved.calls[0].steps[0].judgment.comment, "画面を確認");
   assert.equal(saved.calls[0].database.status, "ok");
