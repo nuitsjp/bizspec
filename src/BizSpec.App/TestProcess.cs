@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -113,6 +114,8 @@ internal sealed class TestProcess(string exe, string template, string data) : ID
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         var info = new ProcessStartInfo(exe) { WorkingDirectory = data, UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in new[] { "connect", name, template }) info.ArgumentList.Add(argument);
+        // 実行記録に残す（BizSpec.Testing の RunEnvironment.AppVersion）。
+        info.Environment["BIZSPEC_APP_VERSION"] = typeof(TestProcess).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
         Process process;
         try { process = Process.Start(info)!; }
         catch (Exception error)

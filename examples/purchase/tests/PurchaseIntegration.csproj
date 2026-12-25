@@ -25,4 +25,5 @@
     <ProjectReference Include="../../../src/BizSpec.Core/BizSpec.Core.csproj" />
   </ItemGroup>
   <Import Project="../../../src/BizSpec.Testing.Studio/build/BizSpec.Testing.Studio.targets" />
+  <Import Project="../../../src/BizSpec.Testing/buildTransitive/BizSpec.Testing.targets" />
 </Project>

@@ -323,6 +323,73 @@ public sealed class ConcreteResultsTests : IDisposable
         Verify(1);
     }
 
+    private static JsonElement Comparison(string[] changed, string actual) => JsonSerializer.SerializeToElement(new
+    {
+        differences = changed.Length,
+        tables = new[] { new
+        {
+            id = "reviews", name = "審査履歴", keyName = "番号", columns = new { result = "判定", note = "備考" }, differences = changed.Length,
+            rows = new[] { new { key = "1", kind = "matched", changed, expected = new { result = "可", note = (string?)null }, actual = new { result = actual, note = (string?)null } } }
+        } }
+    });
+
+    private string Report()
+    {
+        var html = Path.Combine(dir.FullName, "report.html");
+        Run(0, "export", "--definitions", definitions, "--results", results, "-o", html);
+        return File.ReadAllText(html);
+    }
+
+    [Fact]
+    public void ReportExplainsWhereAndWhyTheRunStopped()
+    {
+        test.Calls[0] = test.Calls[0] with { VerifyDatabase = true, DatabaseExpectation = new("審査後の照合", 1, Comparison([], "可")) };
+        Write("definitions.json", JsonSerializer.Serialize(new[] { test }));
+        var record = Record(test);
+        record["status"] = "不合格";
+        record["mode"] = "guided";
+        record["failure"] = "DB 照合で差分が 1 件ありました。";
+        record["startedAt"] = "2026-12-25T15:11:06+09:00";
+        record["finishedAt"] = "2026-12-25T06:12:09+00:00";
+        record["environment"] = JsonSerializer.SerializeToNode(new { user = "jikkousha", machine = "TESTPC" });
+        var call = record["calls"]![0]!;
+        call["steps"]![0]!["judgment"] = JsonSerializer.SerializeToNode(new { passed = true, comment = "確認済み", time = "2026-12-25T15:11:20+09:00" });
+        call["database"] = JsonSerializer.SerializeToNode(new { status = "ng", comparison = Comparison(["result"], "否"), title = "審査後の照合", afterStep = 1 });
+        call["after"]![0]!["status"] = null;
+        call["after"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { kind = "cleanup", title = "申請を削除する", enabled = true, status = "ng", error = "削除できません" }));
+        call["after"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { kind = "cleanup", title = "省略した処理", enabled = false }));
+        Save(record);
+
+        var html = Report();
+        Assert.Contains("実行結果　不合格　2026-12-25 15:11:06～15:12:09（UTC+09:00）　伴走モード", html);
+        Assert.Contains("DB 照合で差分が 1 件ありました。", html);
+        Assert.Contains("受付　期待 済 ／ 実測 済", html);
+        Assert.Contains("目視で合格　確認済み（2026-12-25 15:11:20）", html);
+        Assert.Contains("期待 可<br><strong class=\"ng\">実際 否</strong>", html);
+        Assert.Contains("削除できません", html);
+        Assert.DoesNotContain("省略した処理", html);
+        Assert.DoesNotContain("jikkousha", html);
+        Assert.DoesNotContain("TESTPC", html);
+
+        record["definitionFingerprint"] = "changed";
+        Save(record);
+        html = Report();
+        Assert.Contains("実行結果　再確認　2026-12-25 15:11:06", html);
+        Assert.DoesNotContain("DB 照合で差分が 1 件ありました。", html);
+        Assert.DoesNotContain("削除できません", html);
+    }
+
+    [Fact]
+    public void RejectsAnIncompleteDatabaseComparison()
+    {
+        var record = Record(test);
+        record["status"] = "不合格";
+        record["calls"]![0]!["database"] = JsonSerializer.SerializeToNode(
+            new { status = "ng", title = "審査後の照合", afterStep = 1, comparison = new { tables = new[] { new { name = "審査履歴" } } } });
+        Save(record);
+        Verify(1);
+    }
+
     [Theory]
     [InlineData("differences")]
     [InlineData("rejected")]
@@ -332,11 +399,7 @@ public sealed class ConcreteResultsTests : IDisposable
     [InlineData("step")]
     public void DatabaseComparisonMustMatchTheDefinedRowsAndJudgment(string change)
     {
-        var comparison = JsonSerializer.SerializeToElement(new
-        {
-            differences = 0,
-            tables = new[] { new { id = "reviews", rows = new[] { new { key = "1", expected = "可", actual = "可" } } } }
-        });
+        var comparison = Comparison([], "可");
         test.Calls[0] = test.Calls[0] with { VerifyDatabase = true, DatabaseExpectation = new("審査履歴", 1, comparison) };
         Write("definitions.json", JsonSerializer.Serialize(new[] { test }));
         var record = Record(test);
@@ -349,7 +412,7 @@ public sealed class ConcreteResultsTests : IDisposable
             case "differences": database["comparison"]!["differences"] = 1; break;
             case "rejected": database["judgment"] = JsonSerializer.SerializeToNode(new { passed = false }); break;
             case "missing": database["comparison"] = null; break;
-            case "row": database["comparison"]!["tables"]![0]!["rows"]![0]!["actual"] = "否"; break;
+            case "row": database["comparison"]!["tables"]![0]!["rows"]![0]!["actual"]!["result"] = "否"; break;
             case "table": database["comparison"]!["tables"] = new JsonArray(); break;
             case "step": database["afterStep"] = 2; break;
         }
@@ -539,7 +602,7 @@ public sealed class ConcreteResultsTests : IDisposable
     }
 
     [Fact]
-    public void ManualDecisionRulesAreCheckedAgainstEachCallsOutcome()
+    public void RepeatedManualWorkIsCheckedPerCallAndShowsHandedOverValues()
     {
         Write("business/tasks/review.yaml", """
             id: review
@@ -595,6 +658,23 @@ public sealed class ConcreteResultsTests : IDisposable
         Assert.Contains("具体化済み=1/1", Validate(0, Review(0, "r1"), Review(1, "r2")));
         Assert.Contains("不明な確認先", Validate(1, Review(0, "r2"), Review(1, "r1")));
         Assert.Contains("不明な確認先", Validate(1, Review(0, "r1", "r2"), Review(1, "r1", "r2")));
+
+        // 引き継いだ項目だけを示し、テスト仕様で指定した金額は含めない。
+        var next = Review(1, "r2") with { Sources = [new(1, item.Calls[0].ManualFeature!, "number")] };
+        Validate(0, Review(0, "r1"), next);
+        var test = JsonSerializer.Deserialize<ConcreteTest[]>(File.ReadAllText(definitions))!.Single();
+        Save(JsonSerializer.SerializeToNode(new
+        {
+            scenario = test.Id, caseId = test.CaseId, fingerprint = test.Fingerprint, definitionFingerprint = test.Digest(), status = "中断",
+            calls = test.Calls.Select(c => new
+            {
+                scenario = c.Feature, caseId = c.CaseId, fingerprint = c.Fingerprint, steps = new[] { new { status = "ok" } },
+                input = c.Sources.Length == 0 ? null : new { number = "REQ-917", amount = 38517 }
+            })
+        })!);
+        var html = Report();
+        Assert.Contains("引き継いだ値　REQ-917", html);
+        Assert.DoesNotContain("38517", html);
     }
 
     public void Dispose() => dir.Delete(recursive: true);
