@@ -11,13 +11,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Product>カウンター</Product>
+    <BizSpecTestingVersion Condition="'$(BizSpecTestingVersion)' == ''">0.1.0</BizSpecTestingVersion>
     <!-- Friendly のパッケージは .NET Framework 向けのみのため。 -->
     <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="BizSpec.Testing" Version="0.1.0" />
-    <PackageReference Include="BizSpec.Testing.Wpf" Version="0.1.0" />
-    <PackageReference Include="BizSpec.Testing.Capture" Version="0.1.0" />
+    <PackageReference Include="BizSpec.Testing" Version="$(BizSpecTestingVersion)" />
+    <PackageReference Include="BizSpec.Testing.Wpf" Version="$(BizSpecTestingVersion)" />
+    <PackageReference Include="BizSpec.Testing.Capture" Version="$(BizSpecTestingVersion)" />
     <!-- テスト対象のアプリを同じ出力フォルダーに置く。 -->
     <ProjectReference Include="..\CounterApp\CounterApp.csproj" />
   </ItemGroup>

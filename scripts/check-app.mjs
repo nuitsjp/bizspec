@@ -7,7 +7,8 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright-core";
 
-const app = path.resolve("src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe");
+// 配布用の ZIP を展開したアプリも、同じ検査で確かめる。
+const app = path.resolve(process.env.BIZSPEC_APP || "src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe");
 const framework = "bin/Release/net10.0-windows10.0.22621.0";
 const purchase = path.resolve("examples/purchase/tests", framework, "PurchaseIntegration.exe");
 const counter = path.resolve("tests/CounterTests", framework, "CounterTests.exe");

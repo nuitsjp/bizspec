@@ -51,11 +51,13 @@ def purchase():
 
 def packages():
     """Build the test libraries as packages and use them from a project that has no project references to them."""
+    version = os.environ.get("PACKAGE_VERSION") or "0.1.0"
     for project in ("BizSpec.Testing", "BizSpec.Testing.Wpf", "BizSpec.Testing.Capture"):
-        subprocess.run(["dotnet", "pack", f"src/{project}", "-c", "Release", "--nologo"], cwd=root, check=True)
+        subprocess.run(["dotnet", "pack", f"src/{project}", "-c", "Release", "--nologo", f"-p:Version={version}"], cwd=root, check=True)
     # The version stays the same between builds, so do not reuse packages from the shared cache.
     cache = tempfile.mkdtemp(prefix="packages-", dir=work)
-    subprocess.run(["dotnet", "build", "tests/CounterTests", "-c", "Release", "--nologo"], cwd=root, check=True,
+    subprocess.run(["dotnet", "build", "tests/CounterTests", "-c", "Release", "--nologo",
+                    f"-p:BizSpecTestingVersion={version}"], cwd=root, check=True,
                    env={**os.environ, "NUGET_PACKAGES": cache})
     command = [root / f"tests/CounterTests/{framework}/CounterTests.exe"]
     run(command, "C-01", 0)
