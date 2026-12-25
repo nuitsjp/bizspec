@@ -8,7 +8,9 @@ if (args.Length < 1)
     Console.Error.WriteLine("PurchaseIntegration template.json [project definitions.json | run ID [--keep-evidence]]");
     return 2;
 }
-Catalog.Load(args[0]);
+// アプリからは connect <パイプ名> <ひな形> で起動される。
+bool connected = args is ["connect", _, _];
+Catalog.Load(connected ? args[2] : args[0]);
 string[] levels = ["業務", "機能"];
 
 var assembly = Assembly.GetExecutingAssembly();
@@ -22,10 +24,10 @@ Catalog.ConfigureRecords(record =>
     var (_, plan, business) = plans.Single(p => p.Id == record.Scenario);
     return Catalog.Describe(plan.With(record.Calls.Select(c => c.Settings).ToArray()), business).Digest();
 });
-if (args.Length == 1)
+if (connected || args.Length == 1)
 {
     foreach (var p in plans) Catalog.Describe(p.Plan, p.Business);
-    return TestHost.Run([], new PurchaseSystemFactory(), levels);
+    return TestHost.Run(connected ? args : [], new PurchaseSystemFactory(), levels);
 }
 if (args is [_, "project", var output])
 {
