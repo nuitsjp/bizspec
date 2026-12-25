@@ -146,11 +146,20 @@ jobs:
       - name: Build the app
         if: matrix.check != 'purchase'
         run: dotnet build bizspec.windows.slnx -c Release
+      - name: Let the check connect to WebView2
+        # Elevated processes ignore WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+        if: matrix.check != 'purchase'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'BizSpec.App.exe' -Value '--remote-debugging-port=9222'
+          'WEBVIEW2_DEBUG_PORT=9222' >> $env:GITHUB_ENV
       - name: Operate the purchase example from the app
         if: matrix.check == 'app'
         shell: pwsh
         run: |
-          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + $env:Path
+          $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
           node scripts/check-app.mjs
       - name: Operate the WPF examples and check the evidence
         if: matrix.check != 'app'
@@ -158,13 +167,13 @@ jobs:
         env:
           CHECK: ${{ matrix.check }}
         run: |
-          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + $env:Path
+          $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
           python scripts/check-windows-tests.py $env:CHECK
       - name: Cover the target with the app while recording
         if: matrix.check == 'packages'
         shell: pwsh
         run: |
-          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + $env:Path
+          $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
           node scripts/check-app.mjs overlap
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

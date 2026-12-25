@@ -49,7 +49,8 @@ function diagnose(child) {
 
 async function open(tests, env = {}) {
   const data = mkdtempSync(path.join(work, "run-"));
-  const port = await freePort();
+  // 管理者権限で動く CI では環境変数が効かないため、ポリシーで決めたポートを使う。
+  const port = process.env.WEBVIEW2_DEBUG_PORT || await freePort();
   const child = spawn(app, ["examples/purchase/model", "--tests", tests, "--data", data], {
     stdio: "ignore",
     env: { ...process.env, ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port },
