@@ -127,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [purchase, packages, app]
+        check: [purchase, packages, app, app-tests]
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -155,17 +155,21 @@ jobs:
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'BizSpec.App.exe' -Value '--remote-debugging-port=9222'
           'WEBVIEW2_DEBUG_PORT=9222' >> $env:GITHUB_ENV
-      - name: Operate the purchase example from the app
-        if: matrix.check == 'app'
-        timeout-minutes: 6
+      - name: Operate the app
+        if: startsWith(matrix.check, 'app')
+        timeout-minutes: 10
         shell: pwsh
+        env:
+          CHECK: ${{ matrix.check }}
         run: |
           $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
-          node scripts/check-app.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/check-app.mjs share
+          $checks = $env:CHECK -eq 'app' ? @('', 'share', 'first') : @('all', 'models')
+          foreach ($check in $checks) {
+            node scripts/check-app.mjs $check
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Operate the WPF examples and check the evidence
-        if: matrix.check != 'app'
+        if: "!startsWith(matrix.check, 'app')"
         shell: pwsh
         env:
           CHECK: ${{ matrix.check }}
@@ -186,4 +190,5 @@ jobs:
           path: |
             out/windows-tests/*/runs/
             out/app-tests/*/runs/
-            out/app-tests/screen.png
+            out/app-tests/*/results/
+            out/app-tests/*.png

@@ -11,7 +11,7 @@ namespace BizSpec.Document;
 /// 全仕様書と BPMN/UML 図を 1 つの自己完結 HTML にまとめるビルダー。
 /// 配布モード（export）と開発モード（serve）の双方で同じ描画エンジンを共有する。
 /// </summary>
-public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
+public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, string? testPage = null)
 {
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private static readonly JsonSerializerOptions CamelJsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -39,6 +39,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
         public ModelChanges? Changes { get; init; }
         public PathEvaluation? Paths { get; init; }
         public required bool IsDevMode { get; init; }
+        public required string? TestPage { get; init; }
         public required IReadOnlyList<SystemDefinition> OrderedSystems { get; init; }
         public required Dictionary<string, SystemDefinition> SystemsById { get; init; }
         public required IReadOnlyList<BusinessUseCase> OrderedBucs { get; init; }
@@ -308,6 +309,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false)
                 ? PathEvaluation.Evaluate(analysis, primePaths, suggest: true) : null,
             Analysis = analysis,
             IsDevMode = isDevMode,
+            TestPage = isDevMode ? testPage : null,
             OrderedSystems = orderedSystems,
             SystemsById = orderedSystems.ToFirstById(s => s.Id),
             OrderedBucs = orderedBucs,

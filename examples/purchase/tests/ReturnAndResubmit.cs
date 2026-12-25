@@ -7,7 +7,6 @@ public class ReturnAndResubmit : PurchaseBusiness
 {
     public override string Id => "B-02";
     public override string Title => "差し戻し後の再申請";
-    public override string[] Path => ["備品購入"];
     public override string Goal => Catalog.Goal(Id);
     public override string Given => $"青木 遥が申請者メニューを開いている。申請後に{Sample.Corrected:N0}円の見積書を登録する。";
     public override string Then => $"申請した番号のまま{Sample.Corrected:N0}円で承認され、申請内容は変更できない。";

@@ -7,7 +7,6 @@ public sealed class MissingItem : Feature<PurchaseSystem, None, RequestRef>
 {
     public override string Id => "F-02";
     public override string Title => "品名の未入力を検出する";
-    public override string[] Path => ["備品購入", "購入申請"];
     public override string Goal => Catalog.Goal(Id);
 
     private static string Item => Catalog.Value("F-02", "invalid", "item");

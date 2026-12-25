@@ -4,7 +4,6 @@
     <Project Path="src/BizSpec.Core/BizSpec.Core.csproj" />
     <Project Path="src/BizSpec.Testing/BizSpec.Testing.csproj" />
     <Project Path="src/BizSpec.Testing.Capture/BizSpec.Testing.Capture.csproj" />
-    <Project Path="src/BizSpec.Testing.Studio/BizSpec.Testing.Studio.csproj" />
     <Project Path="src/BizSpec.Testing.Wpf/BizSpec.Testing.Wpf.csproj" />
   </Folder>
   <Folder Name="/examples/">
@@ -13,5 +12,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CounterApp/CounterApp.csproj" />
+    <Project Path="tests/Specifications/Specifications.csproj" />
   </Folder>
 </Solution>

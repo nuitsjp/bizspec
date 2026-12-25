@@ -1,94 +1,149 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BizSpec.Core.Validation;
 
 namespace BizSpec.App;
 
+/// <summary>履歴の一覧に表示する、実行記録の要約。</summary>
+/// <param name="Reason">停止した理由。なければ最初に不合格になった手順。</param>
+/// <param name="Movie">実行全体の動画があるか。</param>
+internal sealed record RunSummary(string Id, string Scenario, string Title, string Status, string Mode,
+    DateTimeOffset StartedAt, DateTimeOffset FinishedAt, string? Reason, string? User, string? Commit, bool Modified, bool Movie);
+
 /// <summary>
-/// 終了した実行の記録を保存先（通常は共有フォルダー）にコピーし、テストごとの最新の記録を手元に写す。
+/// 終了した実行の記録を保存先へ移し、テストごとの最新の記録を手元に写す。
 /// 仕様書は手元の写しから表示するので、保存先に接続できない間も開ける。
 /// </summary>
-internal sealed class ResultStore
+/// <param name="folder">コマンドラインで指定した保存先。指定がなければ利用者の設定を使い、設定もなければアプリの直下の Share に保存する。</param>
+internal sealed class ResultStore(string data, string? folder, UserSettings settings, TestDefinitions definitions)
 {
-    private const string Stored = ".stored";
-    private static readonly string SettingsFile = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BizSpec", "settings.json");
-    private readonly string runs;
+    private readonly Lock gate = new();
+    private readonly string runs = Directory.CreateDirectory(Path.Combine(data, "runs")).FullName;
+    // 保存した記録は変わらないので、一度読んだ要約を使い回す。
+    private readonly ConcurrentDictionary<string, RunSummary> summaries = new();
 
-    private sealed record Settings(string Results);
-
-    /// <param name="folder">コマンドラインで指定した保存先。指定がなければ利用者の設定を使い、設定もなければ手元だけに保存する。</param>
-    public ResultStore(string data, string? folder)
-    {
-        runs = Path.Combine(data, "runs");
-        Latest = Path.Combine(data, "latest");
-        Directory.CreateDirectory(runs);
-        Directory.CreateDirectory(Latest);
-        Folder = folder ?? (File.Exists(SettingsFile)
-            ? JsonSerializer.Deserialize<Settings>(File.ReadAllBytes(SettingsFile), JsonSerializerOptions.Web)!.Results
-            : Path.Combine(data, "results"));
-    }
-
-    public string Folder { get; private set; }
+    public string Folder { get; private set; } = folder ?? settings.Results ?? Path.Combine(AppContext.BaseDirectory, "Share");
 
     /// <summary>テストごとの最新の記録の写し。</summary>
-    public string Latest { get; }
+    public string Latest { get; } = Directory.CreateDirectory(Path.Combine(data, "latest")).FullName;
 
-    public void Choose(string folder)
+    private string Product => Path.Combine(Folder, string.Join('_', definitions.Product.Split(Path.GetInvalidFileNameChars())));
+
+    public void Choose(string chosen)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
-        File.WriteAllBytes(SettingsFile, JsonSerializer.SerializeToUtf8Bytes(new Settings(folder), JsonSerializerOptions.Web));
-        Folder = folder;
+        settings.Results = chosen;
+        Folder = chosen;
     }
 
     /// <returns>最新の記録が変わったか。</returns>
-    public bool Update(string product, IEnumerable<ConcreteTest> tests)
+    public bool Update()
     {
-        var folder = Path.Combine(Folder, string.Join('_', product.Split(Path.GetInvalidFileNameChars())));
-        Directory.CreateDirectory(folder);
-        foreach (var run in Directory.EnumerateDirectories(runs)) Save(run, folder);
-
-        bool changed = false;
-        foreach (var test in tests)
+        lock (gate)
         {
-            var mirror = Directory.CreateDirectory(Path.Combine(Latest, test.Id)).FullName;
-            var latest = RecordFolder.Latest(folder, test);
-            var target = latest == null ? null : Path.Combine(mirror, Path.GetFileName(latest));
-            if (target != null && !Directory.Exists(target))
+            var product = Directory.CreateDirectory(Product).FullName;
+            foreach (var run in Directory.EnumerateDirectories(runs).Where(RecordFolder.HasRecord).ToArray()) Store(run, product);
+
+            bool changed = false;
+            foreach (var test in definitions.Tests)
             {
-                Copy(latest!, target);
-                changed = true;
+                var mirror = Directory.CreateDirectory(Path.Combine(Latest, test.Id)).FullName;
+                var latest = RecordFolder.Latest(product, test);
+                var target = latest == null ? null : Path.Combine(mirror, Path.GetFileName(latest));
+                if (target != null && !RecordFolder.HasRecord(target))
+                {
+                    Copy(latest!, target);
+                    changed = true;
+                }
+                foreach (var old in Directory.GetDirectories(mirror).Where(d => d != target))
+                {
+                    Remove(old);
+                    changed = true;
+                }
             }
-            foreach (var old in Directory.GetDirectories(mirror).Where(d => d != target))
-            {
-                Directory.Delete(old, recursive: true);
-                changed = true;
-            }
+            return changed;
         }
-        return changed;
     }
 
-    // アプリから実行し、まだ保存していない記録だけを対象にする。Studio やコマンドラインで試した分は共有しない。
-    private static void Save(string run, string folder)
+    /// <summary>この製品のすべての記録。新しい順に並べる。保存先に接続できない間は、手元に残っている記録だけを返す。</summary>
+    public RunSummary[] History() =>
+        [.. Directory.EnumerateDirectories(runs).Where(RecordFolder.HasRecord).Concat(Stored()).AsParallel().WithDegreeOfParallelism(8).Select(Summarize).OfType<RunSummary>()
+            .DistinctBy(r => r.Id).OrderByDescending(r => r.FinishedAt)];
+
+    /// <returns>記録の JSON。削除されていれば null。</returns>
+    public string? Read(string id)
     {
-        var file = Path.Combine(run, "record.json");
-        if (!File.Exists(file) || File.Exists(Path.Combine(run, Stored))) return;
-        var record = JsonNode.Parse(File.ReadAllBytes(file))!;
-        if (record["environment"]?["app"] == null) return;
-        var target = Path.Combine(folder, record["scenario"]!.GetValue<string>(),
-            RecordFolder.Name(record["finishedAt"]!.GetValue<DateTimeOffset>(), record["id"]!.GetValue<string>()));
-        if (!Directory.Exists(target)) Copy(run, target);
-        File.WriteAllText(Path.Combine(run, Stored), target);
+        using var stream = Open(id, "record.json");
+        return stream == null ? null : new StreamReader(stream).ReadToEnd();
     }
 
-    // 途中までコピーしたフォルダーを読まれないように、別の名前でコピーしてから名前を変える。
+    /// <summary>記録に含まれるファイルを開く。開いている間も、記録の移動や削除を妨げない。</summary>
+    public FileStream? Open(string id, string file)
+    {
+        // 手元から保存先へ移している間は見つからないことがあるため、もう一度探す。
+        for (int i = 0; i < 2; i++)
+        {
+            if (Find(id) is not { } run) return null;
+            try { return new(Path.Combine(run, file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { }
+        }
+        return null;
+    }
+
+    public void Delete(IEnumerable<string> ids)
+    {
+        lock (gate)
+        {
+            foreach (var run in ids.Select(Find).OfType<string>()) Remove(run);
+        }
+    }
+
+    private IEnumerable<string> Stored() => !Directory.Exists(Product) ? [] :
+        Directory.EnumerateDirectories(Product).SelectMany(Directory.EnumerateDirectories);
+
+    // 手元のフォルダー名は実行 ID で、実行中のものも含む。保存先のフォルダー名は "<終了日時>-<実行 ID>"。
+    private string? Find(string id) => Directory.EnumerateDirectories(runs).Concat(Stored()).FirstOrDefault(run =>
+        Path.GetFileName(run) == id || Path.GetFileName(run).EndsWith("Z-" + id, StringComparison.Ordinal));
+
+    private RunSummary? Summarize(string run)
+    {
+        if (summaries.TryGetValue(run, out var known)) return known;
+        JsonNode record;
+        try { record = JsonNode.Parse(File.ReadAllBytes(Path.Combine(run, "record.json")))!; }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
+        var failed = record["calls"]!.AsArray().SelectMany(c => c!["steps"]!.AsArray()).FirstOrDefault(s => (string?)s!["status"] == "ng");
+        var environment = record["environment"];
+        return summaries[run] = new((string)record["id"]!, (string)record["scenario"]!, (string)record["title"]!, (string)record["status"]!,
+            (string)record["mode"]!, (DateTimeOffset)record["startedAt"]!, (DateTimeOffset)record["finishedAt"]!,
+            (string?)record["failure"] ?? (failed == null ? null : $"手順 {(int)failed["number"]!}　{(string)failed["title"]!}"),
+            (string?)environment?["user"], (string?)environment?["commit"], (bool?)environment?["modified"] == true, record["movie"] != null);
+    }
+
+    private static void Store(string run, string product)
+    {
+        var record = JsonNode.Parse(File.ReadAllBytes(Path.Combine(run, "record.json")))!;
+        var target = Path.Combine(product, (string)record["scenario"]!,
+            RecordFolder.Name((DateTimeOffset)record["finishedAt"]!, (string)record["id"]!));
+        if (!RecordFolder.HasRecord(target)) Copy(run, target);
+        Remove(run);
+    }
+
+    // 途中で失敗しても壊れた記録が残らないように、record.json から先に消す。
+    private static void Remove(string run)
+    {
+        File.Delete(Path.Combine(run, "record.json"));
+        Directory.Delete(run, recursive: true);
+    }
+
+    // 途中までコピーしたフォルダーを読まれないように、record.json を最後に置く。
+    // フォルダーの名前を変える方法は、ウイルス対策などが中のファイルを開いている間は失敗するため使わない。
     private static void Copy(string source, string target)
     {
-        var partial = Path.Combine(Path.GetDirectoryName(target)!, "." + Path.GetFileName(target));
-        if (Directory.Exists(partial)) Directory.Delete(partial, recursive: true);
-        Directory.CreateDirectory(partial);
-        foreach (var file in Directory.EnumerateFiles(source).Where(f => Path.GetFileName(f) != Stored))
-            File.Copy(file, Path.Combine(partial, Path.GetFileName(file)));
-        Directory.Move(partial, target);
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source).Where(f => Path.GetFileName(f) != "record.json"))
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+        var partial = Path.Combine(target, "record.json.partial");
+        File.Copy(Path.Combine(source, "record.json"), partial, overwrite: true);
+        File.Move(partial, Path.Combine(target, "record.json"));
     }
 }

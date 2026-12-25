@@ -10,7 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <Using Include="System.IO" />
-    <EmbeddedResource Include="run.html" LogicalName="run.html" />
+    <EmbeddedResource Include="wwwroot/**" LogicalName="wwwroot.%(Filename)%(Extension)" />
     <ProjectReference Include="../BizSpec.Cli/BizSpec.Cli.csproj" />
   </ItemGroup>
 </Project>

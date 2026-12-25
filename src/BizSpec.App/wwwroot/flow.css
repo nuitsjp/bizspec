@@ -19,7 +19,7 @@ dialog.flow-dialog { width:min(948px,95vw); }
 .flow-list button:not(:last-child)::after { content:""; position:absolute; left:23px; height:22px; top:calc(50% + 14px); width:1px; background:#cad4e4; }
 .flow-list button:hover { background:#eff3fa; }
 .flow-list button:focus-visible { outline-offset:-2px; }
-.flow-list button[aria-current=step] { color:var(--blue-dark); background:#e6eeff; }
+.flow-list button[aria-current=step] { color:var(--blue-dark); background:#e3f5ef; }
 .flow-list i { flex:none; display:grid; place-items:center; width:27px; height:27px; background:white; border:1px solid #d8e0ee; border-radius:8px; color:#657e9e; }
 .flow-list button[aria-current=step] i { background:var(--blue); color:white; border-color:transparent; }
 .flow-list b { margin-right:7px; }
@@ -31,28 +31,22 @@ dialog.flow-dialog { width:min(948px,95vw); }
 .flow-facts { display:grid; grid-template-columns:max-content 1fr; gap:9px 17px; background:#f4f7fb; margin:15px 0; padding:15px 17px; border-radius:9px; }
 .flow-facts dt { font-weight:600; }
 .flow-facts dd { overflow-wrap:anywhere; }
-.flow-choice { display:flex; align-items:center; gap:7px; font-weight:600; margin:16px 0 5px; color:var(--ink); }
-.flow-choice input { width:16px; height:16px; accent-color:var(--blue); margin:0; flex:none; }
 .flow-tip { color:var(--sub); font-size:13px; margin-top:7px; }
 .flow-tip.warn { color:#945111; }
-.setting-field { display:flex; flex-direction:column; gap:5px; font-weight:600; margin:18px 0 11px; }
-.setting-field input,.setting-field select { width:100%; border:1px solid #cdd7e6; color:var(--ink); background:white; border-radius:7px; height:38px; padding:0 10px; font-weight:400; }
-.setting-field :disabled { background:#f4f7fb; color:var(--sub); opacity:1; }
-.setting-field :focus { border-color:#708eeb; box-shadow:0 0 0 3px #3155d91a; }
 .node-actions { display:flex; gap:20px; flex-wrap:wrap; margin-top:18px; color:var(--blue); font-size:13px; }
 .node-actions button { gap:5px; }
-.feature-heading .prep-summary { margin-left:auto; width:25px; height:25px; color:#456099; }
+.feature-heading .prep-summary { margin-left:auto; width:25px; height:25px; color:#52667a; }
 .procedure .lifecycle { background:#f5f8fc; color:var(--sub); font-size:12px; }
 .procedure .lifecycle th { font-weight:500; }
 .procedure .lifecycle :is(th,td) { padding-block:5px; vertical-align:middle; }
 .lifecycle button { display:inline-flex; gap:4px; align-items:center; font:inherit; color:inherit; }
 .lifecycle button:enabled:hover { text-decoration:underline; }
-.lifecycle .current-prep { background:#e2edff; color:var(--blue); }
+.lifecycle .current-prep { background:#e3f5ef; color:var(--blue); }
 .procedure .lifecycle .phase-label { text-align:center; padding-inline:0; }
 .setup-state { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; }
 .setup-state.ok { color:var(--teal); }
 .setup-state.ng { color:#ad2038; }
-.setup-state.auto { color:#5876ad; }
+.setup-state.auto { color:#52667a; }
 .prep-grid { border:1px solid var(--line); border-radius:9px; margin:15px 0 10px; overflow:hidden; }
 .prep-line { display:grid; grid-template-columns:1.28fr .9fr 1.1fr .9fr; align-items:stretch; }
 .prep-line + .prep-line { border-top:1px solid var(--line); }
@@ -60,14 +54,13 @@ dialog.flow-dialog { width:min(948px,95vw); }
 .prep-line b { font:600 12px "Segoe UI",sans-serif; color:var(--blue); }
 .prep-labels > * { background:#f2f6fc; font-size:12px; font-weight:600; padding-block:8px; }
 .prep-option { cursor:pointer; color:var(--sub); }
-.prep-option:hover { background:#f1f6ff; }
+.prep-option:hover { background:#eef8f5; }
 .prep-option input { accent-color:var(--blue); width:17px; height:17px; margin:0; flex:none; }
 .prep-option small { font-size:13px; }
 .prep-option strong { color:var(--ink); font-weight:550; }
 .prep-option input:checked + span small,.prep-option input:not(:checked) + span strong { display:none; }
-.prep-subtitle,.prep-start { border-top:1px solid var(--line); margin-top:18px; padding-top:14px; }
+.prep-subtitle { border-top:1px solid var(--line); margin-top:18px; padding-top:14px; }
 .prep-subtitle { margin-bottom:7px; }
-.prep-start summary { cursor:pointer; color:var(--blue); font-weight:600; }
 .prep-warnings p { padding:8px 10px; border-radius:6px; background:#fff6df; }
 @media (max-width:530px) {
   .prep-line > * { padding:10px 4px; font-size:12px; gap:4px; }

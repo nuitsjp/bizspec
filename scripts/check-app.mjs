@@ -1,4 +1,4 @@
-// 試作アプリを起動し、WebView2 の画面を操作して、判定、一時停止、停止、異常終了、録画への映り込みを確かめる。
+// アプリを起動し、WebView2 の画面を操作して、実行と判定、履歴、結果の共有、異常終了、録画への映り込みを確かめる。
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +11,7 @@ const app = path.resolve("src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.Ap
 const framework = "bin/Release/net10.0-windows10.0.22621.0";
 const purchase = path.resolve("examples/purchase/tests", framework, "PurchaseIntegration.exe");
 const counter = path.resolve("tests/CounterTests", framework, "CounterTests.exe");
+const specifications = path.resolve("tests/Specifications/bin/Release/net10.0/Specifications.exe");
 const work = path.resolve("out/app-tests");
 mkdirSync(work, { recursive: true });
 
@@ -47,52 +48,81 @@ function diagnose(child) {
   console.log(stdout, stderr);
 }
 
-async function open(tests, env = {}, { data = mkdtempSync(path.join(work, "run-")), results = path.join(data, "results"), model = "examples/purchase/model" } = {}) {
+async function open(tests, env = {}, { data = mkdtempSync(path.join(work, "run-")), results = path.join(data, "results"), model = "examples/purchase/model", title = /備品購入/, confirm } = {}) {
+  // 利用者の設定を変えないように、検査用の設定ファイルを使う。
+  const settings = path.join(data, "settings.json");
+  mkdirSync(data, { recursive: true });
+  if (!confirm) writeFileSync(settings, JSON.stringify({ tests: [tests] }));
   // 管理者権限で動く CI では環境変数が効かないため、ポリシーで決めたポートを使う。
   const port = process.env.WEBVIEW2_DEBUG_PORT || await freePort();
-  const child = spawn(app, [model, "--tests", tests, "--data", data, "--results", results], {
+  const child = spawn(app, [model, "--tests", tests, "--data", data, "--settings", settings, ...results ? ["--results", results] : []], {
     stdio: "ignore",
     env: { ...process.env, ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port },
   });
+  if (confirm) {
+    await until("confirmation of the test program", () => dialog(child, "テスト用プログラムの確認", confirm));
+    if (confirm !== "OK") {
+      await until("app exit", () => child.exitCode !== null);
+      return assert.ok(!existsSync(settings));
+    }
+  }
   const browser = await until("WebView2", () => chromium.connectOverCDP("http://127.0.0.1:" + port).catch(() => null))
     .catch(error => { diagnose(child); throw error; });
   const page = await until("page", () => browser.contexts()[0].pages().find(p => p.url().startsWith("http://127.0.0.1")));
   const base = new URL(page.url()).origin;
-  assert.match(await page.title(), /備品購入/);
-  await page.goto(base + "/run");
-  await until("scenarios", async () => {
-    const message = await page.locator("#message").textContent();
-    if (message) throw new Error(message);
-    return page.locator("#scenario option").count();
-  });
+  assert.match(await page.title(), title);
+  const list = async () => {
+    await page.goto(base + "/run");
+    return until("list of tests", async () => +await page.locator("#total").textContent());
+  };
+  const total = await list();
   const session = {
-    child, page, base, data,
-    record: () => page.evaluate(async () => (await fetch("/api/tests/runs/current")).status === 200
-      ? (await fetch("/api/tests/runs/current")).json() : null),
+    child, page, base, data, list, total,
+    record: () => page.evaluate(async () => {
+      const response = await fetch("/api/tests/runs/current");
+      return response.status === 200 ? response.json() : null;
+    }),
     async start(id, mode) {
       const previous = (await session.record())?.id;
-      await page.selectOption("#scenario", id);
-      await page.selectOption("#mode", mode);
-      await page.click("#start");
+      // 終わったばかりの画面が結果に切り替わってから、実行前の画面を開く。
+      await page.waitForFunction(() => !running(state.live));
+      await page.evaluate(id => openScenario(id), id);
+      await until(id + " opened", () => page.locator("[data-action=start]").isEnabled());
+      if (mode) await page.selectOption("#mode", mode);
+      await page.click("[data-action=start]");
       return until(id + " started", async () => { const r = await session.record(); return r && r.id !== previous && r; });
     },
-    // 画面の判定欄が、その手順の判定を求めているか。
-    asked: async target => await page.locator("#judge").isVisible()
-      && await page.locator("#target").textContent() === (target === "database" ? "DB 照合" : "手順 " + target.slice(5)),
+    // 画面が、その行の判定を求めているか。
+    asked: async target => await page.locator("#steps [data-verdict=ok]").isVisible()
+      && await page.locator("#decision").getAttribute("data-target") === target,
     waiting: target => until("waiting for " + target, async () => {
       const r = await session.record();
       if (r.finishedAt) throw new Error(`Finished before ${target}: ${r.status} ${r.failure}`);
       return r.waiting === target && await session.asked(target) && r;
     }),
+    async judge(target, comment = "") {
+      await session.waiting(target);
+      await page.fill("#comment", comment);
+      await page.click("#steps [data-verdict=ok]");
+      await until("judged " + target, async () => (await session.record()).waiting !== target);
+    },
     finished: () => until("finish", async () => { const r = await session.record(); return r?.finishedAt && r; }, 90),
-    saved: id => JSON.parse(readFileSync(path.join(data, "runs", id, "record.json"), "utf8")),
+    // 終了した記録は、手元から保存先へ移る。
+    saved: id => until("record " + id, () => {
+      const [found] = stored(results).filter(run => run.endsWith("-" + id));
+      return found && JSON.parse(readFileSync(path.join(found, "record.json"), "utf8"));
+    }),
     close: async () => {
       if (child.exitCode === null) spawnSync("taskkill", ["/PID", String(child.pid)]);
-      await until("app exit", () => child.exitCode !== null);
+      // 検査が途中で失敗して実行中のままなら、中断して閉じる。
+      await until("app exit", () => child.exitCode !== null || dialog(child, "bizspec", "OK") && false);
     },
   };
   return session;
 }
+
+const stored = results => !existsSync(results) ? [] : readdirSync(results).flatMap(product => readdirSync(path.join(results, product))
+  .flatMap(test => readdirSync(path.join(results, product, test)).map(run => path.join(results, product, test, run))).filter(run => existsSync(path.join(run, "record.json"))));
 
 const status = (url, options = {}) => new Promise((resolve, reject) => {
   const call = request(url, options, response => { response.resume(); resolve(response.statusCode); });
@@ -117,28 +147,26 @@ async function access(session) {
 async function guided(session) {
   const { page } = session;
   await session.start("F-01", "guided");
-  await session.waiting("step-1");
-  await page.fill("#comment", "画面を確認");
-  await page.click("#pass");
+  await session.judge("step-1", "画面を確認");
   await session.waiting("step-2");
-  await page.click("#pause");
-  await page.click("#pass");
+  await page.evaluate(() => api("tests/runs/current/pause", {}));
+  await page.click("#steps [data-verdict=ok]");
   await until("paused", async () => (await session.record()).paused);
   await sleep(1000);
   assert.equal((await session.record()).calls[0].steps[2].status ?? null, null);
-  await page.click("#resume");
-  for (const target of ["step-3", "step-4", "step-5", "step-6", "database", "step-7"]) {
+  await page.click("[data-action=resume]");
+  while (true) {
     const record = await until("next judgment", async () => { const r = await session.record(); return (r.waiting || r.finishedAt) && r; });
     if (record.finishedAt) break;
-    await until("judge form", () => session.asked(record.waiting));
-    assert.ok(await page.locator("#screen").evaluate(image => image.decode().then(() => image.naturalWidth > 0)));
-    console.log("judge", record.waiting, "expected around", target);
-    await page.click("#pass");
-    await until("judged", async () => (await session.record()).waiting !== record.waiting);
+    await session.waiting(record.waiting);
+    if (record.waiting === "database") await page.locator("#database table").first().waitFor();
+    else assert.ok(await page.locator("#still").evaluate(image => image.decode().then(() => image.naturalWidth > 0)));
+    console.log("judge", record.waiting);
+    await session.judge(record.waiting);
   }
   const record = await session.finished();
   assert.equal(record.status, "合格", record.failure);
-  const saved = session.saved(record.id);
+  const saved = await session.saved(record.id);
   assert.equal(saved.mode, "guided");
   assert.match(saved.environment.app, /^\d+\.\d+\.\d+/);
   assert.ok(saved.calls[0].steps.every(s => s.judgment.passed));
@@ -152,10 +180,11 @@ const cleaned = record => record.calls.at(-1).after.slice(1).every(p => p.status
 async function stop(session) {
   await session.start("F-01", "guided");
   await session.waiting("step-1");
-  await session.page.click("#stop");
+  await session.page.click("[data-action=stop]");
+  await session.page.click("[data-action=end]");
   const record = await session.finished();
   assert.equal(record.status, "中断");
-  assert.ok(cleaned(session.saved(record.id)));
+  assert.ok(cleaned(await session.saved(record.id)));
   console.log("Stopped run removed its test data");
 }
 
@@ -168,7 +197,7 @@ async function crash(session) {
   const record = await session.finished();
   assert.equal(record.status, "エラー");
   assert.match(record.failure, /途中で終了しました/);
-  assert.equal(session.saved(record.id).status, "エラー");
+  assert.equal((await session.saved(record.id)).status, "エラー");
   await until("target closed", () => processes("PurchaseApp.exe").length === 0);
   assert.equal(session.child.exitCode, null);
   await session.start("F-02", "auto");
@@ -179,15 +208,33 @@ async function crash(session) {
 async function close(session) {
   const { id } = await session.start("F-01", "guided");
   await session.waiting("step-1");
-  await session.close();
-  const file = path.join(session.data, "runs", id, "record.json");
-  await until("record after close", () => existsSync(file) && readFileSync(file, "utf8").trim().endsWith("}"));
-  const record = session.saved(id);
+  const ask = async answer => {
+    spawnSync("taskkill", ["/PID", String(session.child.pid)]);
+    await until("confirmation before closing", () => dialog(session.child, "bizspec", answer));
+  };
+  await ask("キャンセル");
+  await sleep(500);
+  assert.equal((await session.record()).waiting, "step-1");
+  await ask("OK");
+  await until("app exit", () => session.child.exitCode !== null);
+  const record = await session.saved(id);
   assert.equal(record.status, "中断");
   assert.ok(cleaned(record));
   await until("test process exit", () => processes("PurchaseIntegration.exe").length === 0 && processes("PurchaseApp.exe").length === 0);
-  console.log("Closing the app stopped the run and removed its test data");
+  console.log("Closing the app asked first, stopped the run, removed its test data and stored the record");
 }
+
+// アプリが開いた確認のダイアログに答える。ダイアログがまだなければ false を返す。
+const dialog = (child, title, answer) => execFileSync("powershell", ["-NoProfile", "-Command", `
+  Add-Type -Namespace Win -Name Dialog -MemberDefinition '
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
+  $h = [IntPtr]::Zero; $owner = 0
+  while (($h = [Win.Dialog]::FindWindowEx([IntPtr]::Zero, $h, '#32770', '${title}')) -ne [IntPtr]::Zero) {
+    $null = [Win.Dialog]::GetWindowThreadProcessId($h, [ref]$owner)
+    if ($owner -eq ${child.pid}) { if ([Win.Dialog]::PostMessage($h, 0x111, [IntPtr]${answer === "OK" ? 1 : 2}, [IntPtr]::Zero)) { 'done' }; break }
+  }`], { encoding: "utf8", timeout: 30_000 }).includes("done");
 
 // アプリのウィンドウの文字を返す。メニューの名前を渡すと、それを選ぶ。
 const window = ({ child }, menu) => execFileSync("powershell", ["-NoProfile", "-Command", `
@@ -207,7 +254,7 @@ async function share() {
   const results = path.join(folder, "results"), model = path.join(folder, "model");
   const first = path.join(folder, "first"), second = path.join(folder, "second");
   cpSync("examples/purchase/model", model, { recursive: true });
-  const stored = id => existsSync(path.join(results, "備品購入", id)) ? readdirSync(path.join(results, "備品購入", id)) : [];
+  const records = () => stored(results).filter(run => path.basename(path.dirname(run)) === "F-01");
   const use = async (data, action, { env = {}, target = results } = {}) => {
     const session = await open(purchase, env, { data, results: target, model });
     try { return await action(session); } finally { await session.close(); }
@@ -219,7 +266,8 @@ async function share() {
     return record;
   };
   // 合格したテストは後ろに並び、画面に入るまで描画されない。
-  const shown = async ({ page, base }, status) => {
+  const shown = async (session, status) => {
+    const { page, base } = session;
     await page.goto(base + "/#/tests/systems/purchase/apply?case=f-01");
     return until("specification showing " + status, async () => {
       const text = await page.evaluate(() => {
@@ -228,26 +276,28 @@ async function share() {
         return card?.innerText ?? "";
       });
       return text.match(/実行結果\s+(\S+)/)?.[1] === status && text;
+    }).catch(async error => {
+      const card = await page.locator('.view.is-active [data-case="f-01"]').innerText().catch(() => "No card");
+      console.log(window(session, ""), page.url(), card.slice(0, 600));
+      throw error;
     });
   };
 
   await use(first, async session => {
     await shown(session, "未実行");
-    await session.page.goto(session.base + "/run");
-    await until("scenarios", () => session.page.locator("#scenario option").count());
+    await session.list();
     await run(session, "F-01", "合格");
     await shown(session, "合格");
   });
   await use(second, async session => {
     await shown(session, "合格");
-    await session.page.goto(session.base + "/run");
-    await until("scenarios", () => session.page.locator("#scenario option").count());
+    await session.list();
     await run(session, "F-01", "不合格");
     const text = await shown(session, "不合格");
     assert.match(text, /DB 照合で差分が 1 件ありました。/);
     assert.match(text, /期待 承認待ち\s+実際 下書き/);
   }, { env: { PURCHASEAPP_DEFECT: "status" } });
-  assert.equal(stored("F-01").length, 2);
+  assert.equal(records().length, 2);
 
   await use(first, async session => {
     await shown(session, "不合格");
@@ -257,15 +307,52 @@ async function share() {
     assert.match(await shown(session, "再確認"), /品名：24インチ/);
     writeFileSync(file, original);
     await shown(session, "不合格");
+    await compareAndDelete(session);
   });
   console.log("Both records were kept, and the specification followed the latest verdict and the edited model");
+
+  // 2件の結果を比べ、1件ずつ、またはまとめて削除する。仕様書には残った記録の結果を表示する。
+  async function compareAndDelete(session) {
+    const { page } = session;
+    const openHistory = async count => {
+      await session.list();
+      await page.evaluate(() => { location.hash = "#history"; });
+      await until(count + " records", async () => await page.locator("[data-select]").count() === count);
+    };
+    await openHistory(2);
+    await page.check("#selectAll");
+    await page.click("[data-action=compare]");
+    const text = await page.locator("table.compare").innerText();
+    assert.match(text, /合格[\s\S]*不合格/);
+    assert.match(text, /下書き（期待値 承認待ち）/);
+    assert.ok(await page.locator("table.compare .differs").count() < await page.locator("table.compare .same").count());
+    await page.screenshot({ path: path.join(work, "compare.png") });
+
+    // 最新の記録を開いて削除する。
+    await openHistory(2);
+    await page.locator("[data-run]").first().click();
+    await page.click("[data-action=delete]");
+    await page.click("#confirmDelete");
+    await until("one record", () => records().length === 1);
+    await shown(session, "合格");
+    await openHistory(1);
+    await page.check("#selectAll");
+    await page.click("[data-action=delete-selected]");
+    await page.click("#confirmDelete");
+    await until("no records", () => records().length === 0);
+    await shown(session, "未実行");
+    console.log("Two records were compared, then removed one at a time and in bulk");
+  }
 
   // 保存先に接続できない間の記録は手元に残り、接続できるようになってから保存できる。
   const offline = path.join(folder, "offline");
   writeFileSync(offline, "");
   await use(first, async session => {
-    await run(session, "F-02", "合格");
-    await shown(session, "不合格");
+    await session.list();
+    const { id } = await run(session, "F-02", "合格");
+    await session.page.click("[data-action=history-of]");
+    await session.page.locator(`[data-run="${id}"]`).waitFor();
+    await shown(session, "未実行");
     await until("notice", () => window(session, "").includes("実行結果はこの PC に残っています"));
     rmSync(offline);
     window(session, "結果を更新");
@@ -308,9 +395,11 @@ async function overlap() {
       $w = (Get-Process -Id ${session.child.pid}).MainWindowHandle
       if (-not [Win.Api]::SetWindowPos($w, [IntPtr](-1), 0, 0, [Win.Api]::GetSystemMetrics(0), [Win.Api]::GetSystemMetrics(1), 0x50)) { exit 1 }`), { timeout: 30_000 });
     await session.start("C-01", "auto");
-    assert.equal((await session.finished()).status, "不合格");
-    covered = image(session.data);
-  } finally { await session.close(); }
+    const { id, status: verdict } = await session.finished();
+    assert.equal(verdict, "不合格");
+    await session.saved(id);
+    covered = path.join(stored(path.join(session.data, "results"))[0], "03-after.png");
+  } catch (error) { console.log(error); throw error; } finally { await session.close(); }
   console.log("Recorded under the app");
 
   // 取り込みから外していないウィンドウを重ねて、この比較で映り込みを検出できることを確かめる。
@@ -334,13 +423,111 @@ async function overlap() {
   if (process.env.CI) assert.ok(result.control < 0.98, "The control window was not captured, so this comparison proves nothing");
 }
 
+// 初めて使うテスト用プログラムは、場所を確かめてから起動する。保存先を選ばなければ、アプリの直下の Share に保存する。
+async function first() {
+  const share = path.join(path.dirname(app), "Share");
+  const before = stored(share);
+  assert.equal(await open(purchase, {}, { confirm: "キャンセル" }), undefined);
+  assert.equal(processes("PurchaseIntegration.exe").length, 0);
+  const session = await open(purchase, {}, { confirm: "OK", results: null });
+  try {
+    await session.start("F-02", "auto");
+    const { id, status: verdict } = await session.finished();
+    assert.equal(verdict, "合格");
+    const added = await until("record in the default folder", () => stored(share).find(run => !before.includes(run)));
+    assert.ok(added.endsWith(id));
+    await session.page.evaluate(id => api("records/delete", { ids: [id] }), id);
+    assert.deepEqual(stored(share), before);
+  } catch (error) { console.log(error); throw error; } finally { await session.close(); }
+  console.log("The app asked before the first launch and stored the record under its own folder");
+}
+
+// 備品購入の全件を実行し、履歴に並ぶことと、2回目の結果を前回と比べられることを確かめる。
+async function all() {
+  const session = await open(purchase);
+  const { page } = session;
+  try {
+    assert.equal(session.total, 11);
+    const ids = await page.evaluate(() => state.project.scenarios.map(s => s.scenario));
+    await page.check("#keepEvidence");
+    await session.start("F-01", "auto");
+    const kept = await session.finished();
+    assert.equal(kept.status, "合格", kept.failure);
+    assert.equal((await session.saved(kept.id)).movie, "movie.webm");
+    // 残した記録の動画を、実行前の画面で再生できる。
+    await session.list();
+    await page.evaluate(() => { location.hash = "#F-01"; });
+    await page.locator("#transport").waitFor();
+    await page.click("[data-view=movie]");
+    if (!process.env.BIZSPEC_NO_CAPTURE) await until("movie", () => page.locator("#movie").evaluate(movie => movie.duration > 1));
+    for (const id of ids) {
+      await session.start(id, "auto");
+      const record = await session.finished();
+      assert.equal(record.status, "合格", `${id} ${record.failure}`);
+      console.log(id, record.status);
+    }
+    await until("records", () => stored(path.join(session.data, "results")).length === 12);
+    await page.evaluate(() => { location.hash = "#history"; });
+    await until("history", async () => await page.locator("[data-select]").count() === 12);
+    await page.selectOption("#filterScenario", "F-01");
+    assert.equal(await page.locator("[data-select]").count(), 2);
+    await page.check("#selectAll");
+    await page.click("[data-action=compare]");
+    assert.match(await page.locator(".history-inner:has(table.compare)").innerText(), /相違 0件/);
+  } catch (error) { console.log(error); throw error; } finally { await session.close(); }
+  console.log("All purchase tests passed from the app, and a rerun was compared with its previous record");
+}
+
+// bizspec と受注管理のテストを開く。自動で確かめるものと、人が操作して判定するものがある。
+async function models() {
+  const spec = await open(specifications, {}, { model: "spec", title: /bizspec/ });
+  try {
+    assert.equal(spec.total, 62);
+    await spec.start("F-bootstrap-cli-happy");
+    const record = await spec.finished();
+    assert.equal(record.status, "合格", record.failure);
+    assert.equal(record.mode, "auto");
+    await spec.saved(record.id);
+  } catch (error) { console.log(error); throw error; } finally { await spec.close(); }
+  const orders = await open(specifications, {}, { model: "examples/order-management", title: /受注/ });
+  const { page } = orders;
+  try {
+    assert.equal(orders.total, 20);
+    await orders.start("B-happy-auto-approved");
+    await orders.waiting("c0-before-0");
+    await page.click("#steps [data-verdict=ok]");
+    await until("request for a comment", async () => /実測内容/.test(await page.locator("#toast").textContent()));
+    let handed = false;
+    while (true) {
+      const record = await until("next judgment", async () => { const r = await orders.record(); return (r.waiting || r.finishedAt) && r; });
+      if (record.finishedAt) break;
+      await orders.waiting(record.waiting);
+      if (record.waiting === "c1-before-0") handed = /記入 c0-after-0/.test(await page.locator("#gate").innerText());
+      await orders.judge(record.waiting, "記入 " + record.waiting);
+    }
+    const record = await orders.finished();
+    assert.equal(record.status, "合格", record.failure);
+    assert.ok(handed, "The value handed over from the first task was not shown");
+    await orders.start("F-register-cancel");
+    await orders.judge("c0-before-0", "準備");
+    await orders.waiting("step-1");
+    await page.fill("#comment", "開かない");
+    await page.click("#steps [data-verdict=ng]");
+    const failed = await orders.finished();
+    assert.equal(failed.status, "不合格");
+    assert.equal(failed.calls[0].steps[1].status ?? null, null);
+  } catch (error) { console.log(error); throw error; } finally { await orders.close(); }
+  console.log("The bizspec and order management tests ran from the app");
+}
+
 const steps = { access, guided, stop, crash, close };
-if (process.argv[2] === "overlap") await overlap();
-else if (process.argv[2] === "share") await share();
+const separate = { overlap, share, first, all, models };
+if (separate[process.argv[2]]) await separate[process.argv[2]]();
 else {
   const selected = process.argv[2] ? [steps[process.argv[2]]] : Object.values(steps);
   const session = await open(purchase);
   try { for (const step of selected) await step(session); }
+  catch (error) { console.log(error); throw error; }
   finally { await session.close(); }
 }
 process.exit(0);

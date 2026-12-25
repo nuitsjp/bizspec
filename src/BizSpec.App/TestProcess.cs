@@ -17,7 +17,7 @@ internal sealed record Reply(int Status, string? Text);
 /// </summary>
 internal sealed class TestProcess(string exe, string data) : IDisposable
 {
-    private const int Protocol = 1;
+    private const int Protocol = 2;
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly string template = Path.Combine(data, "template.json");
@@ -30,6 +30,8 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
 
     /// <summary>実行中または最後の実行の記録（JSON）。</summary>
     public string? Current => current;
+
+    public bool IsRunning => running;
 
     /// <summary>実行の開始（true）と終了（false）。開始は、テストに実行を指示する前に通知する。</summary>
     public event Action<bool>? Running;
@@ -94,15 +96,21 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
         running = true;
         Running?.Invoke(true);
         var reply = await Send("POST", "runs", body);
-        if (reply.Status == 200) _ = Task.Run(Watch);
+        if (reply.Status == 200)
+        {
+            // 応答を受け取った画面が、前の実行の記録を今回のものと取り違えないようにする。
+            var started = await Send("GET", "runs/current", null) is { Status: 200, Text: var text } ? text : null;
+            if (started != null) current = started;
+            _ = Task.Run(() => Watch(started));
+        }
         else Finish();
         return reply;
     }
 
     // 画面が問い合わせない間に exe が終了しても記録を残せるように、アプリが状態を受け取り続ける。
-    private async Task Watch()
+    private async Task Watch(string? started)
     {
-        JsonNode? last = null;
+        var last = started == null ? null : JsonNode.Parse(started);
         try
         {
             while (true)

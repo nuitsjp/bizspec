@@ -10,7 +10,6 @@ public sealed class InquireResult(long amount) : Feature<PurchaseSystem, Request
     public override string Id => "F-08";
     public override string? Short => "結果照会";
     public override string Title => "申請者が承認結果を照会する";
-    public override string[] Path => ["備品購入", "申請状況照会"];
     public override string Goal => Catalog.Goal(Id);
 
     // 単独実行では、DB 初期化で登録する承認済みの REQ-001 を照会する。

@@ -16,7 +16,7 @@ public sealed record RunEnvironment
     public string? Commit { get; init; }
     public bool? Modified { get; init; }
 
-    /// <summary>実行を指示したアプリのバージョン。コマンドラインと Studio からの実行では null。</summary>
+    /// <summary>実行を指示したアプリのバージョン。コマンドラインからの実行では null。</summary>
     public string? App { get; init; }
 
     /// <summary>BizSpec.Testing のバージョン。</summary>

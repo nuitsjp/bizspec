@@ -1,4 +1,8 @@
 <Project>
+  <!-- アプリで変えたグループと実行設定の保存先（テストプロジェクトの bizspec.testing.json）を、テスト用の実行ファイルに埋め込む。 -->
+  <ItemGroup>
+    <AssemblyMetadata Include="BizSpec.Testing.Settings" Value="$(MSBuildProjectDirectory)/bizspec.testing.json" />
+  </ItemGroup>
   <!--
     ビルドしたコミットと、未コミットの変更の有無を、テスト用の実行ファイルに埋め込む。実行記録に残す。
     実行時に調べると、ビルド後に進んだコミットを記録してしまう。Git で管理していなければ何も埋め込まない。

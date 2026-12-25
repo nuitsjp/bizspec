@@ -10,7 +10,6 @@ public sealed class ResubmitRequest(long previous, long amount) : Feature<Purcha
     public override string Id => "F-07";
     public override string? Short => "再申請";
     public override string Title => "金額を修正して再申請する";
-    public override string[] Path => ["備品購入", "再申請"];
     public override string Goal => Catalog.Goal(Id);
 
     // 単独実行では、DB 初期化で登録する差し戻し済みの REQ-001 を、見積書の金額に直す。

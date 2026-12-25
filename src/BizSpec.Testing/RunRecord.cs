@@ -9,13 +9,18 @@ public sealed class RunRecord
     public string? Id { get; set; }
     public required string Scenario { get; init; }
     public required string Title { get; init; }
-    public required string[] Path { get; init; }
     public required string Goal { get; init; }
 
     /// <summary>業務の前提条件と事後条件。機能の単独実行では null で、呼び出しの行に表示する。</summary>
     public string? Given { get; init; }
     public string? Then { get; init; }
 
+    /// <summary>bizspec のモデルのテストケースと、その指紋。モデルを持たないテストプロジェクトでは null。</summary>
+    public string? CaseId { get; set; }
+    public string? Fingerprint { get; set; }
+    public string? DefinitionFingerprint { get; set; }
+
+    /// <summary>実行したモード。未実行の記録では、使えるモード（どちらでもよければ null）。</summary>
     public string? Mode { get; set; }
     public string? Status { get; set; }
     public DateTimeOffset? StartedAt { get; set; }
@@ -25,7 +30,7 @@ public sealed class RunRecord
     /// <summary>後続に進めなくなった理由。</summary>
     public string? Failure { get; set; }
 
-    /// <summary>伴走モードで判定を待っている行。"step-3" または "database"。</summary>
+    /// <summary>伴走モードで判定を待っている行。"step-3"、"database"、"c0-before-1"（最初の呼び出しの前提条件）など。</summary>
     public string? Waiting { get; set; }
 
     /// <summary>一時停止中。手順や事前処理の区切りで止まり、その間は録画しない。</summary>
@@ -33,7 +38,7 @@ public sealed class RunRecord
 
     /// <summary>
     /// 実行全体の動画。証跡をすべて残した実行（--keep-evidence）だけにある。手順の Start・End はこの動画の秒数で、
-    /// Studio は仕様書のプレビュー（手順ごとの画面と動画）にこの記録を使う。
+    /// アプリは仕様書のプレビュー（手順ごとの画面と動画）にこの記録を使う。
     /// </summary>
     public string? Movie { get; set; }
 
@@ -51,8 +56,8 @@ public sealed class RunRecord
         }
         return new()
         {
-            Scenario = plan.Id, Title = plan.Title, Path = plan.Path, Goal = plan.Goal,
-            Given = plan.Given, Then = plan.Then, Calls = calls
+            Scenario = plan.Id, Title = plan.Title, Goal = plan.Goal,
+            Given = plan.Given, Then = plan.Then, Mode = plan.Mode, Calls = calls
         };
     }
 }
@@ -62,7 +67,8 @@ public sealed class CallRecord
 {
     public required string Scenario { get; init; }
     public required string Title { get; init; }
-    public required string[] Path { get; init; }
+    public string? CaseId { get; set; }
+    public string? Fingerprint { get; set; }
 
     /// <summary>業務の実行設定で表に出す短い名前。</summary>
     public string? Short { get; init; }
@@ -95,7 +101,7 @@ public sealed class CallRecord
         var verified = call.VerifyDatabase ? feature.Steps.FirstOrDefault(s => s.Database != null) : null;
         return new()
         {
-            Scenario = feature.Id, Title = feature.Title, Short = feature.Short, Path = feature.Path, InputText = call.Input, Settings = call.Settings,
+            Scenario = feature.Id, Title = feature.Title, Short = feature.Short, InputText = call.Input, Settings = call.Settings,
             Setups = [.. call.Setups.Select(s => new ProcedureRecord("prepare", s.Title) { Expected = s.Expected })],
             Before =
             [

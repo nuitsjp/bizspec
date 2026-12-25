@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace BizSpec.Testing;
 
-/// <summary>伴走モードで、指定した行（"step-3" または "database"）の判定を待つ。</summary>
+/// <summary>伴走モードで、指定した行（RunRecord.Waiting と同じ表記）の判定を待つ。</summary>
 public delegate Judgment Judge(string target, CancellationToken token);
 
 /// <summary>
@@ -40,6 +40,8 @@ public static class Runner
     {
         void Update(Action change) { lock (record) change(); }
         string File(string name) => System.IO.Path.Combine(directory, name);
+        // 画面を操作しないテストでは、録画する側が画像を作らない。
+        string? Saved(string name) => System.IO.File.Exists(File(name)) ? name : null;
 
         TSystem system = default!;
         IEvidenceRecorder? recorder = null;
@@ -95,16 +97,16 @@ public static class Runner
             string before = name + "-before.png", after = name + "-after.png";
             recorder!.Restore();
             recorder.SaveStill(File(before));
-            Update(() => { r.Start = recorder.Seconds; r.Before = before; });
+            Update(() => { r.Start = recorder.Seconds; r.Before = Saved(before); });
             long operated = Stopwatch.GetTimestamp();
             try { Procedure(r, run, failure); }
             finally { Update(() => r.End = recorder.Seconds); }
             recorder.WaitForChange(operated);
             recorder.SaveStill(File(after));
-            Update(() => { r.After = after; r.End = recorder.Seconds; });
+            Update(() => { r.After = Saved(after); r.End = recorder.Seconds; });
         }
 
-        void Condition(ProcedureRecord r, Check<TSystem> check, string failure)
+        void Condition(ProcedureRecord r, string row, Check<TSystem> check, string failure)
         {
             Observation[] observations;
             try { observations = check.Run(system); }
@@ -113,6 +115,7 @@ public static class Runner
                 Update(() => { r.Status = "ng"; r.Error = Message(e); r.Time = DateTimeOffset.Now; });
                 throw new StopRun(failure);
             }
+            if (check.Confirm != null) observations = check.Confirm(system, Wait(row));
             Update(() => { r.Observations = observations; r.Status = observations.All(o => o.Passed) ? "ok" : "ng"; r.Time = DateTimeOffset.Now; });
             if (r.Status == "ng") throw new StopRun(failure);
         }
@@ -164,7 +167,7 @@ public static class Runner
                 if (preparation.Kind == "account" && index > 0) Switch(r.Before[i], $"c{index}-account", () => preparation.Run(system), failure);
                 else Procedure(r.Before[i], () => preparation.Run(system), failure);
             }
-            Condition(r.Before[^1], feature.Given, $"{name}前提条件を満たしていません。");
+            Condition(r.Before[^1], $"c{index}-before-{r.Before.Count - 1}", feature.Given, $"{name}前提条件を満たしていません。");
 
             for (int i = 0; i < feature.Steps.Count; i++)
             {
@@ -176,7 +179,7 @@ public static class Runner
                 recorder!.Restore();
                 if (i == 0) recorder.Settle();
                 recorder.SaveStill(File(before));
-                Update(() => { s.Start = recorder.Seconds; s.Before = before; });
+                Update(() => { s.Start = recorder.Seconds; s.Before = Saved(before); });
                 Observation[] observations;
                 try
                 {
@@ -192,7 +195,7 @@ public static class Runner
                     throw new StopRun($"手順 {s.Number} の操作または確認ができませんでした。");
                 }
                 bool automatic = observations.All(o => o.Passed);
-                Update(() => { s.After = after; s.End = recorder.Seconds; s.Observations = observations; s.Time = DateTimeOffset.Now; });
+                Update(() => { s.After = Saved(after); s.End = recorder.Seconds; s.Observations = observations; s.Time = DateTimeOffset.Now; });
                 // 伴走モードでは判定を受け取るまで結果を確定しない。
                 var judgment = record.Mode == Guided ? Wait("step-" + s.Number) : null;
                 Update(() => { s.Judgment = judgment; s.Status = automatic && judgment?.Passed != false ? "ok" : "ng"; });
@@ -212,9 +215,10 @@ public static class Runner
                     // 差分があれば、目視の判定にかかわらず後続に進まない。
                     if (comparison.Differences > 0) throw new StopRun($"DB 照合で差分が {comparison.Differences} 件ありました。");
                 }
+                if (plan.StopOnFailure && s.Status == "ng") throw new StopRun($"手順 {s.Number} が不合格のため停止しました。");
             }
 
-            Condition(r.After[0], feature.Then, $"{name}事後条件を満たしていません。");
+            Condition(r.After[0], $"c{index}-after-0", feature.Then, $"{name}事後条件を満たしていません。");
             var output = feature.Output(system);
             call.Output.Set(output);
             Update(() => { if (output is not None) r.Output = output; r.End = recorder!.Seconds; });

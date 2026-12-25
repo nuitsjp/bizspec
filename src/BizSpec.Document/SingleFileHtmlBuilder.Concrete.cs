@@ -43,6 +43,7 @@ public sealed partial class SingleFileHtmlBuilder
         {
             context.Concrete!.Runs.TryGetValue(definition.Id, out var run);
             if (context.Concrete.Report != null) RenderRun(sb, run);
+            if (ctx.TestPage != null) sb.Append($"<p><a href=\"{ctx.TestPage}{Uri.EscapeDataString(definition.Id)}\">{Esc(definition.Id)} を実行する</a></p>");
             int number = 0;
             for (int i = 0; i < definition.Calls.Length; i++)
             {

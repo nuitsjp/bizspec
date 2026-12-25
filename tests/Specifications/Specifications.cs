@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BizSpec.Core.Validation;
 using BizSpec.Testing;
 
@@ -20,13 +21,13 @@ internal sealed class Scenario(TestTemplate test, Procedure procedure, string? h
 {
     public override string Id => procedure.Id;
     public override string Title => test.Name;
-    public override string[] Path => test.Id.Split('/')[..^1];
     public override string Goal => test.Expected;
     protected override string? StandaloneInput => null;
     protected override void Prepare(Preparations<Session> p) { }
 
     protected override Condition<Session, string?> Given() =>
-        new(procedure.Given, (session, input) => session.Begin(procedure, handoff, input));
+        new(procedure.Given, (session, input) => session.Begin(procedure, handoff, input),
+            procedure.Automatic ? null : (session, judgment) => session.Confirm("前提条件", judgment));
 
     protected override void Steps(Steps<Session> steps)
     {
@@ -35,14 +36,14 @@ internal sealed class Scenario(TestTemplate test, Procedure procedure, string? h
     }
 
     protected override Outcome<Session, string?, string> Then() =>
-        new(procedure.Then, (s, _) => s.Finish(procedure), (s, _) => s.Output);
+        new(procedure.Then, (s, _) => s.Finish(procedure), (s, _) => s.Output,
+            procedure.Automatic ? null : (session, judgment) => session.Confirm("事後条件", judgment));
 }
 
 internal sealed class Workflow(TestTemplate test, Scenario[] features, Part[] parts) : Business<Session>
 {
     public override string Id => Catalog.Key(test);
     public override string Title => test.Name;
-    public override string[] Path => test.Id.Split('/')[..^1];
     public override string Goal => test.Expected;
     public override string Given => parts[0].Procedure.Given;
     public override string Then => parts[^1].Procedure.Then;
@@ -60,7 +61,7 @@ internal sealed class Workflow(TestTemplate test, Scenario[] features, Part[] pa
     }
 }
 
-internal sealed record Specification(ScenarioPlan<Session> Plan, ConcreteTest Definition, bool Automatic);
+internal sealed record Specification(ScenarioPlan<Session> Plan, ConcreteTest Definition);
 
 internal sealed class Catalog(IEnumerable<TestTemplate> templates)
 {
@@ -112,6 +113,18 @@ internal sealed class Catalog(IEnumerable<TestTemplate> templates)
         bool auto = parts.All(p => p.Procedure.Automatic);
         if (!auto && parts.Any(p => p.Procedure.Rows.Any(r => r.Measure != null)))
             throw new InvalidDataException($"{id}: 自動実行と目視判定の手順が混在しています。");
-        Tests.Add(id, new(plan, new(id, test.Id, test.Fingerprint, calls), auto));
+        Tests.Add(id, new(plan with { Mode = auto ? Runner.Auto : Runner.Guided, StopOnFailure = true },
+            new(id, test.Id, test.Fingerprint, calls)));
+    }
+
+    public string Definitions() => JsonSerializer.Serialize(Tests.Values.Select(t => t.Definition),
+        new JsonSerializerOptions { WriteIndented = true, NewLine = "\n", Encoder = Runner.Json.Encoder });
+
+    public void Identify(RunRecord record)
+    {
+        var test = Tests[record.Scenario].Definition;
+        (record.CaseId, record.Fingerprint, record.DefinitionFingerprint) = (test.CaseId, test.Fingerprint, test.Digest());
+        foreach (var (call, definition) in record.Calls.Zip(test.Calls))
+            (call.CaseId, call.Fingerprint) = (definition.CaseId, definition.Fingerprint);
     }
 }

@@ -7,7 +7,6 @@ public sealed class CountUp : Feature<CounterSystem, None, int>
 {
     public override string Id => "C-01";
     public override string Title => "押した回数を数える";
-    public override string[] Path => ["カウンター"];
     public override string Goal => "「1 増やす」を押した回数が表示され、確認ダイアログでリセットを確定すると 0 に戻ること。";
 
     protected override void Prepare(Preparations<CounterSystem> p) { }

@@ -15,6 +15,7 @@ internal sealed class MainWindow : Window
 {
     private const uint IncludeInCapture = 0x00, ExcludeFromCapture = 0x11;
     private readonly WebView2 view = new();
+    private bool closing;
 
     public MainWindow(string url, string token, TestProcess test, ResultStore store, Func<bool, string?> update)
     {
@@ -36,21 +37,22 @@ internal sealed class MainWindow : Window
             Padding = new(12, 6, 12, 6), TextWrapping = TextWrapping.Wrap, Background = Brushes.LightYellow, Visibility = Visibility.Collapsed
         };
         // 保存先への接続を待つ間も操作できるように、画面とは別のスレッドで更新する。
-        async void Refresh(bool rebuilt)
+        async Task Refresh(bool rebuilt)
         {
             var error = await Task.Run(() => update(rebuilt));
             notice.Text = $"結果の保存先（{store.Folder}）を利用できません。{error}\n実行結果はこの PC に残っています。接続できるようになったら「結果を更新」を選んでください。";
             notice.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
         }
         Add("仕様書", () => view.CoreWebView2?.Navigate(url + "/"));
-        Add("テストの実行", () => view.CoreWebView2?.Navigate(url + "/run"));
-        Add("結果を更新", () => Refresh(true));
+        Add("テスト", () => view.CoreWebView2?.Navigate(url + "/run"));
+        Add("実行履歴", () => view.CoreWebView2?.Navigate(url + "/run#history"));
+        Add("結果を更新", () => _ = Refresh(true));
         var location = Add("結果の保存先…", () =>
         {
             var dialog = new OpenFolderDialog { Title = "結果の保存先", InitialDirectory = store.Folder };
             if (dialog.ShowDialog(this) != true) return;
             store.Choose(dialog.FolderName);
-            Refresh(false);
+            _ = Refresh(false);
         });
         location.ToolTipOpening += (_, _) => location.ToolTip = store.Folder;
         location.ToolTip = store.Folder;
@@ -62,14 +64,27 @@ internal sealed class MainWindow : Window
         panel.Children.Add(view);
         Content = panel;
 
-        test.Running += running => Dispatcher.Invoke(() =>
+        test.Running += running => Dispatcher.Invoke(async () =>
         {
             SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, running ? ExcludeFromCapture : IncludeInCapture);
-            if (!running) Refresh(true);
+            if (running) return;
+            await Refresh(true);
+            if (closing) Close();
         });
+        // 実行中に閉じるときは中断し、事後処理と結果の保存を終えてから閉じる。
+        Closing += (_, e) =>
+        {
+            if (!test.IsRunning) return;
+            e.Cancel = true;
+            if (closing || MessageBox.Show(this, "テストを実行中です。中断して閉じますか？\n事後処理を終えてから閉じます。", Title,
+                    MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            closing = true;
+            if (test.IsRunning) _ = test.Send("POST", "runs/current/stop", "{}");
+            else e.Cancel = false;
+        };
         Loaded += async (_, _) =>
         {
-            Refresh(false);
+            _ = Refresh(false);
             try { await Open(url, token); }
             catch (Exception error)
             {
