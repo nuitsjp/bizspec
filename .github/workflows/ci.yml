@@ -157,6 +157,7 @@ jobs:
           'WEBVIEW2_DEBUG_PORT=9222' >> $env:GITHUB_ENV
       - name: Operate the purchase example from the app
         if: matrix.check == 'app'
+        timeout-minutes: 6
         shell: pwsh
         run: |
           $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
@@ -171,6 +172,7 @@ jobs:
           python scripts/check-windows-tests.py $env:CHECK
       - name: Cover the target with the app while recording
         if: matrix.check == 'packages'
+        timeout-minutes: 6
         shell: pwsh
         run: |
           $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')

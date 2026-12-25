@@ -77,10 +77,13 @@ async function open(tests, env = {}) {
       await page.click("#start");
       return until(id + " started", async () => { const r = await session.record(); return r && r.id !== previous && r; });
     },
+    // 画面の判定欄が、その手順の判定を求めているか。
+    asked: async target => await page.locator("#judge").isVisible()
+      && await page.locator("#target").textContent() === (target === "database" ? "DB 照合" : "手順 " + target.slice(5)),
     waiting: target => until("waiting for " + target, async () => {
       const r = await session.record();
       if (r.finishedAt) throw new Error(`Finished before ${target}: ${r.status} ${r.failure}`);
-      return r.waiting === target && await page.locator("#judge").isVisible() && r;
+      return r.waiting === target && await session.asked(target) && r;
     }),
     finished: () => until("finish", async () => { const r = await session.record(); return r?.finishedAt && r; }, 90),
     saved: id => JSON.parse(readFileSync(path.join(data, "runs", id, "record.json"), "utf8")),
@@ -128,7 +131,7 @@ async function guided(session) {
   for (const target of ["step-3", "step-4", "step-5", "step-6", "database", "step-7"]) {
     const record = await until("next judgment", async () => { const r = await session.record(); return (r.waiting || r.finishedAt) && r; });
     if (record.finishedAt) break;
-    await until("judge form", () => page.locator("#judge").isVisible());
+    await until("judge form", () => session.asked(record.waiting));
     assert.ok(await page.locator("#screen").evaluate(image => image.decode().then(() => image.naturalWidth > 0)));
     console.log("judge", record.waiting, "expected around", target);
     await page.click("#pass");
@@ -192,7 +195,7 @@ const user32 = `Add-Type -Namespace Win -Name Api -MemberDefinition '
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);'`;
 function similarity(a, b) {
-  const { stderr } = spawnSync("ffmpeg", ["-hide_banner", "-i", a, "-i", b, "-lavfi", "ssim", "-f", "null", "-"], { encoding: "utf8" });
+  const { stderr } = spawnSync("ffmpeg", ["-hide_banner", "-i", a, "-i", b, "-lavfi", "ssim", "-f", "null", "-"], { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], timeout: 30_000 });
   const value = stderr.match(/All:([\d.]+)/);
   if (!value) throw new Error(stderr);
   return +value[1];
@@ -205,28 +208,39 @@ async function overlap() {
   };
   const direct = name => {
     const folder = mkdtempSync(path.join(work, name));
-    const { status: code } = spawnSync(counter, ["run", "C-01"], { cwd: folder, env: { ...process.env, ...env }, stdio: "ignore" });
-    assert.equal(code, 1);
+    const { status: code } = spawnSync(counter, ["run", "C-01"], { cwd: folder, env: { ...process.env, ...env }, stdio: "ignore", timeout: 90_000 });
+    assert.equal(code, 1, name);
     return image(folder);
   };
   const plain = direct("plain-");
+  console.log("Recorded without an overlapping window");
 
   const session = await open(counter, env);
-  execFileSync("powershell", powershell(`${user32}
-    $w = (Get-Process -Id ${session.child.pid}).MainWindowHandle
-    if (-not [Win.Api]::SetWindowPos($w, [IntPtr](-1), 0, 0, [Win.Api]::GetSystemMetrics(0), [Win.Api]::GetSystemMetrics(1), 0x50)) { exit 1 }`));
-  await session.start("C-01", "auto");
-  assert.equal((await session.finished()).status, "不合格");
-  const covered = image(session.data);
-  await session.close();
+  let covered;
+  try {
+    execFileSync("powershell", powershell(`${user32}
+      $w = (Get-Process -Id ${session.child.pid}).MainWindowHandle
+      if (-not [Win.Api]::SetWindowPos($w, [IntPtr](-1), 0, 0, [Win.Api]::GetSystemMetrics(0), [Win.Api]::GetSystemMetrics(1), 0x50)) { exit 1 }`), { timeout: 30_000 });
+    await session.start("C-01", "auto");
+    assert.equal((await session.finished()).status, "不合格");
+    covered = image(session.data);
+  } finally { await session.close(); }
+  console.log("Recorded under the app");
 
   // 取り込みから外していないウィンドウを重ねて、この比較で映り込みを検出できることを確かめる。
-  const cover = spawn("powershell", powershell(`Add-Type -AssemblyName PresentationFramework
-    $w = New-Object Windows.Window -Property @{ WindowStyle = 'None'; WindowState = 'Maximized'; Topmost = $true; Background = 'Magenta' }
-    $w.Add_ContentRendered({ [Console]::WriteLine('ready') }); $w.ShowDialog()`), { stdio: ["ignore", "pipe", "ignore"] });
-  await new Promise(resolve => cover.stdout.once("data", resolve));
-  const control = direct("control-");
-  cover.kill();
+  const cover = spawn("powershell", powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $w = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = 'None'; WindowState = 'Maximized'; TopMost = $true; BackColor = 'Magenta' }
+    $w.Add_Shown({ [Console]::WriteLine('ready') }); $null = $w.ShowDialog()`), { stdio: ["ignore", "pipe", "ignore"] });
+  let ready = false;
+  cover.stdout.once("data", () => ready = true);
+  let control;
+  try {
+    await until("covering window", () => {
+      if (cover.exitCode !== null) throw new Error("The covering window closed");
+      return ready;
+    });
+    control = direct("control-");
+  } finally { cover.kill(); }
 
   const result = { app: similarity(plain, covered), control: similarity(plain, control) };
   console.log("Similarity to the run without an overlapping window:", result);
