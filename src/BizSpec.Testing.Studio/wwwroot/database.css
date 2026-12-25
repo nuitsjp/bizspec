@@ -1,0 +1,117 @@
+/* DB照合は画面操作とは別に、同じプレビュー領域で表示する。 */
+.viewer.comparing > :not(#database) { display:none; }
+@media (min-width:961px) {
+  .panes:has(.comparing) { grid-template-columns:minmax(539px, .95fr) minmax(0, 1.15fr); }
+}
+#database { display:flex; flex-direction:column; min-height:0; flex:1; container-type:inline-size; font-size:13px; color:var(--body); }
+#database .panel-heading { gap:10px; }
+#database h2 { color:var(--ink); }
+#database h2 svg,.verification-row .step-number svg { color:var(--teal); }
+#database .quiet { display:inline-flex; font-size:12.5px; gap:6px; color:var(--blue); }
+#showAllDiff { color:var(--blue); font-size:12px; gap:5px; }
+#showAllDiff:hover,#database .quiet:hover { text-decoration:underline; }
+#database footer { padding:10px 18px; font-size:12px; color:var(--sub); border-top:1px solid var(--line); background:#fafbfd; }
+.procedure .verification-row { background:#f6fbfa; cursor:pointer; }
+.procedure .verification-row.selected { background:#ebf8f5; }
+.verification-row.selected .step-number { box-shadow:inset 3px 0 var(--teal); }
+.verification-row .step-number svg { margin:auto; }
+.verification-row .step-title { color:#096e5a; align-items:center; }
+.verification-row .step-title:enabled:hover,.verification-row .values-link:hover { text-decoration:underline; }
+.verification-row td p { font-size:12px; margin:3px 0; }
+.verification-row .values-link { white-space:normal; text-align:left; }
+.flow-list .verify i { color:var(--teal); }
+#workspace:has(.viewer.comparing) .db-jump { display:none; }
+.run-banner .db-jump { margin-left:0; font-weight:600; color:#006f55; font-size:13px; gap:5px; }
+.run-banner .db-jump.ng { color:#ad2038; }
+.run-banner .db-jump:hover { text-decoration:underline; }
+.db-summary { padding:14px 18px 0; border-bottom:1px solid var(--line); }
+.db-source,.db-total,.db-total strong,.db-filter,.db-filter nav,.db-filter label { display:flex; align-items:center; }
+.db-source { gap:10px; flex-wrap:wrap; }
+.db-source strong { color:var(--ink); font-size:15px; }
+.db-source span { color:var(--sub); }
+.db-source .switch button { padding:5px 12px; }
+.db-total { padding:9px 12px; margin-top:11px; gap:14px; border-radius:7px; color:#116651; background:#ecf8f4; font-size:12px; }
+.db-total strong { font-size:14px; gap:7px; }
+.db-total.failed { background:#fff0f0; color:#af233b; }
+.db-filter { justify-content:space-between; gap:8px; flex-wrap:wrap; padding-top:5px; }
+.db-filter nav { gap:17px; }
+.db-filter button { font-weight:600; font-size:13px; gap:5px; color:var(--sub); padding:10px 0; border-bottom:3px solid transparent; }
+.db-filter button[aria-pressed=true],.db-filter button:hover { color:var(--blue); border-color:var(--blue); }
+.db-filter b { display:inline-grid; place-items:center; min-width:18px; height:18px; background:#fee3e6; color:#a71934; font-size:11.5px; border-radius:6px; }
+.db-filter svg { color:var(--teal); }
+.db-filter label { gap:6px; font-size:12px; color:var(--body); cursor:pointer; white-space:nowrap; }
+.db-filter label:has(:disabled) { opacity:.6; cursor:default; }
+.db-filter input { margin:0; width:15px; height:15px; accent-color:var(--blue); }
+.db-scroll { overflow:auto; min-height:0; flex:1; padding:0 18px 20px; scrollbar-width:thin; }
+.db-scroll:focus-visible { outline-offset:-2px; }
+.table-detail h3 { margin:17px 0 8px; font-size:14px; gap:8px; color:var(--ink); flex-wrap:wrap; }
+.table-detail h3 svg { color:var(--sub); }
+.table-detail h3 small,.table-detail h3 span { color:var(--sub); font-size:12px; font-weight:400; }
+.table-detail h3 span { margin-left:auto; }
+.table-detail table { width:100%; table-layout:fixed; border-spacing:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; text-align:left; font-size:13px; }
+.db-label { width:20%; }
+.db-status { width:92px; }
+.table-detail :is(th,td) { padding:7px 11px; font-weight:400; overflow-wrap:anywhere; border-bottom:1px solid #e7ebf2; font-variant-numeric:tabular-nums; }
+.table-detail th { font-weight:550; }
+.table-detail thead { background:#f4f7fb; color:#53647d; font-size:12px; }
+.table-detail thead th { font-weight:650; }
+.table-detail tbody:last-child tr:last-child > * { border:0; }
+.table-detail .record-key th { font-size:12px; background:#eef3fb; padding-block:6px; color:#425778; }
+.record-key span { margin-right:6px; }
+.record-key em { font-style:normal; color:#ae2038; margin-left:14px; }
+.table-detail .changed { background:#fff8f7; }
+.table-detail .changed td:nth-child(3) { color:#aa1b34; font-weight:600; background:#ffe9e8; }
+.table-detail .absent,.null-value { font:12px Consolas,monospace; color:var(--sub); }
+.table-detail .changed :is(.absent,.null-value) { color:inherit; }
+.cell-state { display:flex; gap:4px; align-items:center; color:#067458; font-size:12px; font-weight:600; white-space:nowrap; }
+.changed .cell-state { color:#ad2038; }
+.no-diff { margin-top:30px; text-align:center; color:var(--sub); }
+@container (max-width:540px) {
+  .db-summary,.db-scroll { padding-inline:12px; }
+  .db-filter nav { gap:10px; }
+  .db-filter button { font-size:12px; gap:3px; }
+  .table-detail :is(th,td) { padding-inline:7px; }
+  .db-status { width:82px; }
+}
+@container (max-width:455px) {
+  .db-filter { padding-bottom:8px; gap:5px; }
+  .db-filter nav { width:100%; flex-wrap:wrap; justify-content:space-between; gap:0; }
+  .db-filter svg,.table-detail h3 small,#database .panel-heading svg:not(.icon svg) { display:none; }
+  .db-total,.db-total strong { gap:5px; font-size:12px; }
+  .db-total { justify-content:space-between; padding-inline:8px; }
+  .table-detail table { font-size:12px; }
+  .db-status { width:67px; }
+  .cell-state svg { display:none; }
+  .table-detail :is(th,td) { padding-inline:5px; }
+  .cell-state { font-size:11px; gap:2px; }
+  .db-source .switch button { padding:5px 7px; }
+  #database .panel-heading { gap:5px; }
+}
+@media (max-width:960px) {
+  .viewer.comparing:not(.enlarged) { height:80dvh; flex:none; }
+}
+
+.diff-overview { margin-top:14px; }
+.diff-overview .record-key th { padding:0; }
+.record-key button { display:flex; width:100%; padding:8px 11px; gap:12px; text-align:left; }
+.record-key button:hover { background:#e3ecfe; }
+.record-key button small { display:flex; align-items:center; margin-left:auto; color:var(--blue); font-size:12px; gap:4px; }
+#dbRow { font-size:12px; color:var(--body); border:1px solid #ccd6e7; border-radius:6px; padding:4px 6px; background:white; cursor:pointer; }
+#dbRow:focus-visible { outline:2px solid #7597ff; }
+.run-row > span:nth-child(5) small { display:block; margin:2px 0 0; white-space:nowrap; }
+@media (max-height:830px) {
+  .db-summary { padding-top:8px; }
+  .db-total { padding-block:6px; margin-top:6px; }
+  .db-filter { padding-top:1px; }
+  .db-filter button { padding-block:7px; }
+  .diff-overview { margin-top:9px; }
+  .diff-overview :is(th,td),.record-key button { padding-block:5px; }
+  #database footer { padding-block:6px; }
+}
+@container (max-width:390px) {
+  .db-total { flex-wrap:wrap; }
+  .record-key button { gap:5px; padding-inline:6px; }
+  .record-key button small { font-size:11px; }
+  .record-key button span { margin:0; }
+  .table-detail .record-key th { font-size:11px; }
+}

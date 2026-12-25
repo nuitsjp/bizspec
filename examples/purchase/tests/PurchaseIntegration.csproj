@@ -12,19 +12,17 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
-    <ProjectReference Include="..\..\..\SpecRipresa\src\SpecRipresa.Studio\SpecRipresa.Studio.csproj" />
-    <ProjectReference Include="..\..\..\SpecRipresa\src\SpecRipresa.Wpf.Friendly\SpecRipresa.Wpf.Friendly.csproj" />
-    <ProjectReference Include="..\..\..\SpecRipresa\src\SpecRipresa.Capture\SpecRipresa.Capture.csproj" />
+    <ProjectReference Include="../../../src/BizSpec.Testing.Studio/BizSpec.Testing.Studio.csproj" />
+    <ProjectReference Include="../../../src/BizSpec.Testing.Wpf/BizSpec.Testing.Wpf.csproj" />
+    <ProjectReference Include="../../../src/BizSpec.Testing.Capture/BizSpec.Testing.Capture.csproj" />
     <!-- テスト対象のアプリを同じ出力フォルダーに置く。 -->
-    <ProjectReference Include="..\..\..\SpecRipresa\samples\PurchaseApp\PurchaseApp.csproj" />
+    <ProjectReference Include="../app/PurchaseApp.csproj" />
   </ItemGroup>
   <!-- NuGet パッケージでは自動で読み込まれる。ここではプロジェクト参照のため明示する。 -->
   <ItemGroup>
-    <Compile Include="../../../SpecRipresa/samples/PurchaseTests/PurchaseSystem.cs" />
-    <Compile Include="../../../SpecRipresa/samples/PurchaseTests/PurchaseDatabase.cs" />
-    <Compile Include="../../../SpecRipresa/src/SpecRipresa.Studio/RunSettings.cs" />
+    <Compile Include="../../../src/BizSpec.Testing.Studio/RunSettings.cs" />
     <Using Include="System.IO" />
     <ProjectReference Include="../../../src/BizSpec.Core/BizSpec.Core.csproj" />
   </ItemGroup>
-  <Import Project="..\..\..\SpecRipresa\src\SpecRipresa.Studio\build\SpecRipresa.Studio.targets" />
+  <Import Project="../../../src/BizSpec.Testing.Studio/build/BizSpec.Testing.Studio.targets" />
 </Project>

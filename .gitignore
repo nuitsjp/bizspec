@@ -3,6 +3,7 @@ obj/
 .vs/
 *.user
 out/
+runs/
 .playwright-cli/
 .yomiyasu/
 node_modules/

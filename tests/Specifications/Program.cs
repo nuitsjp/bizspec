@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using BizSpec.Cli;
 using BizSpec.Core.Validation;
 using Specifications;
-using SpecRipresa;
+using BizSpec.Testing;
 
 Console.OutputEncoding = Encoding.UTF8;
 if (Console.IsInputRedirected) Console.SetIn(new StreamReader(Console.OpenStandardInput(), Encoding.UTF8));

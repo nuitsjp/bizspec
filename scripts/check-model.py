@@ -1,4 +1,4 @@
-"""Project the reviewed SpecRipresa cases and exercise both positive and negative controls."""
+"""Project the reviewed concrete cases and exercise both positive and negative controls."""
 import copy
 import json
 from pathlib import Path

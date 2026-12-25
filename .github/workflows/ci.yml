@@ -28,7 +28,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: true
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       - name: Build, test and validate both models
@@ -93,9 +92,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          submodules: true
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca
       - run: mise run npm:install
+      - name: Audit the Windows dependencies
+        run: dotnet restore bizspec.windows.slnx -p:NuGetAuditMode=all -warnaserror:NU1901,NU1902,NU1903,NU1904
       - run: dotnet build src/BizSpec.Cli -c Release
       - run: python scripts/check-purchase.py generate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -122,3 +122,36 @@ jobs:
       - run: mise run npm:install
       - run: dotnet build src/BizSpec.Cli -c Release
       - run: python scripts/check-purchase.py verify
+
+  windows-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [purchase, packages]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca
+      - name: Install FFmpeg
+        run: choco install ffmpeg -y --no-progress
+      - name: Generate the purchase definitions
+        if: matrix.check == 'purchase'
+        run: |
+          mise run npm:install
+          dotnet build src/BizSpec.Cli -c Release
+          python scripts/check-purchase.py generate
+      - name: Operate the WPF examples and check the evidence
+        shell: pwsh
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + $env:Path
+          python scripts/check-windows-tests.py $env:CHECK
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-tests-${{ matrix.check }}
+          path: out/windows-tests/*/runs/

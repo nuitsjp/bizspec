@@ -1,4 +1,4 @@
-using SpecRipresa;
+using BizSpec.Testing;
 
 namespace PurchaseTests;
 

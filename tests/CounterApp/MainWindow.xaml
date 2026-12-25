@@ -1,0 +1,14 @@
+<Window x:Class="CounterApp.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="カウンター" SizeToContent="WidthAndHeight" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+    FontFamily="Yu Gothic UI" FontSize="18">
+  <StackPanel Margin="32" Width="280">
+    <TextBlock Text="押した回数" Foreground="#52707B"/>
+    <TextBlock x:Name="Count" Text="0" FontSize="48" FontWeight="Bold" Margin="0,4,0,16"/>
+    <StackPanel Orientation="Horizontal">
+      <Button x:Name="Increment" Content="1 増やす" Padding="16,6" Click="Add"/>
+      <Button x:Name="Reset" Content="リセット" Padding="16,6" Margin="12,0,0,0" Click="Clear"/>
+    </StackPanel>
+  </StackPanel>
+</Window>
