@@ -319,6 +319,7 @@ public delegate bool Found(IntPtr h, IntPtr p);
 [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, Found f, IntPtr p);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+[DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessage")] public static extern IntPtr Read(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder l);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 public static IntPtr Name(IntPtr dialog) {
   IntPtr name = IntPtr.Zero;
@@ -332,8 +333,12 @@ public static IntPtr Name(IntPtr dialog) {
     $null = [Win.Picker]::GetWindowThreadProcessId($h, [ref]$owner)
     $name = [Win.Picker]::Name($h)
     if ($owner -eq ${pid} -and $name -ne [IntPtr]::Zero) {
-      Start-Sleep -Milliseconds 300
-      $null = [Win.Picker]::SendMessage($name, 0xC, [IntPtr]::Zero, '${file}')
+      # 開いた直後のダイアログは、入力した後から既定のファイル名を書き込むことがある。1秒続けて残るまで入力し直す。
+      for ($kept = 0; $kept -lt 5 -and [Win.Picker]::GetWindowThreadProcessId($name, [ref]$owner); $kept++) {
+        $text = New-Object Text.StringBuilder 1024; $null = [Win.Picker]::Read($name, 0xD, [IntPtr]1024, $text)
+        if ($text.ToString() -ne '${file}') { $null = [Win.Picker]::SendMessage($name, 0xC, [IntPtr]::Zero, '${file}'); $kept = -1 }
+        Start-Sleep -Milliseconds 200
+      }
       if ([Win.Picker]::PostMessage($h, 0x111, [IntPtr]1, [IntPtr]::Zero)) { 'done' }; break } }`],
   { encoding: "utf8", timeout: 30_000 }).includes("done"));
 
