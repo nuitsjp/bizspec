@@ -45,9 +45,9 @@ objects:
         multiplicity: "1"
 
   - id: spec-docs
-    name: 配布用仕様書（単一HTML）
+    name: 配布用仕様書
     group: モデル全体・成果物
-    description: 業務とシステムの仕様、図、シナリオ、テスト仕様をまとめた HTML ファイル。実テスト結果や前版との比較を添えて、関係者がブラウザーで読める。
+    description: 業務とシステムの仕様、図、シナリオ、テスト仕様をまとめた HTML。1つのファイルにまとめたものと、画像と動画を別ファイルにして Web サーバーに置くものがある。実テスト結果や前版との比較を添えて、関係者がブラウザーで読める。
     relations:
       - to: logical-model
         kind: dependency

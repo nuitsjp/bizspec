@@ -70,7 +70,7 @@ dotnet run --project src/BizSpec.Cli -- verify-tests examples/order-management -
 
 JSON と CSV の実テスト結果には実行したテスト仕様を識別する `fingerprint` が必要です。テストケース ID が同じでも、現在の仕様と `fingerprint` が異なる結果は再確認が必要になり、突き合わせは不合格になります。詳しくは[実テストとの突き合わせ](docs/model-validation.md#実テストとの突き合わせ)を参照してください。
 
-配布用仕様書に実テスト結果を載せるには、`export` に `--results` を指定してください。前版からの変更を確認するには、前版のモデルディレクトリーを `--baseline` に指定します。各オプションは単独でも使えます。[実テスト結果と前版比較を書き出す](docs/model-validation.md#実テスト結果と前版比較を書き出す)
+配布用仕様書に実テスト結果を載せるには、`export` に `--results` を指定してください。前版からの変更を確認するには、前版のモデルディレクトリーを `--baseline` に指定します。各オプションは単独でも使えます。`--site` を付けると、画像と動画を別ファイルにして Web サーバーに置ける形で書き出します。[実テスト結果と前版比較を書き出す](docs/model-validation.md#実テスト結果と前版比較を書き出す)
 
 `bizspec validate spec --definitions out/spec/definitions.json --baseline previous-spec --strict` は、前版の `previous-spec` にあったファイル、遷移、テストケースがなくなった場合も不合格にします。網羅率が100%のままでも、業務を丸ごと削除したことに気付けます。
 

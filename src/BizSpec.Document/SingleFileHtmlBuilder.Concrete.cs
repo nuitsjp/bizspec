@@ -13,12 +13,14 @@ public sealed partial class SingleFileHtmlBuilder
         return $"#/tests/{Esc(id[..sep])}?case={Esc(id[(sep + 1)..])}";
     }
 
-    private static string EmbedEvidence(string path, string id, byte[] bytes)
+    // 画像と動画は、利用者が開くまで読み込まれないように template に入れる。
+    private static string EmbedEvidence(HtmlRenderContext ctx, string path, string id)
     {
-        var data = Convert.ToBase64String(bytes);
-        var media = Path.GetExtension(path) == ".png"
-            ? $"<img alt=\"実行時の画面\" src=\"data:image/png;base64,{data}\">"
-            : $"<video controls preload=\"metadata\" src=\"data:video/webm;base64,{data}\"></video>";
+        var bytes = ctx.Analysis.Concrete!.Media[path];
+        bool image = Path.GetExtension(path) == ".png";
+        var type = image ? "image/png" : "video/webm";
+        var source = ctx.SaveMedia?.Invoke(type, bytes) ?? $"data:{type};base64,{Convert.ToBase64String(bytes)}";
+        var media = image ? $"<img alt=\"実行時の画面\" src=\"{source}\">" : $"<video controls preload=\"metadata\" src=\"{source}\"></video>";
         return $"<template id=\"{id}\">{media}</template>";
     }
 

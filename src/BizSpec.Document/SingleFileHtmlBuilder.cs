@@ -8,7 +8,7 @@ using BizSpec.Uml;
 namespace BizSpec.Document;
 
 /// <summary>
-/// 全仕様書と BPMN/UML 図を 1 つの自己完結 HTML にまとめるビルダー。
+/// 全仕様書と BPMN/UML 図を 1 つの自己完結 HTML にまとめるビルダー。Web に置く場合は、画像と動画だけを別ファイルにする。
 /// 配布モード（export）と開発モード（serve）の双方で同じ描画エンジンを共有する。
 /// </summary>
 public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, string? testPage = null)
@@ -40,6 +40,8 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         public PathEvaluation? Paths { get; init; }
         public required bool IsDevMode { get; init; }
         public required string? TestPage { get; init; }
+        /// <summary>画像と動画を別ファイルに保存し、HTML からの相対パスを返す。null なら HTML に埋め込む。</summary>
+        public Func<string, byte[], string>? SaveMedia { get; init; }
         public required IReadOnlyList<SystemDefinition> OrderedSystems { get; init; }
         public required Dictionary<string, SystemDefinition> SystemsById { get; init; }
         public required IReadOnlyList<BusinessUseCase> OrderedBucs { get; init; }
@@ -70,21 +72,21 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         ExportToFile(model, outputFilePath, analysis: null);
 
     internal void ExportToFile(BizSpecModel model, string outputFilePath, ModelAnalysisContext? analysis,
-        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null)
+        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null, Func<string, byte[], string>? saveMedia = null)
     {
         var fullPath = Path.GetFullPath(outputFilePath);
         var dir = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        var parts = ExportParts(model, analysis, results, baseline);
+        var parts = ExportParts(model, analysis, results, baseline, saveMedia);
         using var writer = new StreamWriter(fullPath, append: false, Utf8NoBom, bufferSize: 16 * 1024);
         foreach (var part in parts) writer.Write(part);
     }
 
     internal IEnumerable<string> ExportParts(BizSpecModel model, ModelAnalysisContext? analysis,
-        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null)
+        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null, Func<string, byte[], string>? saveMedia = null)
     {
         // 検証とページ生成をファイルの作成前に済ませ、タグの境界で区切って出力する。
-        var pages = BuildPages(model, isDevMode: false, analysis, results, baseline);
+        var pages = BuildPages(model, isDevMode: false, analysis, results, baseline, saveMedia: saveMedia);
         return WrapShell(model.Manifest.Name, pages, false, null).Select(part => part.Replace("\r\n", "\n"));
     }
 
@@ -107,9 +109,10 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         BuildPages(model, isDevMode).Markup();
 
     internal ViewerDocument BuildPages(BizSpecModel model, bool isDevMode, ModelAnalysisContext? analysis = null,
-        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null, ViewerDocument? previous = null)
+        TestVerificationReport? results = null, ModelAnalysisContext? baseline = null, ViewerDocument? previous = null,
+        Func<string, byte[], string>? saveMedia = null)
     {
-        var ctx = BuildRenderContext(model, isDevMode, analysis, results, baseline);
+        var ctx = BuildRenderContext(model, isDevMode, analysis, results, baseline, saveMedia);
         var document = new ViewerDocument(RenderSidebar(ctx), RenderToolbar(isDevMode), isDevMode ? model.FileVersions : null);
         document.Add("/", RenderDashboard(ctx));
         document.Add("/business", RenderBusinessOverview(ctx));
@@ -225,12 +228,12 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             document.Add(suite.Route, header, "/tests", cases);
         }
 
-        document.Evidence = [.. ctx.Evidence.Select(file => EmbedEvidence(file.Key, file.Value, ctx.Analysis.Concrete!.Media[file.Key]))];
+        document.Evidence = [.. ctx.Evidence.Select(file => EmbedEvidence(ctx, file.Key, file.Value))];
         return document;
     }
 
     private HtmlRenderContext BuildRenderContext(BizSpecModel model, bool isDevMode, ModelAnalysisContext? analysis,
-        TestVerificationReport? results, ModelAnalysisContext? baseline)
+        TestVerificationReport? results, ModelAnalysisContext? baseline, Func<string, byte[], string>? saveMedia)
     {
         if (analysis is null)
         {
@@ -310,6 +313,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             Analysis = analysis,
             IsDevMode = isDevMode,
             TestPage = isDevMode ? testPage : null,
+            SaveMedia = saveMedia,
             OrderedSystems = orderedSystems,
             SystemsById = orderedSystems.ToFirstById(s => s.Id),
             OrderedBucs = orderedBucs,
