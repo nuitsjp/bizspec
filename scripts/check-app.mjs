@@ -32,6 +32,21 @@ const freePort = () => new Promise(resolve => {
   });
 });
 
+function diagnose(child) {
+  console.log("App exit code:", child.exitCode);
+  const { stdout, stderr } = spawnSync("powershell", ["-NoProfile", "-Command", `
+    Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle | Out-String -Width 200
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-2) } -ErrorAction SilentlyContinue |
+      Where-Object ProviderName -in '.NET Runtime', 'Application Error' | Select-Object -First 2 -ExpandProperty Message
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+    $i.Save('${path.join(work, "screen.png")}')`], { encoding: "utf8" });
+  console.log(stdout, stderr);
+}
+
 async function open(tests, env = {}) {
   const data = mkdtempSync(path.join(work, "run-"));
   const port = await freePort();
@@ -39,7 +54,8 @@ async function open(tests, env = {}) {
     stdio: "ignore",
     env: { ...process.env, ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port },
   });
-  const browser = await until("WebView2", () => chromium.connectOverCDP("http://127.0.0.1:" + port).catch(() => null));
+  const browser = await until("WebView2", () => chromium.connectOverCDP("http://127.0.0.1:" + port).catch(() => null))
+    .catch(error => { diagnose(child); throw error; });
   const page = await until("page", () => browser.contexts()[0].pages().find(p => p.url().startsWith("http://127.0.0.1")));
   const base = new URL(page.url()).origin;
   assert.match(await page.title(), /備品購入/);

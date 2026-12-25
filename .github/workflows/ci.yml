@@ -173,3 +173,4 @@ jobs:
           path: |
             out/windows-tests/*/runs/
             out/app-tests/*/runs/
+            out/app-tests/screen.png
