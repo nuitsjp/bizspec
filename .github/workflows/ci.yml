@@ -155,6 +155,9 @@ jobs:
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'BizSpec.App.exe' -Value '--remote-debugging-port=9222'
           'WEBVIEW2_DEBUG_PORT=9222' >> $env:GITHUB_ENV
+      - name: Install the browser that opens the exported site
+        if: matrix.check == 'app-tests'
+        run: npm run browser:install
       - name: Operate the app
         if: startsWith(matrix.check, 'app')
         timeout-minutes: 10

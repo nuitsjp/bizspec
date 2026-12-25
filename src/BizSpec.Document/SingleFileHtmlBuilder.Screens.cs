@@ -50,10 +50,10 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append("<div><h2>画面イメージ</h2>");
                 sb.Append("<figure class=\"screen-image\"><div class=\"screen-frame\">");
                 sb.Append($"<div class=\"screen-frame-bar\" aria-hidden=\"true\"><span class=\"screen-frame-dots\"><i></i><i></i><i></i></span><span class=\"screen-frame-title\">{SvgHelper.Esc(screen.Name)}</span></div>");
-                // ADR-44（配布モードはデータ URI 埋め込み）・ADR-55（開発モードはローカルサーバー配信）
+                // ADR-44（単一 HTML はデータ URI 埋め込み）・ADR-55（開発モードはローカルサーバー配信）・ADR-119（Web は別ファイル）
                 var imgSrc = isDevMode
                     ? $"/api/images/{Uri.EscapeDataString(sys.Id)}/{Uri.EscapeDataString(ui.Id)}/{Uri.EscapeDataString(spec.Image!)}?v={image.ContentHash}"
-                    : image.ToDataUri();
+                    : ctx.SaveMedia?.Invoke(image.MediaType, image.Content) ?? image.ToDataUri();
                 sb.Append($"<div class=\"screen-image-map\"><img src=\"{SvgHelper.Esc(imgSrc)}\" loading=\"lazy\" alt=\"{SvgHelper.Esc(screen.Name)}の画面イメージ\">");
                 if (ctx.Analysis.Model.ScreenLayout is { } layout)
                 {

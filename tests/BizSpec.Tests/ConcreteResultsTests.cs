@@ -280,6 +280,40 @@ public sealed class ConcreteResultsTests : IDisposable
     }
 
     [Fact]
+    public void SiteKeepsMediaInSeparateFilesAndLeavesOutWhoRanTheTest()
+    {
+        var record = Record(test);
+        record["environment"] = new JsonObject { ["user"] = "tester-7", ["machine"] = "PC-7" };
+        var step = record["calls"]![0]!["steps"]![0]!;
+        step["after"] = "capture.png";
+        record["calls"]![0]!["movie"] = "capture.webm";
+        Write("capture.png", "image");
+        Write("capture.webm", "video");
+        Save(record);
+        var site = Path.Combine(dir.FullName, "site");
+        string[] Export()
+        {
+            Run(0, "export", "--site", "--definitions", definitions, "--results", results, "-o", site);
+            return [.. Directory.EnumerateFiles(Path.Combine(site, "media")).Select(f => Path.GetFileName(f)!).Order()];
+        }
+        var media = Export();
+        var html = File.ReadAllText(Path.Combine(site, "index.html"));
+        Assert.Equal([".png", ".webm"], media.Select(Path.GetExtension).Order());
+        Assert.All(media, name => Assert.Contains($"src=\"media/{name}\"", html));
+        Assert.DoesNotContain("base64,", html);
+        Assert.DoesNotContain("tester-7", html);
+        Assert.DoesNotContain("PC-7", html);
+        Assert.DoesNotContain("capture.png", html);
+
+        Write("site/media/notes.txt", "利用者のファイル");
+        Write("capture.png", "another image");
+        var updated = Export();
+        Assert.Equal(3, updated.Length);
+        Assert.Contains("notes.txt", updated);
+        Assert.DoesNotContain(media.Single(f => f.EndsWith(".png", StringComparison.Ordinal)), updated);
+    }
+
+    [Fact]
     public void ValidateSeparatesDefinitionErrorsFromModelDiagnostics()
     {
         Write("definitions.json", "[null]");

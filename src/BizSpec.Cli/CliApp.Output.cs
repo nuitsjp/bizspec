@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using BizSpec.Core.Models;
 
 namespace BizSpec.Cli;
@@ -36,6 +38,30 @@ public static partial class CliApp
             File.Delete(temporaryFile);
         }
     }
+
+    // 画像と動画を、内容から決めた名前で index.html の隣の media に保存する。前回の書き出しだけが使っていたファイルは消す。
+    private static void WriteSite(string index, Action<Func<string, byte[], string>> write)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(index)!, "media")).FullName;
+        HashSet<string> used = [];
+        write((type, content) =>
+        {
+            var name = Convert.ToHexString(SHA256.HashData(content))[..32].ToLowerInvariant() + type switch
+            {
+                "image/svg+xml" => ".svg",
+                "image/jpeg" => ".jpg",
+                _ => "." + type[(type.IndexOf('/') + 1)..],
+            };
+            var file = new FileInfo(Path.Combine(folder, name));
+            if (used.Add(name) && !(file.Exists && file.Length == content.Length)) File.WriteAllBytes(file.FullName, content);
+            return "media/" + name;
+        });
+        foreach (var file in Directory.EnumerateFiles(folder))
+            if (SiteMedia().IsMatch(Path.GetFileName(file)) && !used.Contains(Path.GetFileName(file))) File.Delete(file);
+    }
+
+    [GeneratedRegex(@"^[0-9a-f]{32}\.[a-z]+$")]
+    private static partial Regex SiteMedia();
 
     private static string ResolveLinks(string fullPath)
     {

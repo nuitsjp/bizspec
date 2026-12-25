@@ -73,17 +73,25 @@ public static partial class CliApp
         writer.WriteLine($"bizspec {version}");
     }
 
-    private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr) =>
-        RunExportCore(
+    private static int RunExport(string[] args, TextWriter stdout, TextWriter stderr)
+    {
+        bool site = args.Contains("--site");
+        return RunExportCore(
             args, stdout, stderr,
-            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>] [--definitions <file.json>] [--results <file.json|.csv|folder>] [--baseline <model-dir>] [--prime-paths]",
-            description: "論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。",
-            defaultOutput: Path.Combine("out", "spec.html"),
-            what: "単一 HTML 仕様書",
+            usage: "使い方: bizspec export <model-dir> [-o <output-file.html>] [--site [-o <output-dir>]] [--definitions <file.json>] [--results <file.json|.csv|folder>] [--baseline <model-dir>] [--prime-paths]",
+            description: "論理モデルを検証し、配布用の単一自己完結 HTML 仕様書を書き出します（既定: out/spec.html）。\n--site を付けると、Web サーバーに置くファイル一式を書き出します（既定: out/site）。",
+            defaultOutput: site ? Path.Combine("out", "site") : Path.Combine("out", "spec.html"),
+            what: site ? "Web 用の仕様書" : "単一 HTML 仕様書",
             loadImages: true,
             write: (model, analysis, file, results, baseline) =>
-                new SingleFileHtmlBuilder(args.Contains("--prime-paths")).ExportToFile(model, file, analysis, results, baseline),
-            allowReview: true);
+            {
+                var builder = new SingleFileHtmlBuilder(args.Contains("--prime-paths"));
+                if (site) WriteSite(file, saveMedia => builder.ExportToFile(model, file, analysis, results, baseline, saveMedia));
+                else builder.ExportToFile(model, file, analysis, results, baseline);
+            },
+            allowReview: true,
+            fileInDirectory: site ? "index.html" : null);
+    }
 
     private static int RunExportTests(string[] args, TextWriter stdout, TextWriter stderr) =>
         RunExportCore(
@@ -257,7 +265,8 @@ public static partial class CliApp
         bool loadImages,
         Action<BizSpecModel, ModelAnalysisContext, string, TestVerificationReport?, ModelAnalysisContext?> write,
         bool allowReview = false,
-        bool overwrite = true)
+        bool overwrite = true,
+        string? fileInDirectory = null)
     {
         if (TryHandleHelp(args, stdout, usage, description))
             return 0;
@@ -273,7 +282,7 @@ public static partial class CliApp
         {
             var parts = args[i].Split('=', 2);
             var option = parts[0];
-            if (allowReview && args[i] == "--prime-paths")
+            if (allowReview && args[i] is ("--prime-paths" or "--site"))
                 continue;
             if (option is "-o" or "--output" || (allowReview && option is "--results" or "--baseline" or "--definitions"))
             {
@@ -308,6 +317,8 @@ public static partial class CliApp
             stderr.WriteLine(usage);
             return 2;
         }
+
+        if (fileInDirectory is not null) outputFile = Path.Combine(outputFile, fileInDirectory);
 
         var result = LoadValidateAndReport(modelDir, loadImages, stdout, stderr);
         if (!result.IsValid)

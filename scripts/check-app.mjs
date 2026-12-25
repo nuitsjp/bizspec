@@ -442,7 +442,58 @@ async function first() {
   console.log("The app asked before the first launch and stored the record under its own folder");
 }
 
-// 備品購入の全件を実行し、履歴に並ぶことと、2回目の結果を前回と比べられることを確かめる。
+// 書き出した一式を Web サーバーに置き、画像と動画が開くまで読み込まれないことと、編集や実行の機能、実行者の情報を含まないことを確かめる。
+async function site(session, record) {
+  const folder = path.join(session.data, "site");
+  execFileSync(path.resolve("src/BizSpec.Cli/bin/Release/net10.0/bizspec.exe"), ["export", "examples/purchase/model", "--site", "-o", folder,
+    "--definitions", path.join(session.data, "definitions.json"), "--results", path.join(session.data, "results", "備品購入")]);
+  const html = readFileSync(path.join(folder, "index.html"), "utf8");
+  for (const text of [record.environment.user, record.environment.machine, "/api/", "を実行する", "data-edit-toggle", "base64,"])
+    assert.ok(text && !html.includes(text), text + " is in the exported file");
+
+  const types = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".webm": "video/webm" };
+  const requested = [];
+  const server = createServer((request, response) => {
+    const name = request.url === "/" ? "/index.html" : request.url;
+    requested.push(name);
+    const file = path.join(folder, name);
+    if (!existsSync(file)) return response.writeHead(404).end();
+    const content = readFileSync(file), range = request.headers.range?.match(/bytes=(\d+)-(\d*)/);
+    const start = +(range?.[1] ?? 0), end = range?.[2] ? +range[2] : content.length - 1;
+    response.writeHead(range ? 206 : 200, { "Content-Type": types[path.extname(file)], "Accept-Ranges": "bytes",
+      ...range && { "Content-Range": `bytes ${start}-${end}/${content.length}` } });
+    response.end(content.subarray(start, end + 1));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_MCP_EXECUTABLE_PATH });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/#/tests/systems/purchase/apply?case=f-01`);
+    const card = page.locator('.view.is-active [data-case="f-01"]');
+    await card.getByText("実行結果　合格").waitFor();
+    await sleep(500);
+    const media = () => requested.filter(name => name.startsWith("/media/"));
+    assert.deepEqual(media(), []);
+    await card.getByRole("button", { name: "画面", exact: true }).first().click();
+    const image = page.locator(".evidence-dialog img");
+    await until("image", () => image.evaluate(i => i.complete && i.naturalWidth > 0));
+    assert.equal(media().length, 1);
+    await page.click(".evidence-dialog button");
+    const button = card.getByRole("button", { name: "動画" }).last();
+    const start = +await button.getAttribute("data-start");
+    await button.click();
+    await until("movie at " + start, () => page.locator(".evidence-dialog video").evaluate((v, start) =>
+      v.duration > 1 && !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - Math.min(start, v.duration)) < 0.1, start));
+    assert.match(media().at(-1), /\.webm$/);
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+  console.log("The exported site showed the result, and loaded its images and movies only when opened");
+}
+
+// 備品購入の全件を実行し、履歴に並ぶことと、2回目の結果を前回と比べられること、Web に書き出した結果を開けることを確かめる。
 async function all() {
   const session = await open(purchase);
   const { page } = session;
@@ -454,6 +505,7 @@ async function all() {
     const kept = await session.finished();
     assert.equal(kept.status, "合格", kept.failure);
     assert.equal((await session.saved(kept.id)).movie, "movie.webm");
+    await site(session, kept);
     // 残した記録の動画を、実行前の画面で再生できる。
     await session.list();
     await page.evaluate(() => { location.hash = "#F-01"; });
