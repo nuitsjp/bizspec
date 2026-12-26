@@ -25,7 +25,7 @@ def run(command, scenario, expected, **defect):
     assert environment["commit"] == revision and environment["modified"] is modified, environment
     files = {file.name for file in records[0].parent.iterdir()}
     print(f"{scenario} {defect or ''}: exit code {code}, {len(files)} files", flush=True)
-    return record, files
+    return record, files, records[0].parent
 
 
 def purchase():
@@ -33,14 +33,14 @@ def purchase():
     subprocess.run(["dotnet", "build", "examples/purchase/tests", "-c", "Release", "--nologo"], cwd=root, check=True)
     command = [root / f"examples/purchase/tests/{framework}/PurchaseIntegration.exe", root / "out/purchase/template.json"]
     for test in json.loads((root / "out/purchase/definitions.json").read_bytes()):
-        _, files = run(command, test["Id"], 0)
+        _, files, _ = run(command, test["Id"], 0)
         assert files == {"record.json"}, files
 
-    record, files = run(command, "F-01", 1, PURCHASEAPP_DEFECT="status")
+    record, files, _ = run(command, "F-01", 1, PURCHASEAPP_DEFECT="status")
     assert record["calls"][0]["database"]["status"] == "ng" and "F-01.webm" in files, files
 
     # Only the failed call keeps its evidence. The last call still removes the test data.
-    record, files = run(command, "B-01", 1, PURCHASEAPP_DEFECT="approve")
+    record, files, _ = run(command, "B-01", 1, PURCHASEAPP_DEFECT="approve")
     calls = record["calls"]
     assert [call.get("status") for call in calls] == ["ok", "ng", None]
     assert calls[2]["after"][1]["status"] == "ok"
@@ -64,10 +64,9 @@ def packages():
     # The dialog draws its content late. Its image must match the one taken without the delay.
     sizes = []
     for delay in ({}, {"COUNTERAPP_DELAY": "700"}):
-        _, files = run(command, "C-01", 1, COUNTERAPP_DEFECT="reset", **delay)
+        _, files, run_folder = run(command, "C-01", 1, COUNTERAPP_DEFECT="reset", **delay)
         assert "03-after.png" in files, files
-        latest = max(work.glob("C-01-*/runs/*/03-after.png"), key=lambda file: file.stat().st_mtime)
-        sizes.append(latest.stat().st_size)
+        sizes.append((run_folder / "03-after.png").stat().st_size)
     assert sizes[1] > sizes[0] * 0.8, f"The dialog was captured before its content appeared: {sizes}"
 
 

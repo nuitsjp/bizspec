@@ -137,8 +137,9 @@ public sealed partial class SingleFileHtmlBuilder
         return fallbackNames.Count > 0 ? SvgHelper.Esc(string.Join("、", fallbackNames)) : "—";
     }
 
-    private static string RenderUiCoverageDetails(UiCoverageReport uiCov, SystemDefinition sys, UserInterface ui, bool isDevMode)
+    private static string RenderUiCoverageDetails(UiCoverageReport uiCov, SystemDefinition sys, UiFlowGraph graph, bool isDevMode)
     {
+        var ui = graph.Ui;
         var report = uiCov.Coverage;
         if (report.Pairs.Count == 0 && uiCov.UnscopedTransitions.Count == 0 && uiCov.UnscopedScreens.Count == 0) return "";
         var hasGap = report.CoveredTransitions < report.TotalTransitions
@@ -163,7 +164,7 @@ public sealed partial class SingleFileHtmlBuilder
             summaryParts.Add($"UC未参照画面 {uiCov.UnscopedScreens.Count}");
         }
 
-        var screensById = ui.Screens.ToFirstById(s => s.Id);
+        var screensById = graph.ScreensById;
         var sourceFile = ui.SourceFile;
         var sb = new StringBuilder();
         sb.Append($"<details class=\"ref-fold\" data-anchor=\"sec-ui-coverage\"{openAttr}><summary>UI 全体の網羅状況（{SvgHelper.Esc(string.Join(" / ", summaryParts))}）</summary>");

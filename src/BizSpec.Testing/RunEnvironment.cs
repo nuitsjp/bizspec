@@ -10,7 +10,7 @@ namespace BizSpec.Testing;
 public sealed record RunEnvironment
 {
     /// <summary>アプリが自分のバージョンをテスト用 exe に渡す環境変数。</summary>
-    public const string AppVersion = "BIZSPEC_APP_VERSION";
+    public const string AppVersion = TestProtocol.AppVersion;
 
     /// <summary>テスト用 exe をビルドしたときのコミットと、未コミットの変更の有無。Git で管理していなければ null。</summary>
     public string? Commit { get; init; }

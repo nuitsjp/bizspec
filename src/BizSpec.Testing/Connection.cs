@@ -1,6 +1,5 @@
 using System.IO.Pipes;
-using System.Text;
-using System.Text.Json;
+using static BizSpec.TestProtocol;
 
 namespace BizSpec.Testing;
 
@@ -10,35 +9,29 @@ namespace BizSpec.Testing;
 /// </summary>
 internal static class Connection
 {
-    /// <summary>送受信の形式を変えたら上げる。アプリは同じ番号のテストだけを実行する。</summary>
-    private const int Protocol = 2;
-
     public static int Serve<TSystem>(TestService<TSystem> service, string pipeName)
     {
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
         pipe.Connect(10_000);
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        var reader = new StreamReader(pipe, utf8);
-        var writer = new StreamWriter(pipe, utf8) { AutoFlush = true };
+        var reader = new StreamReader(pipe, Utf8);
+        var writer = new StreamWriter(pipe, Utf8) { AutoFlush = true };
         try
         {
-            writer.WriteLine(JsonSerializer.Serialize(new { protocol = Protocol }, JsonSerializerOptions.Web));
+            writer.WriteLine(Encode(new Hello(TestProtocol.Version)));
             while (reader.ReadLine() is { } line)
             {
                 Reply reply;
                 try
                 {
-                    var request = JsonSerializer.Deserialize<Request>(line, JsonSerializerOptions.Web)!;
+                    var request = Decode<Request>(line);
                     reply = service.Handle(request.Method, request.Path, request.Body);
                 }
                 catch (Exception error) { reply = new(500, error.Message); }
-                writer.WriteLine(JsonSerializer.Serialize(reply, JsonSerializerOptions.Web));
+                writer.WriteLine(Encode(reply));
             }
         }
         catch (IOException) { }
         service.Finish();
         return 0;
     }
-
-    private sealed record Request(string Method, string Path, string? Body);
 }

@@ -77,7 +77,7 @@ internal sealed class ResultStore(string data, string product, UserData user, Te
     /// <summary>この製品のすべての記録。新しい順に並べる。保存先に接続できない間は、手元に残っている記録だけを返す。</summary>
     public RunSummary[] History() =>
         [.. Unsaved(data).Concat(Stored()).AsParallel().WithDegreeOfParallelism(8).Select(Summarize).OfType<RunSummary>()
-            .DistinctBy(r => r.Id).OrderByDescending(r => r.FinishedAt)];
+            .DistinctBy(r => r.Id).OrderByDescending(r => r.FinishedAt).ThenByDescending(r => r.Id, StringComparer.Ordinal)];
 
     /// <returns>記録の JSON。削除されていれば null。</returns>
     public string? Read(string id)

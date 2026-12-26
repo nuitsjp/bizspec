@@ -253,17 +253,12 @@ public sealed class ModelLoader
                     }
                 }
 
-                var sysId = sys is not null && !string.IsNullOrEmpty(sys.Id) ? sys.Id : dirName;
                 var uiDir = Path.Combine(sysDir, "ui");
                 var uis = LoadEntities<UserInterface>(
                     fullRoot,
                     uiDir,
                     u => u.Id,
-                    (u, rel) =>
-                    {
-                        u.SystemId = sysId;
-                        u.SourceFile = rel;
-                    },
+                    (u, rel) => u.SourceFile = rel,
                     diagnostics,
                     out var uiYamlFileNames);
 
@@ -273,11 +268,7 @@ public sealed class ModelLoader
                     fullRoot,
                     Path.Combine(sysDir, "use-cases"),
                     s => s.Id,
-                    (s, rel) =>
-                    {
-                        s.SystemId = sysId;
-                        s.SourceFile = rel;
-                    },
+                    (s, rel) => s.SourceFile = rel,
                     diagnostics);
 
                 if (sys is not null)

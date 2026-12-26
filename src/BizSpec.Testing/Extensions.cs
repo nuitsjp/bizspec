@@ -24,7 +24,7 @@ public interface IEvidenceRecorder : IDisposable
 
     /// <summary>
     /// 指定した時刻（Stopwatch.GetTimestamp）より後の画面が届き、画面の変化が止まるまで待つ。手順の操作の後の画像を撮る前に呼ぶ。
-    /// ready は、手順の CaptureWhen で表示を確かめた後なら true。変化を待たず、確かめた画面が届くまでだけ待つ。
+    /// CaptureWhen があれば ready は true。最後に条件を満たさなかった時刻以降の画面を待ち、静止を確かめる時間を短くする。
     /// </summary>
     void WaitForChange(long timestamp, bool ready);
 

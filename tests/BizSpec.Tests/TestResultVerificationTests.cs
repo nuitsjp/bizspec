@@ -511,7 +511,7 @@ public sealed class TestResultVerificationTests
             foreach (var spec in ui.ScreenSpecs)
             {
                 spec.Items.Reverse();
-                foreach (var item in ModelValidator.FlattenItems(spec.Items))
+                foreach (var item in spec.AllItems())
                 {
                     item.Validations.Reverse();
                     item.Items.Reverse();
@@ -538,8 +538,8 @@ public sealed class TestResultVerificationTests
         string Fingerprint() => TestResultVerifier.CollectExpectedTestCases(model).Single(test => test.Id == testId).Fingerprint;
 
         var original = Fingerprint();
-        var item = ModelValidator.FlattenItems(model.UserInterfaces.SelectMany(ui => ui.ScreenSpecs)
-            .Single(spec => spec.Id == "order-form").Items).Single(item => item.Id == "item-quantity");
+        var item = model.UserInterfaces.SelectMany(ui => ui.ScreenSpecs)
+            .Single(spec => spec.Id == "order-form").AllItems().Single(item => item.Id == "item-quantity");
         item.Required = !item.Required;
         var changedInput = Fingerprint();
         Assert.NotEqual(original, changedInput);

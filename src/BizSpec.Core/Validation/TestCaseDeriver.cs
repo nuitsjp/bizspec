@@ -172,8 +172,7 @@ internal static class TestCaseDeriver
         string TaskId,
         string TaskName,
         string TaskKindLabel,
-        string? SystemName,
-        SystemUseCase? RefinedSuc,
+        SystemTests? Refinement,
         string WorkLabel,
         string OutcomeLabel,
         IReadOnlyList<Postcondition> Postconditions,
@@ -214,10 +213,9 @@ internal static class TestCaseDeriver
                 "manual" => "マニュアル作業",
                 _ => task.Kind,
             };
-            context.SystemUseCaseByTaskId.TryGetValue(task.Id, out var suc);
-            string? sysName = suc is not null ? context.SystemsById.GetValueOrDefault(suc.SystemId)?.Name : null;
+            context.Tests.SystemByTaskId.TryGetValue(task.Id, out var suc);
             var workLabel = suc is not null
-                ? $"{task.Name}（{kindLabel}／{(sysName is not null ? sysName + "：" : "")}{suc.Name}）"
+                ? $"{task.Name}（{kindLabel}／{suc.System.Name}：{suc.Name}）"
                 : $"{task.Name}（{kindLabel}）";
 
             var outcome = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, tr.Outcome, StringComparison.Ordinal));
@@ -242,7 +240,6 @@ internal static class TestCaseDeriver
                 task.Id,
                 task.Name,
                 kindLabel,
-                sysName,
                 suc,
                 workLabel,
                 outcomeLabel,
@@ -255,7 +252,7 @@ internal static class TestCaseDeriver
         {
             var lastTr = graph.Transitions[analysis.ExecutedTransitions[^1]];
             var endLabel = FormatNode(lastTr.To);
-            steps.Add(new DerivedBusinessStep("", "", "", "", null, null, "—", "—", [], endLabel, $"終了：{endLabel}"));
+            steps.Add(new DerivedBusinessStep("", "", "", "", null, "—", "—", [], endLabel, $"終了：{endLabel}"));
         }
         return steps;
     }

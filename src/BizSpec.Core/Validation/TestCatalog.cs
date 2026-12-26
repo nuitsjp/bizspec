@@ -6,6 +6,16 @@ namespace BizSpec.Core.Validation;
 internal sealed class TestCatalog
 {
     public IReadOnlyList<TestSuite> Suites { get; }
+    public Dictionary<string, SystemTests> SystemByTaskId { get; } = new(StringComparer.Ordinal);
+    private ILookup<(SystemDefinition, string), SystemTests>? _userTests;
+
+    public IEnumerable<SystemTests> ForUi(SystemDefinition system, UserInterface ui)
+    {
+        _userTests ??= Suites.OfType<SystemTests>().Where(s => s.UseCase.Kind == "user" && s.UseCase.Ui != null)
+            .ToLookup(s => (s.System, s.UseCase.Ui!));
+        return _userTests[(system, ui.Id)];
+    }
+
     public IEnumerable<string> CaseIds => Suites.SelectMany(s => s.Cases).Select(c => c.Id);
     public IEnumerable<ExpectedTestCase> Cases =>
         Suites.SelectMany(s => s.Cases).Select(c => c.Metadata);
@@ -21,14 +31,18 @@ internal sealed class TestCatalog
                 suites.Add(new ManualTests(task, context));
         foreach (var sys in model.Systems.OrderBy(s => s.Id, StringComparer.Ordinal))
             foreach (var suc in sys.SystemUseCases.OrderBy(u => u.Id, StringComparer.Ordinal))
-                suites.Add(new SystemTests(sys, suc, context));
+            {
+                var suite = new SystemTests(sys, suc, context);
+                suites.Add(suite);
+                SystemByTaskId.TryAdd(suc.Refines, suite);
+            }
         Suites = suites;
     }
 
-    public static void ValidateIds(TestCatalog tests, List<Diagnostic> diagnostics)
+    public void ValidateIds(List<Diagnostic> diagnostics)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var suite in tests.Suites)
+        foreach (var suite in Suites)
             foreach (var test in suite.Cases)
                 if (!ids.Add(test.Id))
                     diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, suite.SourceFile,
@@ -56,33 +70,33 @@ internal abstract record TestSuite(string Prefix, string Layer, string Target, s
     private IReadOnlyList<TestCase>? _cases;
 
     public abstract IEnumerable<string> CommonPreconditions { get; }
-    public abstract UseCaseCoverageReport Coverage(ModelAnalysisContext context);
+    public abstract UseCaseCoverageReport Coverage { get; }
 }
 
-internal sealed record BusinessTests(BusinessUseCase UseCase, ModelAnalysisContext Analysis) : TestSuite(
+internal sealed record BusinessTests(BusinessUseCase UseCase, ModelAnalysisContext Context) : TestSuite(
     $"business/{UseCase.Id}", "ビジネス", "ビジネス", UseCase.Name, UseCase.SourceFile,
-    $"/business/use-cases/{UseCase.Id}", "ビジネスユースケーステスト", UseCase.Scenarios, Analysis)
+    $"/business/use-cases/{UseCase.Id}", "ビジネスユースケーステスト", UseCase.Scenarios, Context)
 {
     public override IEnumerable<string> CommonPreconditions => UseCase.Preconditions;
-    public override UseCaseCoverageReport Coverage(ModelAnalysisContext context) =>
-        context.GetBusinessCoverage(UseCase).Report;
+    public override UseCaseCoverageReport Coverage =>
+        Context.GetBusinessCoverage(UseCase).Report;
 }
 
-internal sealed record ManualTests(BusinessTask Task, ModelAnalysisContext Analysis) : TestSuite(
+internal sealed record ManualTests(BusinessTask Task, ModelAnalysisContext Context) : TestSuite(
     $"business/tasks/{Task.Id}", "ビジネス（マニュアル作業）", "ビジネス", Task.Name, Task.SourceFile,
-    $"/business/tasks/{Task.Id}", "マニュアル作業のテスト", Task.Process!.Scenarios, Analysis)
+    $"/business/tasks/{Task.Id}", "マニュアル作業のテスト", Task.Process!.Scenarios, Context)
 {
     public override IEnumerable<string> CommonPreconditions => Task.Preconditions;
-    public override UseCaseCoverageReport Coverage(ModelAnalysisContext context) =>
-        context.GetManualProcessCoverage(Task).Report;
+    public override UseCaseCoverageReport Coverage =>
+        Context.GetManualProcessCoverage(Task).Report;
 }
 
-internal sealed record SystemTests(SystemDefinition System, SystemUseCase UseCase, ModelAnalysisContext Analysis) : TestSuite(
+internal sealed record SystemTests(SystemDefinition System, SystemUseCase UseCase, ModelAnalysisContext Context) : TestSuite(
     $"systems/{System.Id}/{UseCase.Id}", "システム", System.Name, UseCase.Name, UseCase.SourceFile,
-    $"/systems/{System.Id}/use-cases/{UseCase.Id}", "システムユースケーステスト", UseCase.Scenarios, Analysis)
+    $"/systems/{System.Id}/use-cases/{UseCase.Id}", "システムユースケーステスト", UseCase.Scenarios, Context)
 {
     public override IEnumerable<string> CommonPreconditions =>
-        Analysis.TasksById[UseCase.Refines].Preconditions.Concat(UseCase.Preconditions);
-    public override UseCaseCoverageReport Coverage(ModelAnalysisContext context) =>
-        context.GetSystemCoverage(System, UseCase).Report;
+        Context.TasksById[UseCase.Refines].Preconditions.Concat(UseCase.Preconditions);
+    public override UseCaseCoverageReport Coverage =>
+        Context.GetSystemCoverage(System, UseCase).Report;
 }

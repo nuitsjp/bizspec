@@ -5,6 +5,9 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Testing.Protocol.cs" />
+    <Compile Include="../Testing.RecordFile.cs" />
+    <InternalsVisibleTo Include="BizSpec.Tests" />
     <None Include="buildTransitive\BizSpec.Testing.targets" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 </Project>

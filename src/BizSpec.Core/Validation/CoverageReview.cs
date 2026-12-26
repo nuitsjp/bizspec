@@ -38,7 +38,7 @@ internal sealed class CoverageReview
 
         foreach (var suite in context.Tests.Suites)
         {
-            var report = suite.Coverage(context);
+            var report = suite.Coverage;
             // 複数のユーザーユースケースが共有する遷移は、下の UI 全体で一度だけ数える。
             if (suite is not SystemTests { UseCase.Kind: "user" })
                 AddFlow(report, suite.Name, suite.SpecRoute);
@@ -65,7 +65,8 @@ internal sealed class CoverageReview
             {
                 var route = $"/systems/{sys.Id}/ui/{ui.Id}";
                 AddFlow(context.GetUiCoverage(sys, ui).Report.Coverage, ui.Name, route);
-                var screens = context.GetUiGraph(ui).ScreensById;
+                var graph = context.GetUiGraph(ui);
+                var screens = graph.ScreensById;
                 foreach (var tr in ui.Transitions.Where(t => !string.IsNullOrWhiteSpace(t.NoOperationItem)))
                 {
                     var screen = screens.GetValueOrDefault(tr.From);
@@ -73,7 +74,7 @@ internal sealed class CoverageReview
                         screen is null ? route : $"{route}/screens/{screen.Id}", tr.Event, tr.Id, tr.NoOperationItem));
                 }
                 foreach (var spec in ui.ScreenSpecs)
-                    foreach (var item in ModelValidator.FlattenItems(spec.Items))
+                    foreach (var item in graph.SpecIndexByScreenId[spec.Id].ItemsById.Values)
                         if (!string.IsNullOrWhiteSpace(item.NoTransition))
                             Omissions.Add(new("画面遷移なし", screens[spec.Id].Name, $"{route}/screens/{spec.Id}",
                                 item.Name, item.Id, item.NoTransition));
@@ -96,8 +97,8 @@ internal sealed class CoverageReview
         ExcludedRules = rules.Excluded;
         foreach (var e in rules.Entries.Where(e => e.Status != PairCoverageStatus.Covered))
         {
-            var route = context.SystemUseCaseByTaskId.TryGetValue(e.Task.Id, out var suc)
-                ? $"/systems/{suc.SystemId}/use-cases/{suc.Id}"
+            var route = context.Tests.SystemByTaskId.TryGetValue(e.Task.Id, out var suc)
+                ? suc.SpecRoute
                 : e.Task.Process is null ? "/business" : $"/business/tasks/{e.Task.Id}";
             Add(e.Status, new("判断規則", e.Task.Name, route, e.Table.Describe(e.Rule, e.OutcomeName),
                 $"{e.Task.Id}/{e.Rule.Id}", e.Rule.Excluded));

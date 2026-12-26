@@ -9,6 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Testing.Protocol.cs" />
+    <Compile Include="../Testing.RecordFile.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <Using Include="System.IO" />
     <EmbeddedResource Include="wwwroot/**" LogicalName="wwwroot.%(Filename)%(Extension)" />

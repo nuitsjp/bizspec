@@ -85,9 +85,12 @@ public sealed partial class ModelValidator
             {
                 ValidateDecisionTable(task, table, outcomeIds, diagnostics);
             }
-            if (task.Process is { } manualProcess)
+            if (task.Process is not null)
             {
-                ValidateManualProcess(task, manualProcess, outcomeIds, confirmedDecisionRules, context, diagnostics);
+                if (task.Kind != "manual")
+                    Error(diagnostics, task.SourceFile, "process", "処理手順（process）は manual 作業にだけ指定できます。");
+                else
+                    ValidateProcess(task, null, outcomeIds, confirmedDecisionRules, context, diagnostics);
             }
             taskOutcomeIds[task.Id] = outcomeIds;
         }
@@ -158,12 +161,13 @@ public sealed partial class ModelValidator
         BusinessTask task,
         bool isPathValid,
         Dictionary<(string TaskId, string RuleId), (string ScenarioId, string ScenarioName)> confirmedDecisionRules,
-        List<Diagnostic> diagnostics)
+        List<Diagnostic> diagnostics,
+        string prefix = "")
     {
         if (sc.Rules.Count == 0) return;
         if (task.DecisionTable is null)
         {
-            Error(diagnostics, sourceFile, $"scenario:{sc.Id}", $"詳細化先作業 '{task.Id}' に判断規則（decision_table）が定義されていないため rules を指定できません。");
+            Error(diagnostics, sourceFile, $"{prefix}scenario:{sc.Id}", $"作業 '{task.Id}' に判断規則（decision_table）が定義されていないため rules を指定できません。");
             return;
         }
         var rulesById = task.DecisionTable.Rules.ToFirstById(r => r.Id);
@@ -172,17 +176,17 @@ public sealed partial class ModelValidator
         {
             if (!seen.Add(ruleId))
             {
-                Error(diagnostics, sourceFile, $"scenario:{sc.Id}", $"判断規則 '{ruleId}' が rules 内で重複しています。");
+                Error(diagnostics, sourceFile, $"{prefix}scenario:{sc.Id}", $"判断規則 '{ruleId}' が rules 内で重複しています。");
                 continue;
             }
             if (!rulesById.TryGetValue(ruleId, out var rule))
             {
-                Error(diagnostics, sourceFile, $"scenario:{sc.Id}", $"作業 '{task.Id}' の判断規則に存在しないルール '{ruleId}' を指定しています。");
+                Error(diagnostics, sourceFile, $"{prefix}scenario:{sc.Id}", $"作業 '{task.Id}' の判断規則に存在しないルール '{ruleId}' を指定しています。");
                 continue;
             }
             if (!string.Equals(rule.Outcome, sc.Outcome, StringComparison.Ordinal))
             {
-                Error(diagnostics, sourceFile, $"scenario:{sc.Id}", $"判断規則 '{ruleId}' の作業結果 '{rule.Outcome}' とシナリオの終わり方 '{sc.Outcome}' が一致しません。");
+                Error(diagnostics, sourceFile, $"{prefix}scenario:{sc.Id}", $"判断規則 '{ruleId}' の作業結果 '{rule.Outcome}' とシナリオの終わり方 '{sc.Outcome}' が一致しません。");
                 continue;
             }
             if (isPathValid)
@@ -202,22 +206,7 @@ public sealed partial class ModelValidator
         List<Diagnostic> diagnostics)
     {
         if (sc.Rules.Count == 0) return;
-        var executedOutcomes = new HashSet<(string TaskId, string OutcomeId)>();
-        if (sim.Errors.Count == 0)
-        {
-            foreach (var tid in sim.ExecutedTransitions)
-            {
-                if (!graph.Transitions.TryGetValue(tid, out var tr)) continue;
-                if (!string.IsNullOrEmpty(tr.Outcome)
-                    && graph.Nodes.TryGetValue(tr.From, out var fromNode)
-                    && fromNode.Kind == "task"
-                    && !string.IsNullOrEmpty(fromNode.Task))
-                {
-                    executedOutcomes.Add((fromNode.Task, tr.Outcome));
-                }
-            }
-        }
-
+        var executedOutcomes = graph.ExecutedOutcomes(sim);
         var seen = new HashSet<(string TaskId, string RuleId)>();
         foreach (var ruleRef in sc.Rules)
         {
@@ -260,9 +249,9 @@ public sealed partial class ModelValidator
         foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
         {
             if (task.DecisionTable is null) continue;
-            var sucRoute = context.SystemUseCaseByTaskId.TryGetValue(task.Id, out var refinedSuc)
-                ? $"/systems/{refinedSuc.SystemId}/use-cases/{refinedSuc.Id}"
-                : "/";
+            var sucRoute = context.Tests.SystemByTaskId.TryGetValue(task.Id, out var refinedSuc)
+                ? refinedSuc.SpecRoute
+                : $"/business/tasks/{task.Id}";
             var sucLabel = refinedSuc is not null
                 ? $"システムユースケース「{refinedSuc.Name}」"
                 : $"作業「{task.Name}」";

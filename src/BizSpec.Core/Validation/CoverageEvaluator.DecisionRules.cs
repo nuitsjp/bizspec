@@ -54,7 +54,7 @@ public static partial class CoverageEvaluator
                 if (!context.TasksById.TryGetValue(suc.Refines, out var task) || task.DecisionTable is null) continue;
                 var rulesById = task.DecisionTable.Rules.ToFirstById(r => r.Id);
                 var targetUi = context.ResolveUi(sys, suc);
-                var scopeSet = targetUi is not null ? suc.Scope.ToHashSet(StringComparer.Ordinal) : null;
+                var scopeSet = targetUi is not null ? context.GetScope(suc) : null;
                 foreach (var sc in suc.Scenarios)
                 {
                     if (sc.Rules.Count == 0) continue;
@@ -80,18 +80,7 @@ public static partial class CoverageEvaluator
                 if (sc.Rules.Count == 0) continue;
                 var analysis = context.AnalyzeBusinessScenario(buc, sc);
                 if (analysis.Errors.Count > 0) continue;
-                var executedOutcomes = new HashSet<(string TaskId, string OutcomeId)>();
-                foreach (var tid in analysis.ExecutedTransitions)
-                {
-                    if (!graph.Transitions.TryGetValue(tid, out var tr)) continue;
-                    if (!string.IsNullOrEmpty(tr.Outcome)
-                        && graph.Nodes.TryGetValue(tr.From, out var fromNode)
-                        && fromNode.Kind == "task"
-                        && !string.IsNullOrEmpty(fromNode.Task))
-                    {
-                        executedOutcomes.Add((fromNode.Task, tr.Outcome));
-                    }
-                }
+                var executedOutcomes = graph.ExecutedOutcomes(analysis);
                 var scRoute = $"/business/use-cases/{buc.Id}/scenarios/{sc.Id}";
                 foreach (var ruleRef in sc.Rules)
                 {

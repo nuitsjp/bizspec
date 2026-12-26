@@ -88,7 +88,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
         _primePaths = primePaths;
         _modelDir = Path.GetFullPath(modelDir);
         _definitions = definitions == null ? null : Path.GetFullPath(definitions);
-        _results = results == null ? null : Path.GetFullPath(results);
+        _results = results == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(results));
         _latest = LoadTests(YamlModelValidator.LoadAndValidate(_modelDir, null, cache: _validatedFiles));
         if (_latest.IsValid)
         {

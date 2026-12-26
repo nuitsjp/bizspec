@@ -88,7 +88,12 @@ public sealed partial class BizSpecDevServer
         if (_describe != null) return;
         HashSet<string> files = [.. result.Analysis?.Concrete?.ResultFiles ?? []];
         if (_definitions != null) files.Add(_definitions);
-        if (_results != null) files.Add(_results);
+        if (_results != null)
+        {
+            files.Add(_results);
+            // 共有先には動画などのコピーが終わってから record.json が置かれる。
+            if (Directory.Exists(_results)) files.Add(Path.Combine(_results, "record.json"));
+        }
         // A partial read may stop before the rest of the records have been discovered.
         if (!result.IsValid) files.UnionWith(_testWatchTargets);
         HashSet<string> targets = [];
@@ -118,7 +123,7 @@ public sealed partial class BizSpecDevServer
         _testWatchers.Clear();
         foreach (var group in targets.GroupBy(file => Path.GetDirectoryName(file)!))
         {
-            var watcher = new FileSystemWatcher(group.Key);
+            var watcher = new FileSystemWatcher(group.Key) { IncludeSubdirectories = group.Key == _results };
             foreach (var file in group) watcher.Filters.Add(Path.GetFileName(file));
             watcher.Changed += Changed;
             watcher.Created += Changed;

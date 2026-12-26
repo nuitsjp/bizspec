@@ -135,6 +135,60 @@ public sealed class ScreenSpecTests : IDisposable
     }
 
     [Fact]
+    public void DuplicateTransitionInAnExcludedPairIsReportedWithoutEvaluatingAnInvalidGraph()
+    {
+        const string file = "systems/oms/ui/portal.yaml";
+        Write(file, File.ReadAllText(Path.Combine(_root, file)) + """
+
+              - { id: refresh, from: list, to: form, event: 重複 }
+            excluded_pairs:
+              - { first: open-form, second: confirm, reason: 検査対象外 }
+            """);
+
+        var result = YamlModelValidator.LoadAndValidate(_root);
+        Assert.Contains(result.Errors, e => e.FilePath == file && e.Message.Contains("画面遷移 ID 'refresh' が重複"));
+    }
+
+    [Fact]
+    public void RevalidationReflectsRemovedUseCasesAndRecomputesInputCoverage()
+    {
+        Write("systems/oms/ui/portal/form.yaml", FormSpec.Replace("message: amount-range",
+            "message: amount-range\n        excluded: 対象外"));
+        var first = YamlModelValidator.LoadAndValidate(_root);
+        Assert.Contains(first.Warnings, warning => warning.Element == "item:amount" && warning.Message.Contains("retry"));
+        var model = first.Model!;
+        Assert.Single(model.SystemUseCases);
+        Assert.Equal(1, CoverageEvaluator.EvaluateInputValidationCoverage(model).Covered);
+
+        model.Systems.Single().SystemUseCases.Clear();
+        var next = new ModelValidator().Validate(model);
+        Assert.True(next.IsValid);
+        Assert.Empty(model.SystemUseCases);
+        Assert.DoesNotContain(next.Warnings, warning => warning.Message.Contains("retry"));
+        Assert.Equal(1, CoverageEvaluator.EvaluateInputValidationCoverage(model).Excluded);
+        Assert.Equal(0, CoverageEvaluator.EvaluateProductCoverage(model).SystemLayer.CoveredTransitions);
+    }
+
+    [Fact]
+    public void RevalidationUsesTheContainingSystemForScreenReferences()
+    {
+        Write("layouts/screens.yaml", """
+            items:
+              - {system: oms, ui: portal, screen: form, item: product, x: 20, y: 70}
+            """);
+        var model = YamlModelValidator.LoadAndValidate(_root).Model!;
+        model.Systems.Single().Id = "new-system";
+        model.ScreenLayout!.Items.Single().System = "new-system";
+
+        var result = new ModelValidator().Validate(model);
+        Assert.True(result.IsValid, string.Join("\n", result.Errors));
+        var html = new SingleFileHtmlBuilder().BuildDocument(model, isDevMode: false);
+        Assert.Contains("#/systems/new-system/ui/portal/screens/form?anchor=item-product", html);
+        Assert.Contains("#/systems/new-system/use-cases/enter-order", html);
+        Assert.DoesNotContain("#/systems/oms/", html);
+    }
+
+    [Fact]
     public void ScreenLayoutLoadsNestedItemPositionsAndRendersLinks()
     {
         Write("layouts/screens.yaml", """
@@ -179,7 +233,7 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Equal("image/png", spec.ImageData!.MediaType);
         Assert.Equal(Convert.FromBase64String(PngBase64), spec.ImageData.Content);
         Assert.Equal("10", spec.Items[0].Length);
-        Assert.Equal(["order-no", "amount", "lines", "product", "submit"], ModelValidator.FlattenItems(spec.Items).Select(i => i.Id));
+        Assert.Equal(["order-no", "amount", "lines", "product", "submit"], spec.AllItems().Select(i => i.Id));
 
         var html = new SingleFileHtmlBuilder().BuildDocument(result.Model!, isDevMode: false);
         Assert.Contains("data-route=\"/systems/oms/ui/portal/screens/form\" data-parent-route=\"/systems/oms/ui/portal\"", html);

@@ -138,6 +138,29 @@ public sealed class ManualProcessTests
     }
 
     [Fact]
+    public void CoveredManualExclusionLinksToTheSameProcessAsTheCoverageReport()
+    {
+        var root = CreateReviewModel();
+        try
+        {
+            var path = Path.Combine(root, "business/tasks/review-paper.yaml");
+            File.AppendAllText(path, "\n  excluded_pairs:\n    - { first: pt-start, second: pt-judge, reason: 対象外 }\n");
+            var result = YamlModelValidator.LoadAndValidate(root, loadImages: false);
+            Assert.True(result.IsValid, string.Join("\n", result.Diagnostics));
+            var warning = Assert.Single(result.Warnings, w => w.Element == "process.excluded_pairs[0]");
+            Assert.Equal("/business/tasks/review-paper", warning.TargetRoute);
+            Assert.Equal("sec-coverage", warning.TargetAnchor);
+            var report = CoverageEvaluator.EvaluateProductCoverage(result.Model!);
+            Assert.Equal(5, report.BusinessLayer.CoveredPairs);
+            Assert.Equal(0, report.BusinessLayer.ExcludedPairs);
+            Assert.Contains("書類確認", warning.DisplayMessage);
+            var html = new SingleFileHtmlBuilder().BuildAppMarkup(result.Model!, isDevMode: false);
+            Assert.Contains("data-anchor=\"sec-coverage\"", ViewerHtml.PageHtml(html, warning.TargetRoute!));
+        }
+        finally { TemporaryFolder.Delete(root); }
+    }
+
+    [Fact]
     public void NonManualTaskWithProcessIsRejectedBySchema()
     {
         var yaml = """

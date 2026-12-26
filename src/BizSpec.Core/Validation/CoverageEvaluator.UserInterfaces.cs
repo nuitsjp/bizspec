@@ -15,20 +15,15 @@ public static partial class CoverageEvaluator
         ModelAnalysisContext context, SystemDefinition sys, UserInterface ui)
     {
         var uiGraph = context.GetUiGraph(ui);
-        var userUseCases = sys.SystemUseCases
-            .Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal))
-            .OrderBy(u => u.Id, StringComparer.Ordinal)
-            .ToList();
-
         var scopedTids = new HashSet<string>(StringComparer.Ordinal);
         var coveredTids = new HashSet<string>(StringComparer.Ordinal);
         var coveredPairMap = new Dictionary<(string First, string Second), UniqueScenarioList>();
         var excludedReasonMap = new Dictionary<(string First, string Second), string>();
         var uncoveredInSomeUc = new HashSet<(string First, string Second)>();
 
-        foreach (var suc in userUseCases)
+        foreach (var suc in context.Tests.ForUi(sys, ui).Select(s => s.UseCase))
         {
-            var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
+            var scopeSet = context.GetScope(suc);
             foreach (var tid in scopeSet) scopedTids.Add(tid);
 
             var sucCoveredPairs = new HashSet<(string First, string Second)>();
@@ -58,11 +53,10 @@ public static partial class CoverageEvaluator
                 if (scopeSet.Contains(t.Id) && t.IsConcreteInterScreen)
                     concreteScope.Add(t);
             }
-            var byFrom = GroupByFrom(concreteScope, t => t.From);
+            var byFrom = concreteScope.ToLookup(t => t.From, StringComparer.Ordinal);
             foreach (var first in concreteScope)
             {
-                if (!byFrom.TryGetValue(first.To, out var seconds)) continue;
-                foreach (var second in seconds)
+                foreach (var second in byFrom[first.To])
                 {
                     var key = (first.Id, second.Id);
                     if (!sucCoveredPairs.Contains(key) && !sucExcluded.ContainsKey(key))
@@ -94,16 +88,10 @@ public static partial class CoverageEvaluator
             if (t.IsConcreteInterScreen) concreteAll.Add(t);
         }
 
-        string ScreenName(string id) => uiGraph.ScreensById.TryGetValue(id, out var sc) ? sc.Name : id;
-        string TrLabel(ScreenTransition tr) => $"{ScreenName(tr.From)} → {ScreenName(tr.To)}（{tr.Event}）";
-
         var pairs = BuildTransitionPairs(
             concreteAll,
-            t => t.Id,
-            t => t.From,
-            t => t.To,
-            TrLabel,
-            ScreenName,
+            uiGraph.TransitionLabel,
+            uiGraph.ScreenName,
             coveredPairMap,
             effectiveExcludedMap)
             .Select(p => p.ExclusionIndex == -1 ? p with { ExclusionIndex = null } : p)
@@ -134,7 +122,7 @@ public static partial class CoverageEvaluator
             {
                 UncoveredTransitions = ui.Transitions.Where(t => !coveredTids.Contains(t.Id))
                     .ToDictionary(t => t.Id,
-                        t => t.From == "*" ? $"共通操作「{t.Event}」" : TrLabel(t), StringComparer.Ordinal),
+                        t => t.From == "*" ? $"共通操作「{t.Event}」" : uiGraph.TransitionLabel(t), StringComparer.Ordinal),
             },
             unscopedTransitions,
             unscopedScreens);
@@ -153,50 +141,29 @@ public static partial class CoverageEvaluator
         var entries = new List<InputValidationEntry>();
         foreach (var sys in context.Model.Systems)
         {
-            var sucsByUi = new Dictionary<string, List<SystemUseCase>>(StringComparer.Ordinal);
-            foreach (var suc in sys.SystemUseCases)
-            {
-                if (suc.Kind == "user" && !string.IsNullOrEmpty(suc.Ui))
-                {
-                    if (!sucsByUi.TryGetValue(suc.Ui, out var list))
-                    {
-                        list = [];
-                        sucsByUi[suc.Ui] = list;
-                    }
-                    list.Add(suc);
-                }
-            }
-            foreach (var list in sucsByUi.Values)
-            {
-                list.Sort((a, b) => StringComparer.Ordinal.Compare(a.Id, b.Id));
-            }
-
             foreach (var ui in sys.UserInterfaces)
             {
                 var confirmations = new Dictionary<(string Screen, string Item, string Validation), List<(SystemUseCase, SystemScenario)>>();
-                if (sucsByUi.TryGetValue(ui.Id, out var userSucs))
+                foreach (var suc in context.Tests.ForUi(sys, ui).Select(s => s.UseCase))
                 {
-                    foreach (var suc in userSucs)
+                    var scopeSet = context.GetScope(suc);
+                    foreach (var sc in suc.Scenarios)
                     {
-                        var scopeSet = suc.Scope.ToHashSet(StringComparer.Ordinal);
-                        foreach (var sc in suc.Scenarios)
+                        if (context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet).Errors.Count > 0) continue;
+                        var inputAnalysis = context.AnalyzeScreenSteps(sc, ui).Inputs;
+                        if (inputAnalysis.Errors.Count > 0) continue;
+                        foreach (var input in inputAnalysis.Inputs)
                         {
-                            if (context.AnalyzeSystemScenario(sys, suc, sc, ui, scopeSet).Errors.Count > 0) continue;
-                            var inputAnalysis = context.AnalyzeScenarioInputs(sc, ui);
-                            if (inputAnalysis.Errors.Count > 0) continue;
-                            foreach (var input in inputAnalysis.Inputs)
+                            if (input.Violates is null) continue;
+                            var key = (input.ScreenId, input.Item.Id, input.Violates.Id);
+                            if (!confirmations.TryGetValue(key, out var list))
                             {
-                                if (input.Violates is null) continue;
-                                var key = (input.ScreenId, input.Item.Id, input.Violates.Id);
-                                if (!confirmations.TryGetValue(key, out var list))
-                                {
-                                    list = [];
-                                    confirmations[key] = list;
-                                }
-                                if (list.Count == 0 || !ReferenceEquals(list[^1].Item2, sc))
-                                {
-                                    list.Add((suc, sc));
-                                }
+                                list = [];
+                                confirmations[key] = list;
+                            }
+                            if (list.Count == 0 || !ReferenceEquals(list[^1].Item2, sc))
+                            {
+                                list.Add((suc, sc));
                             }
                         }
                     }
@@ -205,7 +172,7 @@ public static partial class CoverageEvaluator
                 foreach (var screen in ui.Screens)
                 {
                     if (!uiGraph.SpecIndexByScreenId.TryGetValue(screen.Id, out var specIndex)) continue;
-                    foreach (var item in ModelValidator.FlattenItems(specIndex.Spec.Items))
+                    foreach (var item in specIndex.ItemsById.Values)
                     {
                         foreach (var v in item.Validations)
                         {

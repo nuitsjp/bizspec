@@ -9,20 +9,21 @@ public sealed partial class ModelValidator
         string id,
         string name,
         HashSet<string> scenarioIds,
-        List<Diagnostic> diagnostics)
+        List<Diagnostic> diagnostics,
+        string prefix = "")
     {
         if (string.IsNullOrWhiteSpace(id))
         {
-            Error(diagnostics, sourceFile, "scenarios", "シナリオ ID が空です。");
+            Error(diagnostics, sourceFile, prefix + "scenarios", "シナリオ ID が空です。");
             return false;
         }
         if (string.IsNullOrWhiteSpace(name))
         {
-            Error(diagnostics, sourceFile, $"scenario:{id}", "シナリオ名（name）が空です。");
+            Error(diagnostics, sourceFile, $"{prefix}scenario:{id}", "シナリオ名（name）が空です。");
         }
         if (!scenarioIds.Add(id))
         {
-            Error(diagnostics, sourceFile, $"scenario:{id}", $"シナリオ ID '{id}' が重複しています。");
+            Error(diagnostics, sourceFile, $"{prefix}scenario:{id}", $"シナリオ ID '{id}' が重複しています。");
             return false;
         }
         return true;
@@ -37,13 +38,14 @@ public sealed partial class ModelValidator
         Func<string, string>? resolveTransitionLabel = null,
         string? targetRoute = null,
         string? targetLabel = null,
-        string? targetAnchor = null)
+        string? targetAnchor = null,
+        string prefix = "")
     {
         var seen = new HashSet<(string First, string Second)>();
         for (var i = 0; i < excludedPairs.Count; i++)
         {
             var ex = excludedPairs[i];
-            var loc = $"excluded_pairs[{i}]";
+            var loc = $"{prefix}excluded_pairs[{i}]";
             if (string.IsNullOrWhiteSpace(ex.First) || string.IsNullOrWhiteSpace(ex.Second))
             {
                 Error(diagnostics, sourceFile, loc, "excluded_pairs には first と second の両方を指定してください。");

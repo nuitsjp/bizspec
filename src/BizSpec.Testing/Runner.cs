@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace BizSpec.Testing;
@@ -16,14 +15,13 @@ public static class Runner
 {
     public const string Auto = "auto", Guided = "guided";
 
-    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    public static readonly JsonSerializerOptions Json = RunRecordFile.Json;
 
     public static RunRecord Create<TSystem>(ScenarioPlan<TSystem> plan, string mode, string runs)
     {
+        if (mode is not (Auto or Guided)) throw new InvalidOperationException("モードは auto か guided です。");
+        if (plan.Mode != null && plan.Mode != mode)
+            throw new InvalidOperationException("このテストは、指定したモードでは実行できません。");
         var record = RunRecord.From(plan);
         record.Mode = mode;
         record.Status = "実行中";
@@ -65,13 +63,17 @@ public static class Runner
             }
         }
 
-        void WaitUntilReady(Func<bool> ready)
+        long WaitUntilReady(Func<bool> ready, long since)
         {
             const int limitSeconds = 10;
             var watch = Stopwatch.StartNew();
-            while (!ready())
+            while (true)
             {
+                long checkStarted = Stopwatch.GetTimestamp();
+                if (ready()) return since;
                 if (watch.Elapsed.TotalSeconds > limitSeconds) throw new TimeoutException($"{limitSeconds}秒待っても、画像を撮る条件（CaptureWhen）を満たしませんでした。");
+                // 条件成立を確認する直前に届いた画像も使えるよう、最後に未成立だった時刻を渡す。
+                since = checkStarted;
                 Thread.Sleep(20);
             }
         }
@@ -196,8 +198,8 @@ public static class Runner
                 {
                     long operated = Stopwatch.GetTimestamp();
                     step.Do(system);
-                    if (step.Ready != null) WaitUntilReady(() => step.Ready(system));
-                    recorder.WaitForChange(operated, step.Ready != null);
+                    long since = step.Ready == null ? operated : WaitUntilReady(() => step.Ready(system), operated);
+                    recorder.WaitForChange(since, step.Ready != null);
                     recorder.SaveStill(File(after));
                     observations = step.Check(system);
                 }
@@ -336,7 +338,7 @@ public static class Runner
         {
             record.Status = status;
             record.FinishedAt = DateTimeOffset.Now;
-            System.IO.File.WriteAllText(File("record.json"), JsonSerializer.Serialize(record, Json));
+            RunRecordFile.Write(directory, JsonSerializer.Serialize(record, Json));
         });
     }
 

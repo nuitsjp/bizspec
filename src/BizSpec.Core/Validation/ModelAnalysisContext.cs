@@ -28,18 +28,16 @@ internal sealed class ModelAnalysisContext
     public Dictionary<string, Actor> ActorsById { get; }
     public Dictionary<string, BusinessObject> ObjectsById { get; }
     public Dictionary<string, BusinessTask> TasksById { get; }
-    public Dictionary<string, SystemDefinition> SystemsById { get; }
-    public Dictionary<string, SystemUseCase> SystemUseCaseByTaskId { get; }
 
     private readonly Dictionary<BusinessUseCase, BusinessFlowGraph> _businessGraphs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<BusinessTask, ServiceFlowGraph> _manualProcessGraphs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemUseCase, ServiceFlowGraph> _serviceGraphs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SystemUseCase, HashSet<string>> _scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UserInterface, UiFlowGraph> _uiGraphs = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<SystemScenario, IReadOnlyList<ScenarioScreenStep>?> _screenSteps = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<string, UserInterface> _uisById;
+    public Dictionary<string, (SystemDefinition System, UserInterface Ui)> UserInterfacesById { get; }
     private readonly Dictionary<BusinessScenario, ScenarioFlowAnalysis> _businessAnalyses = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SystemScenario, ScenarioFlowAnalysis> _systemAnalyses = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<SystemScenario, ScenarioInputAnalysis> _inputAnalyses = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SystemScenario, (ScenarioInputAnalysis Inputs, IReadOnlyList<ScenarioScreenStep>? Steps)> _inputAnalyses = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<BusinessUseCase, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _bucCoverage = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<BusinessTask, (UseCaseCoverageReport Report, HashSet<string> CoveredTransitions)> _manualProcessCoverage = new(ReferenceEqualityComparer.Instance);
@@ -57,9 +55,10 @@ internal sealed class ModelAnalysisContext
         ActorsById = model.Actors.ToFirstById(a => a.Id);
         ObjectsById = model.Objects.ToFirstById(o => o.Id);
         TasksById = model.Tasks.ToFirstById(t => t.Id);
-        SystemsById = model.Systems.ToFirstById(s => s.Id);
-        SystemUseCaseByTaskId = model.SystemUseCases.ToFirstById(s => s.Refines);
-        _uisById = model.UserInterfaces.ToFirstById(u => u.Id);
+        UserInterfacesById = new(StringComparer.Ordinal);
+        foreach (var system in model.Systems)
+            foreach (var ui in system.UserInterfaces)
+                UserInterfacesById.TryAdd(ui.Id, (system, ui));
     }
 
     public BusinessFlowGraph GetBusinessGraph(BusinessUseCase buc)
@@ -127,6 +126,15 @@ internal sealed class ModelAnalysisContext
     internal void RegisterServiceGraph(SystemUseCase suc, ServiceFlowGraph graph) =>
         _serviceGraphs[suc] = graph;
 
+    public HashSet<string> GetScope(SystemUseCase useCase)
+    {
+        if (!_scopes.TryGetValue(useCase, out var scope))
+            _scopes.Add(useCase, scope = useCase.Scope.ToHashSet(StringComparer.Ordinal));
+        return scope;
+    }
+
+    internal void RegisterUiGraph(UiFlowGraph graph) => _uiGraphs[graph.Ui] = graph;
+
     public UiFlowGraph GetUiGraph(UserInterface ui)
     {
         if (!_uiGraphs.TryGetValue(ui, out var graph))
@@ -140,13 +148,7 @@ internal sealed class ModelAnalysisContext
     public UserInterface? ResolveUi(SystemDefinition sys, SystemUseCase suc)
     {
         if (suc.Kind != "user" || string.IsNullOrEmpty(suc.Ui)) return null;
-        if (_uisById.TryGetValue(suc.Ui, out var ui) && string.Equals(ui.SystemId, sys.Id, StringComparison.Ordinal))
-            return ui;
-        foreach (var cand in sys.UserInterfaces)
-        {
-            if (string.Equals(cand.Id, suc.Ui, StringComparison.Ordinal)) return cand;
-        }
-        return null;
+        return UserInterfacesById.TryGetValue(suc.Ui, out var entry) && entry.System == sys ? entry.Ui : null;
     }
 
     public ScenarioFlowAnalysis AnalyzeBusinessScenario(
@@ -195,7 +197,7 @@ internal sealed class ModelAnalysisContext
             }
             else
             {
-                scopeSet ??= suc.Scope.ToHashSet(StringComparer.Ordinal);
+                scopeSet ??= GetScope(suc);
                 analysis = ScenarioFlowAnalyzer.AnalyzeUser(suc, GetUiGraph(ui), scopeSet, sc, suppressDuplicateGraphError);
             }
         }
@@ -209,11 +211,12 @@ internal sealed class ModelAnalysisContext
     internal void CacheSystemScenarioAnalysis(SystemScenario sc, ScenarioFlowAnalysis analysis) =>
         _systemAnalyses[sc] = analysis;
 
-    public ScenarioInputAnalysis AnalyzeScenarioInputs(SystemScenario sc, UserInterface ui)
+    public (ScenarioInputAnalysis Inputs, IReadOnlyList<ScenarioScreenStep>? Steps) AnalyzeScreenSteps(
+        SystemScenario sc, UserInterface ui)
     {
         if (_inputAnalyses.TryGetValue(sc, out var cached))
             return cached;
-        var analysis = ScenarioInputAnalyzer.Analyze(sc, GetUiGraph(ui));
+        var analysis = ScenarioInputAnalyzer.AnalyzeSteps(sc, GetUiGraph(ui));
         _inputAnalyses[sc] = analysis;
         return analysis;
     }
@@ -248,15 +251,8 @@ internal sealed class ModelAnalysisContext
         return result;
     }
 
-    public IReadOnlyList<ScenarioScreenStep>? GetScreenSteps(SystemScenario scenario, UserInterface ui)
-    {
-        if (!_screenSteps.TryGetValue(scenario, out var steps))
-        {
-            steps = ScenarioInputAnalyzer.ScreenSteps(scenario, GetUiGraph(ui), AnalyzeScenarioInputs(scenario, ui));
-            _screenSteps.Add(scenario, steps);
-        }
-        return steps;
-    }
+    public IReadOnlyList<ScenarioScreenStep>? GetScreenSteps(SystemScenario scenario, UserInterface ui) =>
+        AnalyzeScreenSteps(scenario, ui).Steps;
 
     public CoverageReview GetCoverageReview() => _coverageReview ??= new CoverageReview(this);
 

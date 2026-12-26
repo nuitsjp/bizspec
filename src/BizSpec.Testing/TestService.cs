@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reply = BizSpec.TestProtocol.Reply;
 
 namespace BizSpec.Testing;
 
@@ -40,7 +41,8 @@ internal sealed class TestService<TSystem>(List<ScenarioPlan<TSystem>> plans, Ru
 
     public RunRecord RunUnattended(string id, bool keepEvidence)
     {
-        var plan = settings.Apply(plans.Single(p => p.Id == id));
+        var found = plans.SingleOrDefault(p => p.Id == id) ?? throw new InvalidOperationException($"シナリオ {id} が見つかりません。");
+        var plan = settings.Apply(found);
         var record = Create(plan, Runner.Auto);
         Runner.Run(record, plan, factory, Path.Combine(runs, record.Id!), null, CancellationToken.None, keepEvidence);
         return record;
@@ -97,15 +99,15 @@ internal sealed class TestService<TSystem>(List<ScenarioPlan<TSystem>> plans, Ru
     {
         var found = plans.FirstOrDefault(p => p.Id == request.Scenario);
         if (found == null) return new(404);
-        if (request.Mode is not (Runner.Auto or Runner.Guided)) return new(400, "モードは auto か guided です。");
-        if (found.Mode != null && found.Mode != request.Mode) return new(400, "このテストは、指定したモードでは実行できません。");
         if (request.Settings != null && request.Settings.Length != found.Calls.Count) return new(400, "呼び出しの数が定義と異なります。");
         lock (gate)
         {
             if (current != null && current.FinishedAt == null) return new(409, "別のシナリオを実行中です。");
             // 再実行では記録時の実行設定を使う。指定がなければ保存済みの設定。
             var plan = settings.Apply(found).With(request.Settings);
-            var record = Create(plan, request.Mode);
+            RunRecord record;
+            try { record = Create(plan, request.Mode); }
+            catch (InvalidOperationException error) { return new(400, error.Message); }
             var cancel = new CancellationTokenSource();
             resume.Set();
             current = record;
@@ -169,6 +171,3 @@ internal sealed class TestService<TSystem>(List<ScenarioPlan<TSystem>> plans, Ru
     internal sealed record GroupsRequest(string Scenario, string?[] Groups);
     internal sealed record JudgeRequest(string Target, bool Passed, string? Comment);
 }
-
-/// <summary>要求への応答。Text は JSON か、失敗の理由。</summary>
-internal readonly record struct Reply(int Status, string? Text = null);

@@ -10,6 +10,7 @@ public sealed partial class ModelValidator
         IReadOnlyList<ServiceTransition> transitionList,
         IReadOnlySet<string> validOutcomes,
         string sourceFile,
+        bool manual,
         List<Diagnostic> diagnostics)
     {
         var nodes = new Dictionary<string, ServiceNode>(nodeList.Count, StringComparer.Ordinal);
@@ -48,9 +49,10 @@ public sealed partial class ModelValidator
                         Error(diagnostics, sourceFile, $"node:{node.Id}",
                             $"終了節点の outcome '{node.Outcome}' が作業結果に存在しません。");
                     }
-                    else
+                    else if (!endOutcomes.Add(node.Outcome) && manual)
                     {
-                        endOutcomes.Add(node.Outcome);
+                        Error(diagnostics, sourceFile, $"process.node:{node.Id}",
+                            $"作業結果 '{node.Outcome}' に対応する終了節点が重複しています（作業結果と終了節点は 1 対 1 である必要があります）。");
                     }
                     break;
                 case "action":
@@ -223,258 +225,65 @@ public sealed partial class ModelValidator
         return (new ServiceFlowGraph(nodes, transitions, hasDuplicateIds), endOutcomes);
     }
 
-    private static void ValidateManualProcess(
+    private static void ValidateProcess(
         BusinessTask task,
-        ManualProcess process,
+        SystemTests? suite,
         HashSet<string> outcomeIds,
         Dictionary<(string TaskId, string RuleId), (string ScenarioId, string ScenarioName)> confirmedDecisionRules,
         ModelAnalysisContext context,
         List<Diagnostic> diagnostics)
     {
-        if (task.Kind != "manual")
-        {
-            Error(diagnostics, task.SourceFile, "process",
-                "処理手順（process）は manual 作業にだけ指定できます。");
-            return;
-        }
+        var service = suite?.UseCase;
+        var manual = service is null;
+        var file = service?.SourceFile ?? task.SourceFile;
+        var scenarios = service?.Scenarios ?? task.Process!.Scenarios;
+        var exclusions = service?.ExcludedPairs ?? task.Process!.ExcludedPairs;
+        var (graph, endOutcomes) = ValidateServiceGraph(
+            service?.Nodes ?? task.Process!.Nodes,
+            service?.Transitions ?? task.Process!.Transitions,
+            outcomeIds, file, manual, diagnostics);
+        if (service is null) context.RegisterManualProcessGraph(task, graph);
+        else context.RegisterServiceGraph(service, graph);
 
-        var (graph, _) = ValidateServiceGraph(
-            process.Nodes,
-            process.Transitions,
-            outcomeIds,
-            task.SourceFile,
-            diagnostics);
-        var nodes = graph.Nodes;
-        var transitions = graph.Transitions;
-        context.RegisterManualProcessGraph(task, graph);
-
-        // Manual processes additionally require a one-to-one mapping from task outcomes to end nodes.
-        var endOutcomes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var node in nodes.Values.Where(node => node.Kind == "end"))
-        {
-            if (string.IsNullOrWhiteSpace(node.Outcome) || !outcomeIds.Contains(node.Outcome)) continue;
-            if (!endOutcomes.Add(node.Outcome))
-            {
-                Error(diagnostics, task.SourceFile, $"process.node:{node.Id}",
-                    $"作業結果 '{node.Outcome}' に対応する終了節点が重複しています（作業結果と終了節点は 1 対 1 である必要があります）。");
-            }
-        }
         foreach (var outcome in task.Outcomes)
         {
-            if (!string.IsNullOrWhiteSpace(outcome.Id) && !endOutcomes.Contains(outcome.Id))
-            {
-                Error(diagnostics, task.SourceFile, "process.nodes",
+            if (string.IsNullOrWhiteSpace(outcome.Id) || endOutcomes.Contains(outcome.Id)) continue;
+            if (manual)
+                Error(diagnostics, file, "process.nodes",
                     $"作業結果 '{outcome.Id}'（{outcome.Name}）に対応する終了節点（end）が処理手順にありません。");
-            }
+            else
+                Error(diagnostics, file, "nodes",
+                    $"詳細化先作業 '{task.Id}' の作業結果 '{outcome.Id}' に対応する終了節点がありません。");
         }
 
-        var seenExPairs = new HashSet<(string, string)>();
-        var coveredPairs = new HashSet<(string, string)>();
-        foreach (var excluded in process.ExcludedPairs)
-        {
-            if (string.IsNullOrWhiteSpace(excluded.Reason))
-            {
-                Error(diagnostics, task.SourceFile, "process.excluded_pairs",
-                    "excluded_pairs には除外理由（reason）が必要です。");
-            }
-            if (!transitions.TryGetValue(excluded.First, out var first))
-            {
-                Error(diagnostics, task.SourceFile, "process.excluded_pairs",
-                    $"未定義の処理遷移 '{excluded.First}' を指定しています。");
-                continue;
-            }
-            if (!transitions.TryGetValue(excluded.Second, out var second))
-            {
-                Error(diagnostics, task.SourceFile, "process.excluded_pairs",
-                    $"未定義の処理遷移 '{excluded.Second}' を指定しています。");
-                continue;
-            }
-            if (!string.Equals(first.To, second.From, StringComparison.Ordinal))
-            {
-                Error(diagnostics, task.SourceFile, "process.excluded_pairs",
-                    $"処理遷移 '{excluded.First}' と '{excluded.Second}' は連続していません。");
-            }
-            if (!seenExPairs.Add((excluded.First, excluded.Second)))
-            {
-                Error(diagnostics, task.SourceFile, "process.excluded_pairs",
-                    $"除外ペア ({excluded.First}, {excluded.Second}) が重複しています。");
-            }
-        }
-
-        var scenarioIds = new HashSet<string>(StringComparer.Ordinal);
-        var rulesById = task.DecisionTable?.Rules.ToFirstById(rule => rule.Id);
-        foreach (var scenario in process.Scenarios)
-        {
-            if (string.IsNullOrWhiteSpace(scenario.Id) || !scenarioIds.Add(scenario.Id))
-            {
-                Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}",
-                    $"シナリオ ID '{scenario.Id}' が空または重複しています。");
-            }
-            if (string.IsNullOrWhiteSpace(scenario.Name))
-            {
-                Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}",
-                    "シナリオ名（name）は空にできません。");
-            }
-            if (string.IsNullOrWhiteSpace(scenario.Outcome) || !outcomeIds.Contains(scenario.Outcome))
-            {
-                Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}",
-                    $"未定義の作業結果 '{scenario.Outcome}' を指定しています。");
-            }
-
-            var analysis = context.AnalyzeManualScenario(
-                task,
-                scenario,
-                suppressDuplicateGraphError: graph.HasDuplicateIds);
-            foreach (var error in analysis.Errors)
-            {
-                Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}", error);
-            }
-            if (analysis.Errors.Count == 0)
-            {
-                foreach (var pair in analysis.CausalPairs)
-                {
-                    coveredPairs.Add(pair);
-                }
-            }
-
-            if (scenario.Rules.Count == 0) continue;
-            if (rulesById is null)
-            {
-                Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}.rules",
-                    "作業に判断規則（decision_table）が定義されていません。");
-                continue;
-            }
-
-            var seenRuleIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var ruleId in scenario.Rules)
-            {
-                if (!seenRuleIds.Add(ruleId))
-                {
-                    Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}.rules",
-                        $"判断規則 ID '{ruleId}' が重複しています。");
-                    continue;
-                }
-                if (!rulesById.TryGetValue(ruleId, out var rule))
-                {
-                    Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}.rules",
-                        $"未定義の判断規則 '{ruleId}' を指定しています。");
-                    continue;
-                }
-                if (!string.Equals(rule.Outcome, scenario.Outcome, StringComparison.Ordinal))
-                {
-                    Error(diagnostics, task.SourceFile, $"process.scenario:{scenario.Id}.rules",
-                        $"判断規則 '{ruleId}' の作業結果（{rule.Outcome}）がシナリオの終了結果（{scenario.Outcome}）と一致しません。");
-                    continue;
-                }
-                if (analysis.Errors.Count == 0)
-                {
-                    confirmedDecisionRules.TryAdd((task.Id, ruleId), (scenario.Id, scenario.Name));
-                }
-            }
-        }
-
-        foreach (var excluded in process.ExcludedPairs)
-        {
-            if (coveredPairs.Contains((excluded.First, excluded.Second)))
-            {
-                diagnostics.Add(new Diagnostic(
-                    DiagnosticSeverity.Warning,
-                    task.SourceFile,
-                    "process.excluded_pairs",
-                    $"除外ペア ({excluded.First}, {excluded.Second}) はシナリオで通過済みのため、除外指定を削除できます。"));
-            }
-        }
-    }
-
-    private static void ValidateServiceUseCase(
-        SystemUseCase suc,
-        BusinessTask task,
-        HashSet<string> validOutcomes,
-        Dictionary<(string TaskId, string RuleId), (string ScenarioId, string ScenarioName)> confirmedDecisionRules,
-        ModelAnalysisContext context,
-        List<Diagnostic> diagnostics)
-    {
-        var (graph, endOutcomes) = ValidateServiceGraph(
-            suc.Nodes,
-            suc.Transitions,
-            validOutcomes,
-            suc.SourceFile,
-            diagnostics);
-        var nodes = graph.Nodes;
-        var transitions = graph.Transitions;
-
-        foreach (var outcome in validOutcomes)
-        {
-            if (!endOutcomes.Contains(outcome))
-            {
-                Error(diagnostics, suc.SourceFile, "nodes",
-                    $"詳細化先作業 '{task.Id}' の作業結果 '{outcome}' に対応する終了節点がありません。");
-            }
-        }
-        if (!graph.HasDuplicateIds)
-        {
-            context.RegisterServiceGraph(suc, graph);
-        }
-
-        var scenarioIds = new HashSet<string>(suc.Scenarios.Count, StringComparer.Ordinal);
+        var prefix = manual ? "process." : "";
+        var scenarioIds = new HashSet<string>(scenarios.Count, StringComparer.Ordinal);
         var coveredPairs = new HashSet<(string First, string Second)>();
-        foreach (var scenario in suc.Scenarios)
+        foreach (var scenario in scenarios)
         {
-            if (!ValidateScenarioHeader(suc.SourceFile, scenario.Id, scenario.Name, scenarioIds, diagnostics)) continue;
-            if (!validOutcomes.Contains(scenario.Outcome))
-            {
-                Error(diagnostics, suc.SourceFile, $"scenario:{scenario.Id}",
-                    $"シナリオの outcome '{scenario.Outcome}' が詳細化先作業 '{task.Id}' の作業結果に存在しません。");
-            }
+            if (!ValidateScenarioHeader(file, scenario.Id, scenario.Name, scenarioIds, diagnostics, prefix)) continue;
+            if (!outcomeIds.Contains(scenario.Outcome))
+                Error(diagnostics, file, $"{prefix}scenario:{scenario.Id}",
+                    $"シナリオの outcome '{scenario.Outcome}' が作業 '{task.Id}' の作業結果に存在しません。");
 
-            var analysis = ScenarioFlowAnalyzer.AnalyzeService(
-                graph,
-                scenario,
-                suppressDuplicateGraphError: graph.HasDuplicateIds);
+            var analysis = ScenarioFlowAnalyzer.AnalyzeService(graph, scenario, suppressDuplicateGraphError: graph.HasDuplicateIds);
             if (!graph.HasDuplicateIds) context.CacheSystemScenarioAnalysis(scenario, analysis);
-            if (analysis.Errors.Count == 0)
-            {
-                foreach (var pair in analysis.CausalPairs)
-                {
-                    coveredPairs.Add(pair);
-                }
-            }
+            if (analysis.Errors.Count == 0) coveredPairs.UnionWith(analysis.CausalPairs);
             foreach (var error in analysis.Errors)
-            {
-                Error(diagnostics, suc.SourceFile, $"scenario:{scenario.Id}", error);
-            }
-            ValidateSystemScenarioRules(
-                suc.SourceFile,
-                scenario,
-                task,
-                analysis.Errors.Count == 0,
-                confirmedDecisionRules,
-                diagnostics);
+                Error(diagnostics, file, $"{prefix}scenario:{scenario.Id}", error);
+            ValidateSystemScenarioRules(file, scenario, task, analysis.Errors.Count == 0, confirmedDecisionRules, diagnostics, prefix);
         }
 
-        // 重複した ID は作業の検証で報告済み。診断用の表示名を作るときも検証を続ける。
-        var outcomeNames = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var outcome in task.Outcomes) outcomeNames.TryAdd(outcome.Id, outcome.Name);
-        string NodeLabel(string nodeId) =>
-            nodes.TryGetValue(nodeId, out var node)
-                ? node.FormatDisplayName(outcomeNames, includeEndOutcome: true)
-                : nodeId;
-        string TransitionLabel(string transitionId) =>
-            transitions.TryGetValue(transitionId, out var transition)
-                ? $"{NodeLabel(transition.From)}{(string.IsNullOrWhiteSpace(transition.Guard) ? "" : $"［{transition.Guard}］")} → {NodeLabel(transition.To)}"
-                : transitionId;
-
+        if (exclusions.Count == 0) return;
+        var labels = graph.Labels(task);
         ValidateExcludedPairs(
-            suc.SourceFile,
-            suc.ExcludedPairs,
-            id => transitions.TryGetValue(id, out var transition)
-                ? (transition.From, transition.To)
-                : null,
-            coveredPairs,
-            diagnostics,
-            resolveTransitionLabel: TransitionLabel,
-            targetRoute: $"/systems/{suc.SystemId}/use-cases/{suc.Id}",
-            targetLabel: $"システムユースケース「{suc.Name}」",
-            targetAnchor: "sec-coverage");
+            file, exclusions,
+            id => graph.Transitions.TryGetValue(id, out var transition) ? (transition.From, transition.To) : null,
+            coveredPairs, diagnostics,
+            resolveTransitionLabel: id => labels.Transition(graph.Transitions[id]),
+            targetRoute: suite?.SpecRoute ?? $"/business/tasks/{task.Id}",
+            targetLabel: service is null ? $"作業「{task.Name}」" : $"システムユースケース「{service.Name}」",
+            targetAnchor: "sec-coverage",
+            prefix: prefix);
     }
 }

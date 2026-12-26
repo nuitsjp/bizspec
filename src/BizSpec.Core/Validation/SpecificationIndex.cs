@@ -84,7 +84,7 @@ internal sealed class SpecificationIndex
 
         foreach (var system in context.Model.Systems)
             foreach (var ui in system.UserInterfaces)
-                AddInputs(context.GetUiGraph(ui));
+                AddInputs(system, context.GetUiGraph(ui));
     }
 
     private List<TestSuite> Suites(string taskId) => _suites.GetValueOrDefault(taskId) ?? [];
@@ -96,15 +96,15 @@ internal sealed class SpecificationIndex
             Entries.Add(key, new("共通の事前条件", name, route, conditions.Order(StringComparer.Ordinal).ToArray(), suites, Cases(key)));
     }
 
-    private void AddInputs(UiFlowGraph graph)
+    private void AddInputs(SystemDefinition system, UiFlowGraph graph)
     {
         var ui = graph.Ui;
         foreach (var (screenId, screen) in graph.SpecIndexByScreenId)
         {
-            var route = $"/systems/{ui.SystemId}/ui/{ui.Id}/screens/{screenId}";
+            var route = $"/systems/{system.Id}/ui/{ui.Id}/screens/{screenId}";
             foreach (var item in screen.ItemsById.Values.Where(i => i.Kind == "input"))
             {
-                var key = InputKey(ui, screenId, item.Id);
+                var key = InputKey(system, ui, screenId, item.Id);
                 var cases = Cases(key);
                 var suites = cases.Select(c => ((SystemTests)c.Suite).UseCase.Refines)
                     .Distinct().SelectMany(Suites).DistinctBy(s => s.Prefix).ToArray();
@@ -132,8 +132,8 @@ internal sealed class SpecificationIndex
         return values.ToArray();
     }
 
-    private static string InputKey(UserInterface ui, string screen, string item) =>
-        $"input/{ui.SystemId}/{ui.Id}/{screen}/{item}";
+    private static string InputKey(SystemDefinition system, UserInterface ui, string screen, string item) =>
+        $"input/{system.Id}/{ui.Id}/{screen}/{item}";
 
     private static IEnumerable<string> References(ModelAnalysisContext context, CaseReference reference)
     {
@@ -164,8 +164,8 @@ internal sealed class SpecificationIndex
             if (suite is SystemTests system && context.ResolveUi(system.System, system.UseCase) is { } ui)
                 foreach (var step in context.GetScreenSteps(sc, ui) ?? [])
                 {
-                    foreach (var input in step.Inputs) yield return InputKey(ui, input.ScreenId, input.Item.Id);
-                    foreach (var missing in step.MissingRequiredInputs) yield return InputKey(ui, step.ScreenId!, missing.Id);
+                    foreach (var input in step.Inputs) yield return InputKey(system.System, ui, input.ScreenId, input.Item.Id);
+                    foreach (var missing in step.MissingRequiredInputs) yield return InputKey(system.System, ui, step.ScreenId!, missing.Id);
                 }
         }
     }

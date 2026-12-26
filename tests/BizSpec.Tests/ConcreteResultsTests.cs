@@ -180,12 +180,23 @@ public sealed class ConcreteResultsTests : IDisposable
         Assert.Contains("承認番号 A-17", File.ReadAllText(html));
     }
 
-    private void Store(string finished, string status, string? caseId = null)
+    private void Store(string finished, string status, string? caseId = null, string runId = "run")
     {
         var record = Record(test);
         record["status"] = status;
+        record["finishedAt"] = finished;
         if (caseId != null) record["caseId"] = caseId;
-        Write($"store/M-01/{RecordFolder.Name(DateTimeOffset.Parse(finished), "run")}/record.json", record.ToJsonString());
+        Write($"store/M-01/{RecordFolder.Name(DateTimeOffset.Parse(finished), runId)}/record.json", record.ToJsonString());
+    }
+
+    [Fact]
+    public void RunsWithinOneSecondAreOrderedByFinishTimeBeforeRunId()
+    {
+        Store("2026-12-25T18:00:00.100+09:00", "合格", runId: "z");
+        Store("2026-12-25T09:00:00.101Z", "不合格", runId: "a");
+        Store("2026-12-25T09:00:00.102Z", "中断", runId: "b");
+        Assert.Contains("M-01 不合格", Run(1, "verify-tests", "--definitions", definitions,
+            "--results", Path.Combine(dir.FullName, "store")));
     }
 
     [Fact]
@@ -212,6 +223,21 @@ public sealed class ConcreteResultsTests : IDisposable
         Run(0, "export", "--definitions", definitions, "--results", store, "-o", html);
         Assert.Contains("実行結果　エラー", File.ReadAllText(html));
         Assert.Contains("テスト定義も指定", Run(1, "verify-tests", "--results", store));
+    }
+
+    [Fact]
+    public async Task LiveReviewDetectsPublicationInAnExistingRunDirectory()
+    {
+        var store = Path.Combine(dir.FullName, "store") + Path.DirectorySeparatorChar;
+        var run = Directory.CreateDirectory(Path.Combine(store, test.Id, "20261225T090000Z-run"));
+        var partial = Path.Combine(run.FullName, "record.json.partial");
+        File.WriteAllText(partial, Record(test).ToJsonString());
+        await using var server = new BizSpecDevServer(dir.FullName, definitions: definitions, results: store);
+        await server.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(server.Url) };
+        await WaitFor(client, "実行結果　未実行");
+        File.Move(partial, Path.Combine(run.FullName, "record.json"));
+        await WaitFor(client, "実行結果　合格");
     }
 
     [Fact]

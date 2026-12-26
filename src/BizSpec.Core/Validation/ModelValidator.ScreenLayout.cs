@@ -4,25 +4,20 @@ namespace BizSpec.Core.Validation;
 
 public sealed partial class ModelValidator
 {
-    private static void ValidateScreenLayout(BizSpecModel model, List<Diagnostic> diagnostics)
+    private static void ValidateScreenLayout(ModelAnalysisContext context, List<Diagnostic> diagnostics)
     {
-        if (model.ScreenLayout is not { } layout) return;
-
-        var targets = new Dictionary<(string System, string Ui, string Screen, string Item), bool>();
-        foreach (var system in model.Systems)
-        foreach (var ui in system.UserInterfaces)
-        foreach (var screen in ui.ScreenSpecs)
-        foreach (var item in FlattenItems(screen.Items))
-            targets.TryAdd((system.Id, ui.Id, screen.Id, item.Id), !string.IsNullOrWhiteSpace(screen.Image));
+        if (context.Model.ScreenLayout is not { } layout) return;
 
         var seen = new HashSet<(string, string, string, string)>();
         for (var i = 0; i < layout.Items.Count; i++)
         {
             var position = layout.Items[i];
             var key = (position.System, position.Ui, position.Screen, position.Item);
-            if (!targets.TryGetValue(key, out var hasImage))
+            if (!context.UserInterfacesById.TryGetValue(position.Ui, out var entry) || entry.System.Id != position.System
+                || !context.GetUiGraph(entry.Ui).SpecIndexByScreenId.TryGetValue(position.Screen, out var screen)
+                || !screen.ItemsById.ContainsKey(position.Item))
                 Report(i, $"画面項目 '{position.System}/{position.Ui}/{position.Screen}/{position.Item}' が見つかりません。");
-            else if (!hasImage)
+            else if (string.IsNullOrWhiteSpace(screen.Spec.Image))
                 Report(i, "項目の位置を指定するには、画面仕様で画像を指定してください。");
 
             if (!seen.Add(key))

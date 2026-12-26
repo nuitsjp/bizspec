@@ -11,7 +11,7 @@ public sealed partial class SingleFileHtmlBuilder
     {
         var model = ctx.Model;
         var actorsById = ctx.Analysis.ActorsById;
-        var sucByTaskId = ctx.Analysis.SystemUseCaseByTaskId;
+        var sucByTaskId = ctx.Analysis.Tests.SystemByTaskId;
         var isDevMode = ctx.IsDevMode;
 
         var sb = new StringBuilder();
@@ -68,7 +68,7 @@ public sealed partial class SingleFileHtmlBuilder
                         ? $"<a href=\"#/business/tasks/{SvgHelper.Esc(t.Id)}\">独立プロセス</a>"
                         : "—"
                     : sucByTaskId.TryGetValue(t.Id, out var suc)
-                        ? $"<a href=\"#/systems/{SvgHelper.Esc(suc.SystemId)}/use-cases/{SvgHelper.Esc(suc.Id)}\">{SvgHelper.Esc(suc.Name)}</a>"
+                        ? $"<a href=\"#{SvgHelper.Esc(suc.SpecRoute)}\">{SvgHelper.Esc(suc.Name)}</a>"
                         : "<span class=\"badge-warn\">未定義</span>";
                 return ((string?)$"task-{t.Id}", new[]
                 {
@@ -420,11 +420,11 @@ public sealed partial class SingleFileHtmlBuilder
     // 継承元で定義した属性の利用箇所は、その属性を定義した業務データにまとめる。
     private static void IndexScreenItemReferences(HtmlRenderContext ctx, SystemDefinition system, UserInterface ui, UiPageIndex index)
     {
-        foreach (var spec in ui.ScreenSpecs)
+        foreach (var spec in index.Graph.SpecIndexByScreenId.Values)
         {
-            if (!index.ScreensById.TryGetValue(spec.Id, out var screen)) continue;
+            if (!index.Graph.ScreensById.TryGetValue(spec.Spec.Id, out var screen)) continue;
             var route = ScreenRoute(system, ui, screen.Id);
-            foreach (var item in ModelValidator.FlattenItems(spec.Items))
+            foreach (var item in spec.ItemsById.Values)
             {
                 if (string.IsNullOrEmpty(item.Object)) continue;
                 var owner = string.IsNullOrEmpty(item.Attribute) ? item.Object :
@@ -572,8 +572,8 @@ public sealed partial class SingleFileHtmlBuilder
 
         var rows = steps.Select((step, idx) =>
         {
-            var workHtml = step.RefinedSuc is not null
-                ? $"<a href=\"#/systems/{SvgHelper.Esc(step.RefinedSuc.SystemId)}/use-cases/{SvgHelper.Esc(step.RefinedSuc.Id)}\">{SvgHelper.Esc(step.TaskName)} ↗</a><br><span class=\"note-inline\">{SvgHelper.Esc(step.TaskKindLabel)}（{SvgHelper.Esc(step.SystemName ?? "")}）</span>"
+            var workHtml = step.Refinement is { } refinement
+                ? $"<a href=\"#{SvgHelper.Esc(refinement.SpecRoute)}\">{SvgHelper.Esc(step.TaskName)} ↗</a><br><span class=\"note-inline\">{SvgHelper.Esc(step.TaskKindLabel)}（{SvgHelper.Esc(refinement.System.Name)}）</span>"
                 : $"{SvgHelper.Esc(step.TaskName)}<br><span class=\"note-inline\">{SvgHelper.Esc(step.TaskKindLabel)}</span>";
             var postHtml = step.Postconditions.Count == 0
                 ? "—"

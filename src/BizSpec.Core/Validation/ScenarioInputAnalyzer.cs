@@ -34,19 +34,21 @@ public sealed record ScenarioInputAnalysis(IReadOnlyList<ResolvedScenarioInput> 
 /// </summary>
 public static class ScenarioInputAnalyzer
 {
-    public static ScenarioInputAnalysis Analyze(SystemScenario scenario, UserInterface ui) =>
-        Analyze(scenario, UiFlowGraph.Build(ui));
+    public static ScenarioInputAnalysis Analyze(SystemScenario scenario, UserInterface ui)
+    {
+        var graph = UiFlowGraph.Build(ui);
+        return Analyze(scenario, graph, ScreensAtSteps(scenario, graph));
+    }
 
-    internal static ScenarioInputAnalysis Analyze(
+    private static ScenarioInputAnalysis Analyze(
         SystemScenario scenario,
         UiFlowGraph uiGraph,
-        IReadOnlyList<string?>? screensAtStep = null)
+        IReadOnlyList<string?>? screensAtStep)
     {
         var resolved = new List<ResolvedScenarioInput>();
         var errors = new List<string>();
         if (scenario.Inputs.Count == 0) return new(resolved, errors);
 
-        screensAtStep ??= ScreensAtSteps(scenario, uiGraph);
         if (screensAtStep is null)
         {
             errors.Add("path に定義されていない画面遷移があるため、入力値を解決できません。");
@@ -159,17 +161,15 @@ public static class ScenarioInputAnalyzer
     /// path に未定義の画面遷移があれば null を返す。
     /// </summary>
     public static IReadOnlyList<ScenarioScreenStep>? ScreenSteps(SystemScenario scenario, UserInterface ui) =>
-        ScreenSteps(scenario, UiFlowGraph.Build(ui));
+        AnalyzeSteps(scenario, UiFlowGraph.Build(ui)).Steps;
 
-    internal static IReadOnlyList<ScenarioScreenStep>? ScreenSteps(
-        SystemScenario scenario,
-        UiFlowGraph uiGraph,
-        ScenarioInputAnalysis? precomputedInputAnalysis = null)
+    internal static (ScenarioInputAnalysis Inputs, IReadOnlyList<ScenarioScreenStep>? Steps) AnalyzeSteps(
+        SystemScenario scenario, UiFlowGraph uiGraph)
     {
         var screens = ScreensAtSteps(scenario, uiGraph);
-        if (screens is null) return null;
+        var analysis = Analyze(scenario, uiGraph, screens);
+        if (screens is null) return (analysis, null);
 
-        var analysis = precomputedInputAnalysis ?? Analyze(scenario, uiGraph, screens);
         Dictionary<int, List<ResolvedScenarioInput>>? inputsByStep = null;
         if (analysis.Inputs.Count > 0)
         {
@@ -209,7 +209,7 @@ public static class ScenarioInputAnalyzer
                 MissingRequiredInputs = missing,
             };
         }
-        return steps;
+        return (analysis, steps);
     }
 
     /// <summary>

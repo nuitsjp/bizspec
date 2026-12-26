@@ -179,7 +179,6 @@ public sealed class StructureImprovementTests : IDisposable
         {
             Id = "ui",
             Name = "UI",
-            SystemId = "system",
             SourceFile = "systems/system/ui/ui.yaml",
             InitialScreen = "from",
             Screens =
@@ -230,7 +229,6 @@ public sealed class StructureImprovementTests : IDisposable
                     Kind = "user",
                     Refines = "enter",
                     Ui = "ui",
-                    SystemId = "system",
                     SourceFile = "systems/system/use-cases/enter.yaml",
                     Scope = ["go"],
                     Entry = "go",

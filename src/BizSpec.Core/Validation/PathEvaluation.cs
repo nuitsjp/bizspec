@@ -37,7 +37,7 @@ internal sealed partial class PathEvaluation
         {
             if (result.LimitReached) return result;
             if (suite is SystemTests { UseCase.Kind: "user" }) continue;
-            var report = suite.Coverage(context);
+            var report = suite.Coverage;
             var business = suite is BusinessTests buc ? context.GetBusinessGraph(buc.UseCase) : null;
             var service = suite switch
             {
@@ -49,9 +49,9 @@ internal sealed partial class PathEvaluation
                 ? business.Transitions.Values.Select(t => new Edge(t.Id, t.From, t.To))
                 : service!.Transitions.Values.Select(t => new Edge(t.Id, t.From, t.To));
             var parallel = business?.OutgoingByFork is not null || business?.IncomingByJoin is not null;
-            var traces = suite.Scenarios.Select(sc => parallel
-                ? Trace.Business(business!, (BusinessScenario)sc)
-                : new Trace(sc.Path)).ToList();
+            var traces = prime ? suite.Scenarios.Select(sc => parallel && suite is BusinessTests owner
+                ? new Trace(sc.Path, context.AnalyzeBusinessScenario(owner.UseCase, (BusinessScenario)sc).Causes)
+                : new Trace(sc.Path)).ToList() : [];
             var required = result.Requirements(suite.Name, suite.SpecRoute, edges, report, traces);
             if (!suggest || required.Count == 0 || result.LimitReached) continue;
             if (parallel)
@@ -78,20 +78,19 @@ internal sealed partial class PathEvaluation
             {
                 if (result.LimitReached) return result;
                 var graph = context.GetUiGraph(ui);
-                var suites = context.Tests.Suites.OfType<SystemTests>()
-                    .Where(s => s.System == sys && s.UseCase.Kind == "user" && s.UseCase.Ui == ui.Id).ToList();
+                var suites = context.Tests.ForUi(sys, ui);
                 var report = context.GetUiCoverage(sys, ui).Report.Coverage;
-                var traces = suites.SelectMany(s => s.Scenarios).SelectMany(sc => UiTraces(graph, sc.Path)).ToList();
+                var traces = prime ? suites.SelectMany(s => s.Scenarios).SelectMany(sc => UiTraces(graph, sc.Path)).ToList() : [];
                 var edges = ui.Transitions.Where(t => t.IsConcreteInterScreen).Select(t => new Edge(t.Id, t.From, t.To));
                 var required = result.Requirements(ui.Name, $"/systems/{sys.Id}/ui/{ui.Id}", edges, report, traces);
                 if (!suggest || required.Count == 0 || result.LimitReached) continue;
                 foreach (var suite in suites)
                 {
                     var uc = suite.UseCase;
-                    var scope = uc.Scope.ToHashSet(StringComparer.Ordinal);
+                    var scope = context.GetScope(uc);
                     var scoped = ui.Transitions.Where(t => scope.Contains(t.Id)).Select(t => new Edge(t.Id, t.From, t.To)).ToList();
                     var starts = scoped.Where(e => string.IsNullOrEmpty(uc.Entry) || e.Id == uc.Entry);
-                    var excluded = Exclusions(suite.Coverage(context));
+                    var excluded = Exclusions(suite.Coverage);
                     excluded.UnionWith(Exclusions(report));
                     result.Suggest(suite, scoped, starts, _ => true, required, excluded,
                         path => ScenarioFlowAnalyzer.AnalyzeUser(uc, graph, scope, new SystemScenario { Path = path }), graph);
@@ -173,15 +172,8 @@ internal sealed partial class PathEvaluation
     }
 
     // 並行枝の実行順序に影響されないように、同一シナリオ内の遷移の発生位置をたどる。
-    private sealed record Trace(List<string> Steps, List<(int From, int To)>? Causes = null)
+    private sealed record Trace(List<string> Steps, IReadOnlyList<(int From, int To)>? Causes = null)
     {
-        public static Trace Business(BusinessFlowGraph graph, BusinessScenario sc)
-        {
-            List<(int, int)> causes = [];
-            BusinessFlowSimulator.Simulate(sc, graph, causes);
-            return new(sc.Path, causes);
-        }
-
         public bool Contains(string[] path)
         {
             if (path.Length > Steps.Count) return false;

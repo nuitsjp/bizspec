@@ -3,6 +3,7 @@ using System.Text;
 using BizSpec.Cli;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Reply = BizSpec.TestProtocol.Reply;
 
 namespace BizSpec.App;
 

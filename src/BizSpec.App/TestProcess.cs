@@ -2,14 +2,11 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using static BizSpec.TestProtocol;
 
 namespace BizSpec.App;
-
-internal sealed record Reply(int Status, string? Text);
 
 /// <summary>
 /// テスト用 exe を別プロセスで起動し、名前付きパイプで要求を送る。exe は要求があるときに起動し、終了していれば起動し直す。
@@ -17,21 +14,19 @@ internal sealed record Reply(int Status, string? Text);
 /// </summary>
 internal sealed class TestProcess(string exe, string data) : IDisposable
 {
-    private const int Protocol = 2;
-    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     private readonly string template = Path.Combine(data, "template.json");
     private readonly SemaphoreSlim turn = new(1, 1);
     private Connected? connected;
     private volatile string? current;
-    private volatile bool running, disposed;
+    private int running;
+    private volatile bool disposed;
 
     private sealed record Connected(Process Process, IntPtr Job, NamedPipeServerStream Pipe, StreamReader Reader, StreamWriter Writer);
 
     /// <summary>実行中または最後の実行の記録（JSON）。</summary>
     public string? Current => current;
 
-    public bool IsRunning => running;
+    public bool IsRunning => Volatile.Read(ref running) != 0;
 
     /// <summary>実行の開始（true）と終了（false）。開始は、テストに実行を指示する前に通知する。</summary>
     public event Action<bool>? Running;
@@ -52,7 +47,7 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
         await turn.WaitAsync();
         try
         {
-            if (!running) Release();
+            if (!IsRunning) Release();
             return await Request("POST", path, body);
         }
         finally { turn.Release(); }
@@ -66,7 +61,7 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
         await turn.WaitAsync();
         try
         {
-            if (running) return new(409, null);
+            if (IsRunning) return new(409);
             Release();
             await File.WriteAllBytesAsync(template, current);
             var reply = await Request("GET", "definitions", null);
@@ -92,14 +87,14 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
         {
             if (disposed) throw new ObjectDisposedException(nameof(TestProcess));
             connected ??= await Launch();
-            await connected.Writer.WriteLineAsync(JsonSerializer.Serialize(new { method, path, body }, JsonSerializerOptions.Web));
+            await connected.Writer.WriteLineAsync(Encode(new TestProtocol.Request(method, path, body)));
             await connected.Writer.FlushAsync();
             var line = await connected.Reader.ReadLineAsync() ?? throw new EndOfStreamException();
-            return JsonSerializer.Deserialize<Reply>(line, JsonSerializerOptions.Web)!;
+            return Decode<Reply>(line);
         }
         // アプリを閉じたときは、exe が事後処理を終えられるように、プロセスには手を出さない。
         catch (Exception) when (disposed) { throw new ObjectDisposedException(nameof(TestProcess)); }
-        catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
+        catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException or JsonException)
         {
             return new(503, connected == null ? error.Message : Discard(connected));
         }
@@ -107,15 +102,14 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
 
     public async Task<Reply> Start(string body)
     {
-        if (running) return new(409, "別のシナリオを実行中です。");
-        running = true;
+        if (Interlocked.Exchange(ref running, 1) != 0) return new(409, "別のシナリオを実行中です。");
         Running?.Invoke(true);
         var reply = await Send("POST", "runs", body);
         if (reply.Status == 200)
         {
             // 応答を受け取った画面が、前の実行の記録を今回のものと取り違えないようにする。
             var started = await Send("GET", "runs/current", null) is { Status: 200, Text: var text } ? text : null;
-            if (started != null) current = started;
+            current = started;
             _ = Task.Run(() => Watch(started));
         }
         else Finish();
@@ -125,9 +119,10 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
     // 画面が問い合わせない間に exe が終了しても記録を残せるように、アプリが状態を受け取り続ける。
     private async Task Watch(string? started)
     {
-        var last = started == null ? null : JsonNode.Parse(started);
         try
         {
+            var last = started == null ? null : JsonNode.Parse(started);
+            if (last?["finishedAt"] != null) return;
             while (true)
             {
                 var reply = await Send("GET", "runs/current", null);
@@ -148,19 +143,24 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
 
     private void Finish()
     {
-        running = false;
+        Volatile.Write(ref running, 0);
         Running?.Invoke(false);
     }
 
     private string Abandon(JsonNode record, string? reason)
     {
+        // 保存が済み、最後の応答だけが届かなかった場合は、確定した結果を使う。
+        var directory = Path.Combine(data, "runs", record["id"]!.GetValue<string>());
+        var file = Path.Combine(directory, "record.json");
+        if (File.Exists(file)) return File.ReadAllText(file);
+
         record["status"] = "エラー";
         record["failure"] = reason;
         record["waiting"] = null;
         record["paused"] = false;
         record["finishedAt"] = DateTimeOffset.Now;
-        var text = record.ToJsonString(Indented);
-        File.WriteAllText(Path.Combine(data, "runs", record["id"]!.GetValue<string>(), "record.json"), text);
+        var text = record.ToJsonString(RunRecordFile.Json);
+        RunRecordFile.Write(directory, text);
         return text;
     }
 
@@ -172,7 +172,7 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
         var info = new ProcessStartInfo(exe) { WorkingDirectory = data, UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in new[] { "connect", name, template }) info.ArgumentList.Add(argument);
         // 実行記録に残す（BizSpec.Testing の RunEnvironment.AppVersion）。
-        info.Environment["BIZSPEC_APP_VERSION"] = typeof(TestProcess).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        info.Environment[AppVersion] = typeof(TestProcess).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
         Process process;
         if (!File.Exists(exe))
         {
@@ -188,23 +188,21 @@ internal sealed class TestProcess(string exe, string data) : IDisposable
         // 対象アプリと録画のプロセスも、同じジョブに入る。
         var job = CreateJobObject(IntPtr.Zero, null);
         AssignProcessToJobObject(job, process.Handle);
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        var started = new Connected(process, job, pipe, new(pipe, utf8), new(pipe, utf8));
+        var started = new Connected(process, job, pipe, new(pipe, Utf8), new(pipe, Utf8));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
             var connecting = pipe.WaitForConnectionAsync(timeout.Token);
             if (await Task.WhenAny(connecting, process.WaitForExitAsync(timeout.Token)) != connecting) throw new EndOfStreamException();
             await connecting;
-            var hello = JsonNode.Parse(await started.Reader.ReadLineAsync(timeout.Token) ?? throw new EndOfStreamException())!;
-            var protocol = hello["protocol"]!.GetValue<int>();
-            if (protocol == Protocol) return started;
+            var hello = Decode<Hello>(await started.Reader.ReadLineAsync(timeout.Token) ?? throw new EndOfStreamException());
+            if (hello.Protocol == TestProtocol.Version) return started;
             Discard(started);
-            throw new InvalidOperationException(protocol < Protocol
+            throw new InvalidOperationException(hello.Protocol < TestProtocol.Version
                 ? "テストプロジェクトが古いため実行できません。BizSpec.Testing を更新してください。"
                 : "アプリが古いため実行できません。bizspec を更新してください。");
         }
-        catch (Exception error) when (error is EndOfStreamException or OperationCanceledException)
+        catch (Exception error) when (error is IOException or OperationCanceledException or JsonException)
         {
             throw new InvalidOperationException(Discard(started));
         }
