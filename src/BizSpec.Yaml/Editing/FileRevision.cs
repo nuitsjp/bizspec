@@ -41,7 +41,8 @@ public static class FileRevision
         }
     }
 
-    internal static (string? Error, bool IsConflict, string? NewVersion) Commit(string path, string expectedVersion, string text)
+    internal static (string? Error, bool IsConflict, string? NewVersion) Commit(
+        string path, string expectedVersion, string text, Action? waitBeforeRetry = null)
     {
         lock (WriteLock)
         {
@@ -70,7 +71,8 @@ public static class FileRevision
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.ElapsedMilliseconds < limitMilliseconds)
                     {
-                        Thread.Sleep(20);
+                        waitBeforeRetry ??= static () => Thread.Sleep(20);
+                        waitBeforeRetry();
                     }
                 }
             }

@@ -40,17 +40,19 @@ public sealed class SaveSafetyTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveWaitsForAProgramThatBrieflyOpensTheFile()
+    public void SaveWaitsForAProgramThatBrieflyOpensTheFile()
     {
         var path = Path.Combine(_root, "bizspec.yaml");
         var version = FileRevision.Read(path);
-        // 削除を許さない共有で開いている間、Windows では置き換えを拒否される。
-        var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        var closing = Task.Run(async () => { await Task.Delay(200); reader.Dispose(); });
-        var result = new YamlTextPatcher().ApplyEdit(_root, new("bizspec.yaml", ["name"], "changed", version));
-        await closing;
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.Contains("changed", File.ReadAllText(path));
+        const string updated = "schema_version: \"0.1\"\nname: changed\n";
+        // Windows が最初の置き換えを拒否してから、再試行の前にファイルを閉じる。
+        using var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var result = FileRevision.Commit(path, version, updated, waitBeforeRetry: reader.Dispose);
+
+        Assert.Null(result.Error);
+        if (OperatingSystem.IsWindows())
+            Assert.False(reader.CanRead, "ファイルの置き換えが再試行されませんでした。");
+        Assert.Equal(updated, File.ReadAllText(path));
     }
 
     [Fact]
