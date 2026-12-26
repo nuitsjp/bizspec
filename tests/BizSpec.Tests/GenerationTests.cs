@@ -95,8 +95,8 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-nav-route=\"/systems\" href=\"#/systems\">システム</a>", html);
         Assert.Contains("data-nav-route=\"/tests\" href=\"#/tests\">テスト</a>", html);
         Assert.Contains("data-route=\"/tests\"", html);
-        Assert.Contains("data-route=\"/tests/business/specification-agreement\"", html);
-        Assert.Contains("data-route=\"/tests/systems/bizspec-tool/share-docs\"", html);
+        Assert.DoesNotContain("data-route=\"/tests/", html);
+        Assert.DoesNotContain("href=\"#/tests/", html);
         Assert.Contains("<h1>bizspec ツール</h1>", html);
         Assert.DoesNotContain("1. ビジネス", html);
         Assert.DoesNotContain("2. システム", html);
@@ -121,7 +121,8 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("data-anchor=\"task-design-business-layer\"", bizTop);
         var testsTop = PageHtml(html, "/tests");
         Assert.Contains("対象外・省略理由の一覧", testsTop);
-        Assert.Contains("<a href=\"#/tests/business/specification-agreement\">仕様の作成と合意</a>", testsTop);
+        Assert.Contains("<a href=\"#/business/use-cases/specification-agreement\">仕様の作成と合意</a>", testsTop);
+        Assert.Contains("<a href=\"#/systems/bizspec-tool/use-cases/share-docs/scenarios/share-docs-happy\">", testsTop);
         var sucPage = PageHtml(html, "/systems/bizspec-tool/use-cases/design-business-layer");
         Assert.Contains("<a href=\"#/business/objects/logical-model\">論理モデル</a>", sucPage);
         Assert.Contains("<dt>事後条件</dt>", sucPage);
@@ -315,7 +316,6 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains($"<template id=\"{steps}\">", source);
         Assert.Equal(steps, Reference(Page("same-path"), "steps"));
         Assert.DoesNotContain("<template id=\"steps-", Page("same-path"));
-        Assert.Contains($"data-steps-ref=\"{steps}\"", PageHtml(html, $"/tests/business/{useCase.Id}"));
         Assert.Equal(Reference(source, "diagram"), Reference(Page("repeat"), "diagram"));
         Assert.NotEqual(steps, Reference(Page("repeat"), "steps"));
     }
@@ -468,16 +468,16 @@ public sealed class GenerationTests : IDisposable
         Assert.Contains("判断規則", sucPage);
         Assert.Contains("100万円未満", sucPage);
 
-        // テスト章と対象外理由一覧・ビジネス/システムテストページが描画されること
+        // テスト章と対象外理由一覧・ビジネス/システムのシナリオページが描画されること
         var testsPage = PageHtml(html, "/tests");
         Assert.Contains("判断規則確認", testsPage);
         Assert.Contains("画面入力で制限される", testsPage);
-        var bizTestPage = PageHtml(html, "/tests/business/order-flow");
-        Assert.Contains("business/order-flow/s1", bizTestPage);
-        Assert.Contains("全体終了", bizTestPage);
-        var sysTestPage = PageHtml(html, "/tests/systems/app/review");
-        Assert.Contains("app/review/sc1", sysTestPage);
-        Assert.Contains("金額を判定する", sysTestPage);
+        var businessScenario = PageHtml(html, "/business/use-cases/order-flow/scenarios/s1");
+        Assert.Contains("business/order-flow/s1", businessScenario);
+        Assert.Contains("全体終了", PageHtml(html, "/business/use-cases/order-flow/scenarios/s2"));
+        var systemScenario = PageHtml(html, "/systems/app/use-cases/review/scenarios/sc1");
+        Assert.Contains("app/review/sc1", systemScenario);
+        Assert.Contains("金額を判定する", systemScenario);
 
         // CSV にビジネスとシステムの両方が出力されること
         var csv = TestCaseCsvBuilder.Build(val.Model!);

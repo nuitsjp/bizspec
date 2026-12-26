@@ -78,11 +78,10 @@ async function mobile(page, base) {
   await main.locator(".suggestion a").first().click();
   await main.locator('[data-tid="t-cancelled"].diagram-linked-transition').first().waitFor({ state: "attached" });
   check(!await page.locator(".sidebar").isVisible(), "Mobile menu did not close");
-  await page.goto(base + "/#/tests/systems/order-sys/register-order?case=register-happy");
-  const test = main.locator('[data-case="register-happy"]:focus');
-  await test.waitFor();
-  check((await test.innerText()).includes("営業担当が受注ポータルにログインしている"), "Missing shared precondition");
-  check(await test.locator(".tbl").evaluate(table => {
+  await page.goto(base + "/#/systems/order-sys/use-cases/register-order/scenarios/register-happy");
+  await main.locator("h1:focus").filter({ hasText: "受注" }).waitFor();
+  check((await main.innerText()).includes("営業担当が受注ポータルにログインしている"), "Missing shared precondition");
+  check(await main.locator(".step-table").first().evaluate(table => {
     const inputs = table.querySelector("tbody tr:nth-child(2) td:nth-child(3)");
     return table.scrollWidth <= table.clientWidth + 1 && inputs.clientWidth > 200
       && getComputedStyle(inputs, "::before").content.includes("入力値");
@@ -115,19 +114,20 @@ async function distribution(page, url) {
   await page.setViewportSize({ width: 1440, height: 950 });
   await page.goto(url + "#/");
   const view = page.locator(".view.is-active");
+  const opened = suffix => page.locator('.view.is-active[data-route$="' + suffix + '"] h1:focus').waitFor();
   await view.locator(".change-link").click();
   await view.locator('[data-anchor="changes"]:focus').waitFor();
   const impact = view.locator(".spec-change").filter({ hasText: "入力項目" }).first();
   check((await impact.innerText()).includes("必須") && (await impact.innerText()).includes("任意"), "Required input change");
-  check(await impact.locator('a[href*="?case="]').count() === 3, "Only the three submissions need another run");
+  check(await impact.locator('a[href*="/scenarios/"]').count() === 3, "Only the three submissions need another run");
   await page.setViewportSize({ width: 390, height: 844 });
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The comparison overflows the phone");
   await impact.locator('a[href$="?anchor=item-customer-code"]').click();
   await view.locator('[data-anchor="item-customer-code"]:focus').waitFor();
   await page.goBack();
   await view.locator('[data-anchor="changes"]:focus').waitFor();
-  await impact.locator('a[href$="?case=register-happy"]').click();
-  await view.locator('[data-case="register-happy"]:focus').waitFor();
+  await impact.locator('a[href$="/scenarios/register-happy"]').click();
+  await opened("/scenarios/register-happy");
   await page.goBack();
   await view.locator('[data-anchor="changes"]:focus').waitFor();
   await page.setViewportSize({ width: 1440, height: 950 });
@@ -141,11 +141,13 @@ async function distribution(page, url) {
 
   await page.keyboard.press("Control+k");
   const input = page.locator("[data-nav-search]");
+  await input.fill("次のシナリオ");
+  check(!await page.locator("[data-results] a").count(), "Scenario navigation was indexed as specification text");
   await input.fill("Ｐ－１００２");
-  const result = page.locator('[data-results] [href="#/tests/systems/order-sys/register-order?case=register-validation-recovery"]');
+  const result = page.locator('[data-results] [href="#/systems/order-sys/use-cases/register-order/scenarios/register-validation-recovery"]');
   check(await result.locator("mark").textContent() === "P-1002", "Input value not highlighted");
   await result.click();
-  await view.locator('[data-case="register-validation-recovery"]:focus').waitFor();
+  await opened("/scenarios/register-validation-recovery");
   check(!await page.locator("[data-results]").isVisible(), "Results did not close after navigation");
 
   await page.keyboard.press("Control+k");
@@ -169,8 +171,11 @@ async function distribution(page, url) {
   await view.locator('[data-anchor="attribute-配送先住所"]:focus').waitFor();
   await page.goto(url + "#/tests?anchor=executions");
   await view.locator('[data-anchor="executions"]:focus').waitFor();
-  await view.locator('a[href$="?case=stock-shortage-terminate"]').first().click();
-  await view.locator('[data-case="stock-shortage-terminate"]:focus .execution.bad').waitFor();
+  check(await view.locator(".tc-id").count() === 20, "The test list does not contain each case once");
+  await view.locator('a[href$="/scenarios/stock-shortage-terminate"]').click();
+  await opened("/scenarios/stock-shortage-terminate");
+  check(await view.locator(".hero .execution.bad").count() === 1 && await view.locator(".concrete-test").count() === 0,
+    "The scenario does not show its test result, or shows an empty test specification");
   check(!await view.locator(".editable").count(), "Offline view contains editing controls");
   check(!errors.length && !network.length, JSON.stringify({ errors, network }));
   return true;

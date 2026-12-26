@@ -19,9 +19,9 @@ internal static partial class Viewer
         new("tr-nav-overview", "確認範囲を読む", "「概要」を開く。", "構造エラーはなく、遷移38/38、連続2遷移34/34。"),
         new("tr-nav-review", "未確認と未実行を区別する", "「確認事項」で通常検査の未確認数を読み、直前の「概要」にあった実テストの表示と見比べる。",
             "確認していない遷移はない。実行記録を読み込んでいないテストを合格に数えていない。"),
-        Tests, new("tr-open-test-detail", "機能テストを読む", "「受注を登録する」のテストを開く。",
-            "正常登録、登録中止、入力訂正、取引停止のテストがある。"),
-        new("tr-back-tests", "テスト一覧に戻る", "パンくずの「テスト」を選ぶ。", "受注登録を含むテスト一覧に戻る。"),
+        Tests, new("tr-nav-ssc", "機能のシナリオを読む", $"テストケース一覧で、対象が「受注を登録する」の行から「{Correct}」を開く。",
+            "目的、手順、期待結果と、テストケース ID を1つのページで読める。"),
+        Tests with { Title = "テスト一覧に戻る", Expected = "受注登録の正常登録、登録中止、入力訂正、取引停止を含む一覧に戻る。" },
         Html, Csv, Handoff(version));
 
     private static Procedure Agree(string version, string change) => new("review-spec-agreed",
@@ -49,8 +49,8 @@ internal static partial class Viewer
         c.Add(new("F-share-docs-export-tests", Start + "ブラウザーの開発者ツールで /api/snapshot の通信をブロックする。bizspec.yaml の summary に「変更版」と追記し、ライブ表示が「更新失敗」になるまで待つ。",
             "再取得した版を関係者役が読める。", Tests,
             new("tr-reload", "接続後に取り直す", "通信のブロックを解除して「再取得」を選ぶ。", "ライブ表示に復帰し、更新後の版を取得できる。書き出した HTML の概要で「変更版」を確認する。"),
-            new("tr-search", "テストを検索する", $"検索欄に「{Correct}」と入力する。", "入力訂正のシナリオとテストが候補に出る。"),
-            new("tr-nav-test-detail", "検索結果から開く", "入力訂正のテストを選ぶ。", "0円のエラーと12万円に直した後の登録を読める。"),
+            new("tr-search", "テストを検索する", $"検索欄に「{Correct}」と入力する。", "入力訂正のシナリオが候補に出る。"),
+            new("tr-nav-ssc", "検索結果から開く", "入力訂正のシナリオを選ぶ。", "0円のエラーと12万円に直した後の登録を読める。"),
             Html, Csv, Handoff("変更版")));
 
         const string biz = "中止した受注が与信審査に進まないことを明記する";

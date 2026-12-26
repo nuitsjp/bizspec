@@ -209,8 +209,8 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("17 / 20 件合格", PageHtml(html, "/"));
         var review = PageHtml(html, "/review").Split("data-anchor=\"changes\"")[1].Split("</section>")[0];
         Assert.Contains("承認コード", review);
-        Assert.Contains("?case=register-happy", review);
-        Assert.DoesNotContain("?case=register-cancel", review);
+        Assert.Contains("/scenarios/register-happy\"", review);
+        Assert.DoesNotContain("/scenarios/register-cancel\"", review);
         var csv = Path.Combine(_work.FullName, "tests.csv");
         Assert.Equal(0, CliApp.Run(["export-tests", _copy, "-o", csv], TextWriter.Null, TextWriter.Null));
         Assert.Contains("承認コード：必須の入力例がありません", File.ReadAllText(csv));
@@ -231,9 +231,9 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("#/systems/order-sys/ui/order-portal/screens/order-form?anchor=item-customer-code", impact);
         Assert.Contains("#/business/use-cases/order-fulfillment", impact);
         Assert.Contains("#/systems/order-sys/use-cases/register-order", impact);
-        Assert.Contains("#/tests/systems/order-sys/register-order?case=register-happy", impact);
-        Assert.DoesNotContain("#/tests/business/", impact);
-        Assert.DoesNotContain("?case=register-cancel", impact);
+        Assert.Contains("#/systems/order-sys/use-cases/register-order/scenarios/register-happy\"", impact);
+        Assert.DoesNotContain("#/business/use-cases/order-fulfillment/scenarios/", impact);
+        Assert.DoesNotContain("/scenarios/register-cancel\"", impact);
         Assert.Equal(3, impact.Split("再確認が必要").Length - 1);
     }
 
@@ -247,10 +247,10 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("<mark>pc-1: 受注と受注明細が受注管理システムに保存されている</mark>", review);
         Assert.Contains("&lt;保存済み&gt;", review);
         Assert.DoesNotContain("<保存済み>", review);
-        Assert.Contains("?case=happy-manual-approved", review);
-        Assert.Contains("?case=register-validation-recovery", review);
-        Assert.DoesNotContain("?case=register-stopped-customer", review);
-        Assert.DoesNotContain("?case=register-cancel", review);
+        Assert.Contains("/scenarios/happy-manual-approved\"", review);
+        Assert.Contains("/scenarios/register-validation-recovery\"", review);
+        Assert.DoesNotContain("/scenarios/register-stopped-customer\"", review);
+        Assert.DoesNotContain("/scenarios/register-cancel\"", review);
     }
 
     [Theory]
@@ -264,9 +264,9 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("共通の事前条件", review);
         Assert.Contains($"<mark>{before}</mark>", review);
         Assert.Contains("<mark>追加の条件を満たしている</mark>", review);
-        Assert.Equal(business, review.Contains("?case=happy-auto-approved", StringComparison.Ordinal));
-        Assert.Equal(system, review.Contains("?case=register-happy", StringComparison.Ordinal));
-        Assert.DoesNotContain("?case=cancel-before-shipment", review);
+        Assert.Equal(business, review.Contains("/scenarios/happy-auto-approved\"", StringComparison.Ordinal));
+        Assert.Equal(system, review.Contains("/scenarios/register-happy\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("/scenarios/cancel-before-shipment\"", review);
     }
 
     [Fact]
@@ -287,10 +287,10 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("審査前に受付を終了する。", review);
         Assert.Contains("#/systems/order-sys/use-cases/credit-check?anchor=rule-credit-check%2Fr1", review);
         Assert.Contains("#/business/use-cases/order-fulfillment/scenarios/happy-auto-approved", review);
-        Assert.Contains("#/tests/business/order-fulfillment?case=stock-shortage-terminate", review);
-        Assert.Contains("#/tests/systems/order-sys/credit-check?case=existing-under-1m", review);
-        Assert.DoesNotContain("?case=existing-over-1m", review);
-        Assert.Contains("再確認が必要", PageHtml(html, "/tests/systems/order-sys/credit-check"));
+        Assert.Contains("#/business/use-cases/order-fulfillment/scenarios/stock-shortage-terminate\"", review);
+        Assert.Contains("#/systems/order-sys/use-cases/credit-check/scenarios/existing-under-1m\"", review);
+        Assert.DoesNotContain("/scenarios/existing-over-1m\"", review);
+        Assert.Contains("再確認が必要", PageHtml(html, "/systems/order-sys/use-cases/credit-check/scenarios/existing-under-1m"));
     }
 
     [Fact]
@@ -339,8 +339,8 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("テストケース 2 件", review);
         Assert.Contains(">追加</td>", review);
         Assert.Contains(">削除</td>", review);
-        Assert.Contains("?case=renamed-cancellation", review);
-        Assert.DoesNotContain("?case=register-cancelled", review);
+        Assert.Contains("/scenarios/renamed-cancellation\"", review);
+        Assert.DoesNotContain("/scenarios/register-cancelled\"", review);
     }
 
     [Fact]
@@ -354,7 +354,7 @@ public sealed class ReviewIntegrationTests : IDisposable
         Assert.Contains("?anchor=item-shipping-address", order);
         Assert.Contains("入力・操作するテスト", order);
         var shipment = PageHtml(html, "/business/objects/shipment");
-        Assert.Contains("#/tests/business/order-fulfillment?case=happy-auto-approved", shipment);
-        Assert.DoesNotContain("#/tests/business/order-fulfillment?case=register-cancelled", shipment);
+        Assert.Contains("#/business/use-cases/order-fulfillment/scenarios/happy-auto-approved\"", shipment);
+        Assert.DoesNotContain("#/business/use-cases/order-fulfillment/scenarios/register-cancelled\"", shipment);
     }
 }

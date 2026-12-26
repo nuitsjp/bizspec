@@ -7,12 +7,6 @@ namespace BizSpec.Document;
 
 public sealed partial class SingleFileHtmlBuilder
 {
-    private static string TestLink(string id)
-    {
-        int sep = id.LastIndexOf('/');
-        return $"#/tests/{Esc(id[..sep])}?case={Esc(id[(sep + 1)..])}";
-    }
-
     // 画像と動画は、利用者が開くまで読み込まれないように template に入れる。
     private static string EmbedEvidence(HtmlRenderContext ctx, string path, string id)
     {
@@ -61,7 +55,7 @@ public sealed partial class SingleFileHtmlBuilder
                     sb.Append($"<h4>{heading} · 手作業　{Esc(task.Name)}（{Esc(outcome.Name)}）</h4>");
                 }
                 else
-                    sb.Append($"<h4>{heading} · <a href=\"{TestLink(call.CaseId)}\">{Esc(call.Feature)}</a></h4>");
+                    sb.Append($"<h4>{heading} · <a href=\"#{Esc(context.Tests.CasesById[call.CaseId].Route)}\">{Esc(call.Feature)}</a></h4>");
                 if (call.Input != null)
                 {
                     var sources = string.Join("、", call.Sources.Select(s => $"作業{s.Call}（{s.Feature}）"));
@@ -92,7 +86,7 @@ public sealed partial class SingleFileHtmlBuilder
                     rows.Add([(number + rows.Count + 1).ToString(), Esc(step.Title) + (step.Manual ? "<br>目視判定" : ""), Esc(step.Action), Esc(step.Expected),
                         string.Join("<br>", labels.Select(Esc)), detail]);
                 }
-                sb.Append(RenderTable(["手順", "操作", "内容", "期待値", "確認先・業務の事後条件", "実測・証跡"], rows));
+                sb.Append(RenderStepTable(["手順", "操作", "内容", "期待値", "確認先・業務の事後条件", "実測・証跡"], rows));
                 number += rows.Count;
                 if (result?.Database is { } database) RenderDatabase(sb, database);
                 if (result != null) RenderProcedures(sb, result.After);
@@ -116,7 +110,7 @@ public sealed partial class SingleFileHtmlBuilder
     }
 
     private static void RenderProcedures(StringBuilder sb, MeasuredProcedure[] procedures) =>
-        sb.Append(RenderTable(["区分", "内容", "結果", "実測値"], procedures.Select(p => new[]
+        sb.Append(RenderStepTable(["区分", "内容", "結果", "実測値"], procedures.Select(p => new[]
         {
             p.Kind switch { "given" => "前提条件", "then" => "事後条件", "cleanup" => "後処理", _ => "準備" },
             Esc(p.Title), Verdict(p.Status), string.Join("<br>", p.Observations.Select(Lines))
@@ -130,7 +124,7 @@ public sealed partial class SingleFileHtmlBuilder
         foreach (var table in database.Tables)
         {
             sb.Append($"<p>{Esc(table.Name)}</p>");
-            sb.Append(RenderTable([table.KeyName, .. table.Columns.Values, "照合"], table.Rows.Select(row => (string[])
+            sb.Append(RenderStepTable([table.KeyName, .. table.Columns.Values, "照合"], table.Rows.Select(row => (string[])
             [
                 Esc(row.Key),
                 .. table.Columns.Keys.Select(column => row.Changed.Contains(column)

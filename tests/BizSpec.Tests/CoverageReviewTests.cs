@@ -225,8 +225,8 @@ public sealed class CoverageReviewTests : IDisposable
         var expected = TestResultVerifier.CollectExpectedTestCases(model).Select(t => t.Id).ToList();
         Assert.Equal(["business/tasks/review/paper-ok", "business/tasks/review/digital-ng"], expected);
         var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, false);
-        Assert.Contains("data-route=\"/tests/business/tasks/review\"", html);
-        Assert.Equal(expected, Regex.Matches(html, "<span class=\"tc-id\">([^<]+)</span>").Select(m => m.Groups[1].Value));
+        Assert.Contains("data-route=\"/business/tasks/review/scenarios/paper-ok\"", html);
+        Assert.Equal(expected, Regex.Matches(ViewerHtml.PageHtml(html, "/tests"), "<span class=\"tc-id\">([^<]+)</span>").Select(m => m.Groups[1].Value));
         Assert.Equal(expected, TestCaseCsvBuilder.Build(model).Split("\r\n", StringSplitOptions.RemoveEmptyEntries)
             .Skip(1).Select(row => row.Split(',')[0]).Distinct());
         var file = Path.Combine(_dir.FullName, "results." + extension);

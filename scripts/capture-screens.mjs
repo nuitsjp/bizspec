@@ -18,7 +18,6 @@ const routes = {
   "system-uc": "/systems/bizspec-tool/use-cases/refine-system-layer",
   "system-scenario": "/systems/bizspec-tool/use-cases/refine-system-layer/scenarios/refine-system-happy",
   "tests-top": "/tests",
-  "tests-detail": "/tests/business/specification-agreement",
 };
 
 async function capture(page, base, routes, outDir) {

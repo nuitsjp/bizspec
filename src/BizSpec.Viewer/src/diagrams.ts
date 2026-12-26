@@ -277,42 +277,6 @@ function bindCard(card: DiagramCard): DiagramTools {
   };
 }
 
-// 初回のタブ表示まで、シナリオ名と目的は経路選択の option から参照する。
-function bindFlowLists(workspace: HTMLElement, options: HTMLOptionElement[], base: string, tests: string) {
-  const link = (href: string, label: string) => {
-    const a = document.createElement("a");
-    a.href = href;
-    a.textContent = label;
-    return a;
-  };
-  workspace.querySelector('[data-tab-target="1"]')!.addEventListener("click", () => {
-    const panel = workspace.querySelector('[data-tab-panel="1"]')!;
-    for (const option of options) {
-      const section = document.createElement("section");
-      section.className = "flow-index-item";
-      const heading = document.createElement("h2");
-      heading.textContent = option.textContent;
-      section.append(heading);
-      if (option.dataset.flowPurpose) {
-        const purpose = document.createElement("p");
-        purpose.textContent = option.dataset.flowPurpose;
-        section.append(purpose);
-      }
-      section.append(link("#" + base + "?scenario=" + encodeURIComponent(option.value), "図で経路を見る"), " ",
-        link("#" + base + "/scenarios/" + option.value, "詳細仕様を開く"));
-      panel.append(section);
-    }
-  }, { once: true });
-  workspace.querySelector('[data-tab-target="4"]')!.addEventListener("click", () => {
-    const list = workspace.querySelector("[data-flow-tests]")!;
-    for (const option of options) {
-      const li = document.createElement("li");
-      li.append(link(tests + "?case=" + encodeURIComponent(option.value), option.textContent!));
-      list.append(li);
-    }
-  }, { once: true });
-}
-
 function bindBusinessFlow(workspace: HTMLElement): FlowTools {
   const card = workspace.querySelector<HTMLElement>("[data-diagram]")!;
   const view = card.querySelector<HTMLElement>("[data-viewport]")!;
@@ -342,7 +306,6 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
     ends: option.dataset.flowEnds!.split(" "),
     name: option.text,
   }]));
-  if (options.length) bindFlowLists(workspace, options, base, summary.dataset.testRoute!);
   const summaries = new Map<string, { source: HTMLElement; section: HTMLElement }>();
   const edges = Array.from(svg.querySelectorAll<SVGElement>("[data-flow-keys]"))
     .map(element => ({ element, keys: transitionKeys(element) }));
@@ -427,11 +390,7 @@ function bindBusinessFlow(workspace: HTMLElement): FlowTools {
       const link = document.createElement("a");
       link.href = "#" + base + "?scenario=" + encodeURIComponent(id);
       link.textContent = scenario.name;
-      const test = document.createElement("a");
-      test.href = summary.dataset.testRoute + "?case=" + encodeURIComponent(id);
-      test.textContent = "テスト";
-      test.setAttribute("aria-label", scenario.name + "のテスト");
-      item.append(link, " · ", test);
+      item.append(link);
       list.append(item);
     }
     related.hidden = !list.childElementCount;

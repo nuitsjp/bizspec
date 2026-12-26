@@ -98,6 +98,17 @@ items:
         kind: display
         object: task-outcome
         attribute: 名前
+      - id: scenario-concrete
+        name: 具体化
+        kind: display
+        control: 状態表示
+        description: 具体的なテスト定義を読み込んだときに、具体化済み、確認漏れ、未作成のどれかを表示する。
+      - id: scenario-result
+        name: 実テスト
+        kind: display
+        control: 状態表示
+        object: test-results
+        description: 実テストの結果を取り込んだときに表示する。
   - id: coverage-details
     name: 網羅状況の詳細
     kind: display

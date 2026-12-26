@@ -15,13 +15,13 @@ screens:
     description: ビジネスオブジェクトの UML クラス図（全体・グループ別タブ、レイアウト編集機能付き）と、名前と説明だけのオブジェクト一覧を表示する画面。一覧から各ビジネスオブジェクトのページを開ける。
   - id: business-object
     name: 個別ビジネスオブジェクト
-    description: ビジネスオブジェクトの説明、継承元、属性、関係のクラス図を表示する。利用箇所から業務、システム、画面項目、入力チェック、シナリオ、テストを開ける。
+    description: ビジネスオブジェクトの説明、継承元、属性、関係のクラス図を表示する。利用箇所から業務、システム、画面項目、入力チェック、シナリオを開ける。
   - id: business-uc
     name: ビジネスユースケース
-    description: ビジネスユースケースのフロー、シナリオ、判断規則、関連システム、テストをタブで切り替える。図から作業を選び、シナリオの経路と手順や未確認の遷移を確かめられる。
+    description: ビジネスユースケースのフロー、シナリオ、判断規則、関連システムをタブで切り替える。図から作業を選び、シナリオの経路と手順や未確認の遷移を確かめられる。
   - id: business-scenario
     name: ビジネスシナリオ
-    description: 選択したビジネスシナリオの目的・事前条件・シナリオがたどる経路を強調した BPMN 図・経路から導出した手順と期待結果を表示する画面。
+    description: 選択したビジネスシナリオの目的、事前条件、たどる経路を強調した BPMN 図、手順、期待結果を表示する。具体的なテスト仕様と実行記録も同じ画面で確認できる。独立した手順を持つマニュアル作業のシナリオも同じ構成で表示する。
   - id: systems-top
     name: システム
     description: 対象システムの一覧（概要・担う作業・構成）を表示する画面。
@@ -39,13 +39,10 @@ screens:
     description: 詳細化元の作業情報・判断規則・範囲付きステートマシン図（またはアクティビティ図）・シナリオ一覧を表示する画面。
   - id: system-scenario
     name: システムシナリオ
-    description: 選択したシステムシナリオの目的・事前条件・シナリオがたどる経路を強調した UML 図・経路から導出した手順表と期待結果を表示する画面。
+    description: 選択したシステムシナリオの目的、事前条件、たどる経路を強調した UML 図、手順、期待結果を表示する。具体的なテスト仕様と実行記録も同じ画面で確認できる。
   - id: tests-top
     name: テスト
-    description: 網羅状況と、取り込んだ実テスト結果を表示する。業務、マニュアル作業、システムのテスト仕様を一覧から選べる。
-  - id: tests-detail
-    name: ユースケーステスト
-    description: 選択したユースケースやマニュアル作業のテストケースを表示する。事前条件、確認する項目、手順、期待結果、事後条件を確認できる。
+    description: 網羅状況、全テストケースの一覧、対象外の理由を表示する。一覧には取り込んだ実テスト結果も示し、テストケースからシナリオを開ける。
   - id: review
     name: 確認事項
     description: 構造検証の指摘、未確認の項目と経路候補、対象外・省略理由を表示する。実テスト結果を取り込んだ場合は確認が必要なテストを、前版と比較した場合は判断規則とテスト仕様の変更による影響を確認できる。
@@ -91,7 +88,6 @@ transitions:
   - { id: tr-nav-suc,           from: "*",              event: システムユースケースへのリンクを選択, effect: システムユースケースを表示, to: system-uc }
   - { id: tr-nav-ssc,           from: "*",              event: システムシナリオへのリンクを選択, effect: システムシナリオを表示, to: system-scenario }
   - { id: tr-nav-tests,         from: "*",              event: テスト一覧へのリンクを選択,      effect: テスト一覧を表示, to: tests-top }
-  - { id: tr-nav-test-detail,   from: "*",              event: 対象のテスト仕様へのリンクを選択, effect: ユースケーステストを表示, to: tests-detail }
   - { id: tr-nav-review,        from: "*",              event: 確認事項へのリンクを選択,        effect: 確認事項を表示, to: review }
 
   # 画面内コンテンツからの文脈遷移・画面固有操作
@@ -105,7 +101,7 @@ transitions:
   - { id: tr-sibling-bsc,       from: business-scenario,event: 前のシナリオ・次のシナリオを選択,   effect: 同じビジネスUCの前後のシナリオを表示, to: business-scenario }
   - { id: tr-sibling-ssc,       from: system-scenario,  event: 前のシナリオ・次のシナリオを選択,   effect: 同じシステムUCの前後のシナリオを表示, to: system-scenario }
   - { id: tr-open-buc,          from: business-top,     event: 図・一覧からビジネスUCを選択,      effect: ビジネスUC画面を表示,           to: business-uc }
-  - { id: tr-flow-tab,          from: business-uc,      event: タブを選択,                        effect: フロー・シナリオ・判断規則・関連システム・テストの表示を切り替え, to: business-uc }
+  - { id: tr-flow-tab,          from: business-uc,      event: タブを選択,                        effect: フロー・シナリオ・判断規則・関連システムの表示を切り替え, to: business-uc }
   - { id: tr-flow-scenario,     from: business-uc,      event: フローでシナリオを選択,            effect: 選んだ経路と手順を表示, to: business-uc }
   - { id: tr-flow-compare,      from: business-uc,      event: 比較するシナリオを選択,            effect: 2つの経路の共通部分と差を表示, to: business-uc }
   - { id: tr-flow-step,         from: business-uc,      event: 図または手順から作業を選択,        effect: 図と手順を連動させて作業の詳細を表示, to: business-uc }
@@ -128,8 +124,6 @@ transitions:
   - { id: tr-open-ssc-from-spec, from: screen-spec,     event: 入力チェックの確認シナリオを選択,   effect: システムシナリオを表示,         to: system-scenario }
   - { id: tr-open-spec-from-ssc, from: system-scenario, event: 画面と操作の表から画面を選択,       effect: 画面仕様を表示,                 to: screen-spec }
   - { id: tr-open-ssc-from-ui,  from: ui-transitions,   event: 入力チェックの確認状況からシナリオを選択, effect: システムシナリオを表示,   to: system-scenario }
-  - { id: tr-open-test-detail,  from: tests-top,        event: 一覧からユースケースか作業を選択,   effect: テストケースを表示,             to: tests-detail }
-  - { id: tr-back-tests,        from: tests-detail,     event: パンくずからテストを選択,           effect: テスト一覧を表示,               to: tests-top }
 
 excluded_pairs:
   - first: tr-open-spec-from-object

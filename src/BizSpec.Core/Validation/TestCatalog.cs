@@ -16,6 +16,10 @@ internal sealed class TestCatalog
         return _userTests[(system, ui.Id)];
     }
 
+    public Dictionary<string, TestCase> CasesById =>
+        _casesById ??= Suites.SelectMany(s => s.Cases).ToDictionary(c => c.Id, StringComparer.Ordinal);
+    private Dictionary<string, TestCase>? _casesById;
+
     public IEnumerable<string> CaseIds => Suites.SelectMany(s => s.Cases).Select(c => c.Id);
     public IEnumerable<ExpectedTestCase> Cases =>
         Suites.SelectMany(s => s.Cases).Select(c => c.Metadata);
@@ -54,6 +58,8 @@ internal sealed class TestCase(TestSuite suite, Scenario scenario, ModelAnalysis
 {
     private readonly Lazy<DerivedTestCase> _definition = new(() => TestCaseDeriver.Derive(context, suite, scenario));
     public string Id { get; } = $"{suite.Prefix}/{scenario.Id}";
+    /// <summary>シナリオの仕様と具体的なテストを載せるページ。</summary>
+    public string Route { get; } = $"{suite.SpecRoute}/scenarios/{scenario.Id}";
     public Scenario Scenario => scenario;
     public IReadOnlyList<string> Preconditions =>
         _preconditions ??= suite.CommonPreconditions.Union(Scenario.Preconditions, StringComparer.Ordinal).ToArray();
@@ -65,7 +71,6 @@ internal sealed class TestCase(TestSuite suite, Scenario scenario, ModelAnalysis
 internal abstract record TestSuite(string Prefix, string Layer, string Target, string Name,
     string SourceFile, string SpecRoute, string Heading, IReadOnlyList<Scenario> Scenarios, ModelAnalysisContext Context)
 {
-    public string Route => $"/tests/{Prefix}";
     public IReadOnlyList<TestCase> Cases => _cases ??= Scenarios.Select(sc => new TestCase(this, sc, Context)).ToArray();
     private IReadOnlyList<TestCase>? _cases;
 

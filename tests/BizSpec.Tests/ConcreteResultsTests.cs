@@ -485,6 +485,41 @@ public sealed class ConcreteResultsTests : IDisposable
     }
 
     [Fact]
+    public void ScenarioPageShowsTheConcreteTestAndListsShowItsStatusOnce()
+    {
+        const string route = "/business/tasks/review/scenarios/normal";
+        const string section = "<section class=\"concrete-test\" data-case=\"normal\">";
+        var html = Report();
+
+        var scenario = ViewerHtml.PageHtml(html, route);
+        Assert.Contains("合格", scenario[..scenario.IndexOf("<dl", StringComparison.Ordinal)]);
+        var concrete = scenario[scenario.IndexOf(section, StringComparison.Ordinal)..];
+        Assert.Contains("具体的なテスト仕様 · 具体化済み", concrete);
+        Assert.Contains("結果を記入する", concrete);
+        Assert.DoesNotContain("<div class=\"tbl\">", concrete);
+        Assert.Contains("<div class=\"tbl step-table\">", concrete);
+        foreach (var label in new[] { "手順", "確認先・業務の事後条件", "実測・証跡", "区分", "実測値" })
+            Assert.Contains($"<td data-label=\"{label}\">", concrete);
+
+        foreach (var list in new[] { ViewerHtml.PageHtml(html, "/business/tasks/review"), ViewerHtml.PageHtml(html, "/tests") })
+        {
+            Assert.Contains("<th>具体化</th><th>実テスト</th>", list);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(list, $"<td[^>]*><a[^>]*href=\"#{route}\""));
+            Assert.DoesNotContain("結果を記入する", list);
+        }
+        Assert.Contains("data-anchor=\"executions\">テストケース一覧", ViewerHtml.PageHtml(html, "/tests"));
+        Assert.DoesNotContain("data-route=\"/tests/", html);
+
+        // テスト定義を渡さない仕様書では、未作成の欄や空の列を見せない。
+        var plain = Path.Combine(dir.FullName, "plain.html");
+        Run(0, "export", "-o", plain);
+        html = File.ReadAllText(plain);
+        Assert.DoesNotContain("concrete-test\"", ViewerHtml.PageHtml(html, route));
+        Assert.DoesNotContain("<th>具体化</th>", ViewerHtml.PageHtml(html, "/tests"));
+        Assert.DoesNotContain("<th>実テスト</th>", ViewerHtml.PageHtml(html, "/tests"));
+    }
+
+    [Fact]
     public void ReportExplainsWhereAndWhyTheRunStopped()
     {
         test.Calls[0] = test.Calls[0] with { VerifyDatabase = true, DatabaseExpectation = new("審査後の照合", 1, Comparison([], "可")) };
@@ -510,6 +545,7 @@ public sealed class ConcreteResultsTests : IDisposable
         Assert.Contains("受付　期待 済 ／ 実測 済", html);
         Assert.Contains("目視で合格　確認済み（2026-12-25 15:11:20）", html);
         Assert.Contains("期待 可<br><strong class=\"ng\">実際 否</strong>", html);
+        Assert.Contains("<td data-label=\"照合\"><strong class=\"ng\">不一致</strong></td>", html);
         Assert.Contains("削除できません", html);
         Assert.DoesNotContain("省略した処理", html);
         Assert.DoesNotContain("jikkousha", html);

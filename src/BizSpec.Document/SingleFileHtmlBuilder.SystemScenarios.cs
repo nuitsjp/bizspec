@@ -8,8 +8,7 @@ public sealed partial class SingleFileHtmlBuilder
 {
     private string RenderSystemScenarioPage(
         HtmlRenderContext ctx,
-        SystemDefinition sys,
-        SystemUseCase suc,
+        SystemTests suite,
         int index,
         HashSet<string> coveredSet,
         UserInterface? targetUi,
@@ -17,17 +16,8 @@ public sealed partial class SingleFileHtmlBuilder
         ActivitySvgRenderer.PreparedLayout? preparedActivity,
         StateMachineSvgRenderer.PreparedLayout? preparedStm)
     {
+        var (sys, suc) = (suite.System, suite.UseCase);
         var sc = suc.Scenarios[index];
-        var isDevMode = ctx.IsDevMode;
-        var task = ctx.Analysis.TasksById[suc.Refines];
-        var outcomeObj = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, sc.Outcome, StringComparison.Ordinal));
-        var ocName = outcomeObj?.Name ?? sc.Outcome;
-
-        var baseHref = $"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}";
-        var parentHref = baseHref;
-        var prevHref = index > 0 ? $"{baseHref}/scenarios/{SvgHelper.Esc(suc.Scenarios[index - 1].Id)}" : null;
-        var nextHref = index + 1 < suc.Scenarios.Count ? $"{baseHref}/scenarios/{SvgHelper.Esc(suc.Scenarios[index + 1].Id)}" : null;
-
         var pathSet = ctx.Analysis.AnalyzeSystemScenario(sys, suc, sc, targetUi, scopeSet).ExecutedTransitions.ToHashSet(StringComparer.Ordinal);
         string RenderScenarioCard()
         {
@@ -40,45 +30,20 @@ public sealed partial class SingleFileHtmlBuilder
         }
 
         var sb = new StringBuilder();
-        sb.Append(RenderScenarioTopNav(parentHref, isDevMode ? null : suc.Name, index + 1, suc.Scenarios.Count, prevHref, nextHref));
-
-        sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"sc-page-head\">");
-        sb.Append($"<div><div class=\"eyebrow\">{SvgHelper.Esc(sys.Name)} / システムシナリオ</div><h1>{Editable(sc.Name, suc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
-        sb.Append($"<span class=\"end-badge\">作業結果：{SvgHelper.Esc(ocName)}</span>");
-        sb.Append("</div>");
-        sb.Append("</header>");
-
-        sb.Append("<section class=\"section\">");
-        sb.Append("<dl class=\"facts\">");
-        sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, suc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
-        sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, suc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
-        if (sc.Rules.Count > 0 && task.DecisionTable is not null)
-        {
-            sb.Append($"<dt>確認する判断規則</dt><dd>{RenderSystemScenarioRuleSummary(ctx, task, sc)}</dd>");
-        }
-        sb.Append($"<dt>テスト仕様</dt><dd>{SystemTestCaseLink(sys, suc, sc)}</dd>");
-        sb.Append("</dl>");
-
-        AppendScenarioDiagram(sb, ctx, parentHref, pathSet, RenderScenarioCard);
+        AppendScenarioHeader(sb, ctx, suite, index, $"{sys.Name} / システムシナリオ");
+        AppendScenarioDiagram(sb, ctx, $"#{suite.SpecRoute}", pathSet, RenderScenarioCard);
 
         if (suc.Kind == "user" && targetUi is not null)
         {
             sb.Append("<h2>手順（画面と操作）</h2>");
-            sb.Append(RenderScenarioScreenStepsTable(ctx, sys, targetUi, sc, suc.SourceFile, isDevMode));
+            sb.Append(RenderScenarioScreenStepsTable(ctx, sys, targetUi, sc, suc.SourceFile, ctx.IsDevMode));
         }
         else if (suc.Kind == "service")
         {
             sb.Append("<h2>手順（処理の流れ）</h2>");
-            sb.Append(RenderServiceScenarioStepsTable(ctx.Analysis.GetServiceGraph(suc), task, sc));
+            sb.Append(RenderServiceScenarioStepsTable(ctx.Analysis.GetServiceGraph(suc), TaskOf(ctx, suite), sc));
         }
-
-        sb.Append("<h2>期待結果と終わり方</h2>");
-        sb.Append("<dl class=\"facts\">");
-        sb.Append($"<dt>期待結果</dt><dd>{Editable(sc.Expected, suc.SourceFile, ["scenarios", $"id={sc.Id}", "expected"], isDevMode)}</dd>");
-        sb.Append($"<dt>終わり方</dt><dd>{RenderSystemEndingWithPostconditions(outcomeObj, ocName)}</dd>");
-        sb.Append("</dl>");
-        sb.Append("</section>");
+        AppendScenarioResult(sb, ctx, suite, suite.Cases[index]);
         return sb.ToString();
     }
 

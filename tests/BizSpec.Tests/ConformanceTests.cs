@@ -615,8 +615,7 @@ public sealed class ConformanceTests
 
         var html = new SingleFileHtmlBuilder().BuildDocument(model, isDevMode: false);
         Assert.Contains("data-route=\"/tests\"", html);
-        Assert.Contains("data-route=\"/tests/business/order-fulfillment\"", html);
-        Assert.Contains("data-route=\"/tests/systems/order-sys/credit-check\"", html);
+        Assert.DoesNotContain("data-route=\"/tests/", html);
         Assert.Contains("class=\"fk\"", html); // BPMN Terminate End Event inner filled circle
         Assert.Contains("判断規則", html);
         Assert.Contains("対象外・省略理由の一覧", html);

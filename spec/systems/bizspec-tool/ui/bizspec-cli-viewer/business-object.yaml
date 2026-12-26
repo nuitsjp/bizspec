@@ -138,15 +138,8 @@ items:
     kind: action
     control: リンク付き一覧
     object: system-use-case-scenario
-    description: 利用箇所を確かめる業務とシステムのシナリオを開ける。
+    description: 利用箇所を確かめる業務とシステムのシナリオを開ける。具体的なテスト仕様も同じページで読める。
     transitions: [tr-nav-bsc, tr-nav-ssc]
-  - id: test-references
-    name: テストケース
-    kind: action
-    control: リンク付き一覧
-    object: test-cases
-    description: データを扱う作業とシナリオに対応するテストケースを開ける。
-    transitions: [tr-nav-test-detail]
 messages:
   - id: no-attribute
     text: 属性はまだ定義されていません。

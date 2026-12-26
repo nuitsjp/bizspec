@@ -206,7 +206,7 @@ public sealed class ScreenSpecTests : IDisposable
         Assert.Contains("data-screen-item=\"item-product\" style=\"left:10.25%;top:90%\"", html);
         Assert.Contains("#/systems/oms/ui/portal/screens/form?anchor=item-product", html);
         Assert.Contains("data-screen-item-detail=\"item-amount\"", html);
-        Assert.Contains("#/tests/systems/oms/enter-order?case=retry", html);
+        Assert.Contains("#/systems/oms/use-cases/enter-order/scenarios/retry\"", html);
     }
 
     [Theory]

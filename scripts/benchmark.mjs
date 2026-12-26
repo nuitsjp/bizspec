@@ -84,7 +84,7 @@ async function measureViewer(page, base, { route, query, testRoute, caseId }) {
     const start = performance.now();
     field.dispatchEvent(new Event("input", { bubbles: true }));
     const elapsed = performance.now() - start;
-    if (!document.querySelector('[data-results] a[href="#/tests/business/' + testRoute + '?case=' + caseId + '"]'))
+    if (!document.querySelector('[data-results] a[href="#/business/use-cases/' + testRoute + '/scenarios/' + caseId + '"]'))
       throw new Error("First search did not find the requested test");
     field.value = "";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -136,11 +136,10 @@ async function measureViewer(page, base, { route, query, testRoute, caseId }) {
       return ms;
     }
     return {
-      scenariosTabMs: await open(1, ".flow-index-item"),
-      testsTabMs: await open(4, '[data-tab-panel="4"] li a'),
+      scenariosTabMs: await open(1, '[data-tab-panel="1"] .sc-link'),
     };
   });
-  // 未表示の手順表を検索し、末尾のテストへの直接リンクを開く。
+  // 未表示の手順表を検索し、末尾のシナリオを開く。
   const navigation = await page.evaluate(async ({ query, testRoute, id }) => {
     const painted = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const search = document.querySelector("[data-nav-search]");
@@ -150,7 +149,7 @@ async function measureViewer(page, base, { route, query, testRoute, caseId }) {
     const searchAfterSaveMs = Math.round((performance.now() - start) * 10) / 10;
     await painted();
     const searchMs = Math.round(performance.now() - start);
-    const link = document.querySelector('[data-results] a[href="#/tests/business/' + testRoute + '?case=' + id + '"]');
+    const link = document.querySelector('[data-results] a[href="#/business/use-cases/' + testRoute + '/scenarios/' + id + '"]');
     if (!link) throw new Error("Test not found by its steps: " + id);
     const before = performance.now();
     const navigated = new Promise(resolve => addEventListener("hashchange", resolve, { once: true }));
@@ -158,10 +157,9 @@ async function measureViewer(page, base, { route, query, testRoute, caseId }) {
     await navigated;
     await painted();
     const testCaseMs = Math.round(performance.now() - before);
-    const card = document.activeElement;
-    const rect = card.getBoundingClientRect();
-    if (card.dataset.case !== id || !card.querySelector("table") || rect.top >= innerHeight || rect.bottom <= 0)
-      throw new Error("Test case not in view: " + id);
+    const page = document.querySelector(".view.is-active");
+    if (!page.dataset.route.endsWith("/scenarios/" + id) || !page.querySelector("[data-steps-ref] table"))
+      throw new Error("Scenario not in view: " + id);
     return { searchAfterSaveMs, searchMs, testCaseMs };
   }, { query, testRoute, id: caseId });
   return { ...initial, saveMs, initialSearchMs, ...timing, ...tabs, ...navigation,

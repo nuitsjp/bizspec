@@ -18,61 +18,41 @@ items:
     control: 表
     object: coverage-report
     description: 遷移、連続する2遷移、作業結果、入力チェック、判断規則の確認状況を示す。確認する項目がなければ「対象なし」と表示する。長い経路の検査状況も示す。
-  - id: execution-results
-    name: 実テストの結果
+  - id: test-case-list
+    name: テストケース一覧
     kind: display
     control: 表
-    object: test-results
-    description: 取り込んだ実テストの結果と備考をテストケースごとに示す。実行時から仕様が変わったケースには再確認が必要と表示する。
-  - id: business-tests-list
-    name: ビジネスユースケーステスト一覧
-    kind: display
-    control: 表
+    object: test-cases
+    description: 業務、マニュアル作業、システムのテストケースを1つの表に並べる。実テストの結果を取り込んだときは仕様にない結果も末尾に示す。
     items:
-      - id: business-test-name
-        name: ビジネスユースケース
+      - id: test-case-name
+        name: テストケース
         kind: action
         control: リンク
-        object: business-use-case
-        attribute: 名前
         type: 文字列
-        transitions: [tr-open-test-detail]
-      - id: business-test-count
-        name: テストケース数
-        kind: display
-        type: 整数
-  - id: manual-tests-list
-    name: マニュアル作業のテスト一覧
-    kind: display
-    control: 表
-    description: 独立した手順を持つマニュアル作業があるときに表示する。
-    items:
-      - id: manual-test-name
-        name: マニュアル作業
+        description: シナリオ名とテストケース ID を示す。シナリオ名を選ぶとシナリオを開く。
+        transitions: [tr-nav-bsc, tr-nav-ssc]
+      - id: test-target
+        name: 対象
         kind: action
         control: リンク
-        object: task
-        attribute: 名前
         type: 文字列
-        transitions: [tr-open-test-detail]
-      - id: manual-test-count
-        name: テストケース数
+        description: テストの対象になるユースケースまたはマニュアル作業の仕様を開く。
+        transitions: [tr-nav-buc, tr-nav-suc]
+      - id: concrete-status
+        name: 具体化
         kind: display
-        type: 整数
-  - id: system-tests-list
-    name: システムユースケーステスト一覧
+        control: 状態表示
+        description: 具体的なテスト定義を読み込んだときに、具体化済み、確認漏れ、未作成のどれかを表示する。
+      - id: execution-result
+        name: 実テストの結果と備考
+        kind: display
+        control: 状態表示
+        object: test-results
+        description: 実テストの結果を取り込んだときに表示する。実行時から仕様が変わったケースには再確認が必要と示す。
+  - id: exclusions
+    name: 対象外・省略理由の一覧
     kind: display
     control: 表
-    items:
-      - id: system-test-name
-        name: システムユースケース
-        kind: action
-        control: リンク
-        object: system-use-case
-        attribute: 名前
-        type: 文字列
-        transitions: [tr-open-test-detail]
-      - id: system-test-count
-        name: テストケース数
-        kind: display
-        type: 整数
+    object: coverage-report
+    description: 網羅率の対象から外した理由と、操作項目や画面遷移を省いた理由を示す。

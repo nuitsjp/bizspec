@@ -62,9 +62,7 @@ export function applyRoute(preserve = false) {
   setPanel();
   const query = params();
   const anchor = query.get("anchor");
-  const test = query.get("case");
-  const target = anchor ? page.querySelector<HTMLElement>('[data-anchor="' + CSS.escape(anchor) + '"]')
-    : test ? page.querySelector<HTMLElement>('[data-case="' + CSS.escape(test) + '"]') : null;
+  const target = anchor ? page.querySelector<HTMLElement>('[data-anchor="' + CSS.escape(anchor) + '"]') : null;
   if (target) reveal(target);
   else if (!query.has("transition") && !query.has("path") && !query.has("scenario")) {
     window.scrollTo(0, 0);

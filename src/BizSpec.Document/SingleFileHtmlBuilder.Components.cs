@@ -530,20 +530,20 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string RenderTable(IReadOnlyList<string> headers, IEnumerable<string[]> rows, bool firstColName = false) =>
-        RenderAnchoredTable(headers, rows.Select(r => ((string?)null, r)), firstColName);
+    private static string RenderTable(IReadOnlyList<string> headers, IEnumerable<string[]> rows, bool firstColName = false, bool cards = false) =>
+        RenderAnchoredTable(headers, rows.Select(r => ((string?)null, r)), firstColName, cards);
 
     private static string RenderStepTable(IReadOnlyList<string> headers, IEnumerable<string[]> rows) =>
-        RenderAnchoredTable(headers, rows.Select(r => ((string?)null, r)), steps: true);
+        RenderAnchoredTable(headers, rows.Select(r => ((string?)null, r)), cards: true);
 
     private static string RenderAnchoredTable(
         IReadOnlyList<string> headers,
         IEnumerable<(string? Anchor, string[] Cells)> rows,
         bool firstColName = false,
-        bool steps = false)
+        bool cards = false)
     {
         var sb = new StringBuilder();
-        sb.Append(steps ? "<div class=\"tbl step-table\">" : "<div class=\"tbl\">");
+        sb.Append(cards ? "<div class=\"tbl step-table\">" : "<div class=\"tbl\">");
         sb.Append("<table><thead><tr>");
         var cellAttributes = new string[headers.Count];
         for (var i = 0; i < headers.Count; i++)
@@ -551,7 +551,7 @@ public sealed partial class SingleFileHtmlBuilder
             var cls = firstColName && i == 0 ? " class=\"col-name\"" : "";
             var title = SvgHelper.Esc(headers[i]);
             sb.Append($"<th{cls}>{title}</th>");
-            cellAttributes[i] = steps ? $" data-label=\"{(i == 0 ? "手順" : title)}\"" : cls;
+            cellAttributes[i] = cards ? $"{cls} data-label=\"{(title == "#" ? "手順" : title)}\"" : cls;
         }
         sb.Append("</tr></thead><tbody>");
         foreach (var (anchor, row) in rows)

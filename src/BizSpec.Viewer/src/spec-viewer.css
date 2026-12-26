@@ -39,6 +39,8 @@ h3{margin:16px 0 8px;font-size:15px}
 .sc-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:6px;flex-wrap:wrap}
 .end-badge{display:inline-block;background:var(--hi-soft);color:#1e40af;border:1px solid #bfdbfe;border-radius:99px;padding:4px 12px;font-size:12.5px;font-weight:700;white-space:nowrap;margin-top:4px}
 .sc-link{font-weight:600}
+.sc-test{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.concrete-test{border-top:1px solid var(--line);margin-top:28px}
 .facts{display:grid;grid-template-columns:130px 1fr;gap:8px 16px;margin:0 0 18px}
 .facts dt{font-weight:700;color:var(--muted)}
 .facts dd{margin:0}
@@ -99,12 +101,6 @@ details.ref-fold summary{cursor:pointer;font-weight:700;font-size:13.5px;color:v
 th.dt-cond{background:#f0fdfa;color:#115e59}
 th.dt-out{background:#eff6ff;color:#1e40af}
 tr.is-uncovered td{background:var(--warn-soft)}
-.tc-card{border:1px solid var(--line);border-radius:8px;background:#fff;padding:16px 18px;margin:14px 0 18px}
-@media screen {
-  .tc-card{content-visibility:auto;contain-intrinsic-block-size:auto 450px}
-}
-.tc-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #e2e8f0}
-.tc-title{margin:0;font-size:15.5px;color:var(--ink)}
 .tc-id{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:var(--muted);background:#f1f5f9;border:1px solid var(--line);border-radius:4px;padding:1px 6px}
 .term-badge{display:inline-block;background:var(--warn-soft);color:var(--warn);border:1px solid #fcd34d;border-radius:4px;padding:0 5px;font-size:11px;font-weight:700;margin-left:4px}
 /* Tabs & object list helpers */
