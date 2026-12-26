@@ -11,7 +11,7 @@
   <ItemGroup>
     <Compile Include="../Testing.Protocol.cs" />
     <Compile Include="../Testing.RecordFile.cs" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     <Using Include="System.IO" />
     <EmbeddedResource Include="wwwroot/**" LogicalName="wwwroot.%(Filename)%(Extension)" />
     <ProjectReference Include="../BizSpec.Cli/BizSpec.Cli.csproj" />
