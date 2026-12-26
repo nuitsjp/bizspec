@@ -137,13 +137,13 @@ src/BizSpec.App/bin/Release/net10.0-windows/BizSpec.App.exe
 
 ## 別のリポジトリーで使う
 
-[プレビュー版 0.1.0-preview.5](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.5) を、用途に合わせて導入します。
+[プレビュー版 0.1.0-preview.6](https://github.com/nuitsjp/bizspec/releases/tag/v0.1.0-preview.6) を、用途に合わせて導入します。
 
 | 用途 | 導入するもの | 必要な環境 |
 |---|---|---|
 | モデルの検証と仕様書の書き出し | nuget.org の [BizSpec](https://www.nuget.org/packages/BizSpec)（.NET Tool） | .NET 10 SDK |
-| 同上（.NET SDK を使わない場合） | `bizspec-0.1.0-preview.5-win-x64.zip` または `bizspec-0.1.0-preview.5-linux-x64.tar.gz` | Windows x64、Linux x64 |
-| 仕様書を見ながらのテストの実行と履歴の確認 | `bizspec-app-0.1.0-preview.5-win-x64.zip` | Windows 11 x64、WebView2 ランタイム |
+| 同上（.NET SDK を使わない場合） | `bizspec-0.1.0-preview.6-win-x64.zip` または `bizspec-0.1.0-preview.6-linux-x64.tar.gz` | Windows x64、Linux x64 |
+| 仕様書を見ながらのテストの実行と履歴の確認 | `bizspec-app-0.1.0-preview.6-win-x64.zip` | Windows 11 x64、WebView2 ランタイム |
 | WPF アプリのテストの作成 | nuget.org の [BizSpec.Testing](https://www.nuget.org/packages/BizSpec.Testing)、`BizSpec.Testing.Wpf`、`BizSpec.Testing.Capture` | .NET 10 SDK、Windows 11 22H2 以降、FFmpeg |
 
 ダウンロードしたファイルは、同じ場所に置いた `SHA256SUMS` と照合します。Linux では `sha256sum --check --ignore-missing SHA256SUMS` を実行します。Windows では PowerShell の `Get-FileHash` で求めた値を、`SHA256SUMS` の該当行と比べます。
@@ -161,13 +161,13 @@ ZIP を展開して `BizSpec.App\BizSpec.App.exe` を起動し、仕様とテス
 
 ### CLI
 
-ZIP または tar.gz を展開した場合は、そのディレクトリーで `./bizspec --version` を実行します。`bizspec 0.1.0-preview.5` と表示されたら、次の例の `dotnet bizspec` を実行ファイルのパスに置き換えて使えます。
+ZIP または tar.gz を展開した場合は、そのディレクトリーで `./bizspec --version` を実行します。`bizspec 0.1.0-preview.6` と表示されたら、次の例の `dotnet bizspec` を実行ファイルのパスに置き換えて使えます。
 
 .NET Tool としてバージョンを固定する場合は、導入先のリポジトリーのルートで次のコマンドを実行します。ツールマニフェストが既にあれば1行目は不要です。
 
 ```bash
 dotnet new tool-manifest
-dotnet tool install BizSpec --version 0.1.0-preview.5
+dotnet tool install BizSpec --version 0.1.0-preview.6
 dotnet bizspec --version
 
 # 最小の論理モデル雛形・JSON Schema・VS Code 設定をまとめて作成する
