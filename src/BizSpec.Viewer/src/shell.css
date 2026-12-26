@@ -76,7 +76,7 @@ main a:not([class]) {font-weight: 600;}
 [data-results] mark {background:#fff1b8}
 .content-area {grid-area:main;padding:30px var(--gutter) 80px;max-width:1680px;min-width:0;width:100%;margin-inline:auto;overflow-wrap:anywhere}
 .view {scroll-margin-top:calc(var(--bar) + 20px)}
-.content-area :is(h1,h2,h3,[data-anchor],[data-case]) {scroll-margin-top:calc(var(--bar) + 18px)}
+.content-area :is(h1,h2,h3,[data-anchor]) {scroll-margin-top:calc(var(--bar) + 18px)}
 .is-focus-flash {outline:2px solid var(--hi);outline-offset:-2px;background:var(--hi-soft) !important}
 .hero {margin-bottom:24px}
 h1 {font-size:clamp(25px,2vw,32px);font-weight:750;line-height:1.4;letter-spacing:.01em;margin:3px 0 10px}
@@ -104,7 +104,6 @@ tbody tr:hover {background:#f8fbfc}
     .step-table .nowrap {white-space:normal}
   }
 }
-.tc-title {font-size:18px}
 .tab-btn {font-size:14px;padding:7px 12px}
 .diagram-card {border:1px solid #c7d5df;border-radius:10px}
 .diagram-frame-bar {align-items:center;border-bottom:1px solid var(--line);padding:7px 12px;background:#fbfcfd}

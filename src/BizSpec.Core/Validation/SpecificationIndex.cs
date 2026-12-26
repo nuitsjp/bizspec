@@ -65,7 +65,7 @@ internal sealed class SpecificationIndex
                 foreach (var group in ((BusinessScenario)test.Scenario).Evidence.GroupBy(e => (e.End, e.Condition)))
                 {
                     var (end, condition) = group.Key;
-                    var route = $"{suite.SpecRoute}/scenarios/{test.Scenario.Id}";
+                    var route = test.Route;
                     var values = group.Select(link => $"{link.Transition}（{link.Occurrence}回目） / {link.Key}")
                         .Order(StringComparer.Ordinal).ToArray();
                     Entries.Add($"evidence/{test.Id}/{end}/{condition}", new("業務の事後条件の確認先",

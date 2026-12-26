@@ -51,15 +51,8 @@ function buildIndex() {
   for (const [route, page] of pages) {
     const body = bodies.get(route)!;
     const { text: title, key: titleKey } = titles.get(route)!;
-    // テストケースは個別に索引を作り、結果から該当する一件へ直接移動する。
-    const cases = body.querySelectorAll<HTMLElement>("[data-case]");
-    const content = cases.length ? body.querySelector("header")! : body;
     const parent = titles.get(page.dataset.parentRoute || route.slice(0, route.lastIndexOf("/")));
-    add(route, title, parent?.text ?? "", content, titleKey, parent?.key ?? "");
-    for (const card of cases) {
-      const name = card.querySelector(".tc-title")!.textContent!;
-      add(route + "?case=" + encodeURIComponent(card.dataset.case!), name, "テスト / " + title, card, normalize(name), "テスト / " + titleKey);
-    }
+    add(route, title, parent?.text ?? "", body, titleKey, parent?.key ?? "");
     for (const row of body.querySelectorAll<HTMLTableRowElement>("tr[data-anchor]")) {
       const anchor = row.dataset.anchor!;
       let label: string, name: string;
@@ -100,15 +93,13 @@ function readableText(root: Node, steps: StepText[]) {
       parts.push(savedValue);
       return NodeFilter.FILTER_REJECT;
     }
-    if (element.matches("[aria-hidden=true],[data-parent-name],[data-flow-scenarios],[data-flow-related],.flow-index-item,[data-flow-tests],[data-flow-compare]"))
+    if (element.matches("[aria-hidden=true],.sc-top-nav,[data-flow-scenarios],[data-flow-related],[data-flow-compare]"))
       return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_SKIP;
   });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const value = node.textContent?.trim();
     if (value) parts.push(value);
-    if (node.parentElement?.tagName === "OPTION" && node.parentElement.dataset.flowPurpose)
-      parts.push(node.parentElement.dataset.flowPurpose);
   }
   return parts.join(" ").replace(/\s+/gu, " ").normalize("NFKC");
 }

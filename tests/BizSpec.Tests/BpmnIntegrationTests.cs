@@ -187,7 +187,7 @@ public sealed class BpmnIntegrationTests : IDisposable
         Assert.Contains("href=\"#/business/bpmn/choice\"", html);
         Assert.Contains("M256 108 L256 160 L400 160", html);
         Assert.Contains("total &gt; 100", html);
-        Assert.DoesNotContain("/tests/business/bpmn", html);
+        Assert.DoesNotContain("/business/bpmn/choice", ViewerHtml.PageHtml(html, "/tests"));
         var file = Path.Combine(_root, "choice.bpmn");
         Assert.Equal(0, Run("export-bpmn", _root, "--definitions=choice", "--output", file));
         var process = Assert.Single(BpmnFile.Load(file).Model.Processes);

@@ -43,7 +43,7 @@ items:
         attribute: 事後条件
         description: 終点ごとに名前と事後条件を表示する。
   - id: content-tabs
-    name: フロー・シナリオ・判断規則・関連システム・テスト
+    name: フロー・シナリオ・判断規則・関連システム
     kind: action
     control: タブ
     description: フローを初めに表示し、選んだタブの内容へ切り替える。
@@ -98,6 +98,12 @@ items:
         attribute: 名前
         type: 文字列
         transitions: [tr-open-bsc]
+      - id: scenario-path
+        name: 図で経路を見る
+        kind: action
+        control: リンク
+        description: 業務フローに切り替え、シナリオの経路と手順を表示する。
+        transitions: [tr-flow-scenario]
       - id: scenario-purpose
         name: 目的
         kind: display
@@ -110,6 +116,17 @@ items:
         object: end-node
         attribute: 名前
         type: 文字列
+      - id: scenario-concrete
+        name: 具体化
+        kind: display
+        control: 状態表示
+        description: 具体的なテスト定義を読み込んだときに、具体化済み、確認漏れ、未作成のどれかを表示する。
+      - id: scenario-result
+        name: 実テスト
+        kind: display
+        control: 状態表示
+        object: test-results
+        description: 実テストの結果を取り込んだときに表示する。
   - id: coverage-details
     name: 網羅状況の詳細
     kind: display
@@ -171,10 +188,3 @@ items:
     object: system-use-case
     description: 作業を詳細化するシステムユースケースを開ける。
     transitions: [tr-nav-suc]
-  - id: related-tests
-    name: テスト
-    kind: action
-    control: リンク付き一覧
-    object: test-cases
-    description: 業務全体のテスト仕様やシナリオごとのテストケースを開ける。
-    transitions: [tr-nav-test-detail]

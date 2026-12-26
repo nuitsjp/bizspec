@@ -119,7 +119,17 @@ public sealed class ManualProcessTests
             var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, isDevMode: false);
             Assert.Contains("data-route=\"/business/tasks/review-paper\"", html);
             Assert.Contains("独立プロセス図（BPMN）", html);
-            Assert.Contains("data-label=\"条件・内容\"", html);
+            Assert.Contains("data-nav-tree=\"task:review-paper\"", html);
+            var process = ViewerHtml.PageHtml(html, "/business/tasks/review-paper");
+            Assert.Contains("#/business/tasks/review-paper/scenarios/ok-flow", process);
+            Assert.DoesNotContain("data-label=\"手順\"", process);
+            var scenario = ViewerHtml.PageHtml(html, "/business/tasks/review-paper/scenarios/ok-flow");
+            Assert.Contains("data-parent-route=\"/business/tasks/review-paper\"", scenario);
+            Assert.Contains("<span class=\"tc-id\">business/tasks/review-paper/ok-flow</span>", scenario);
+            Assert.Contains("data-diagram-ref=", scenario);
+            Assert.Contains("data-label=\"次の処理・内容\"", scenario);
+            Assert.Contains("押印と添付資料の有無を確認する", scenario);
+            Assert.DoesNotContain("具体的なテスト仕様", scenario);
 
             // CSV and TestResultVerifier include business/tasks/review-paper/<sc>
             var csv = TestCaseCsvBuilder.Build(model);
@@ -135,6 +145,30 @@ public sealed class ManualProcessTests
         {
             TemporaryFolder.Delete(root);
         }
+    }
+
+    [Fact]
+    public void ScenarioEditorsKeepTheSourceIndexAndDoNotEditSharedPreconditions()
+    {
+        var root = CreateReviewModel();
+        try
+        {
+            var path = Path.Combine(root, "business/tasks/review-paper.yaml");
+            File.WriteAllText(path, File.ReadAllText(path).Replace("      name: 不備なしで承認する\n",
+                "      name: 不備なしで承認する\n      preconditions: [添付資料がある, 申請書を受け取っている]\n")
+                .Replace("preconditions: [申請書を受け取っている]\n", "preconditions: [申請書を受け取っている, 窓口が開いている]\n"));
+            var model = YamlModelValidator.LoadAndValidate(root, loadImages: false).Model!;
+            Assert.Equal(2, model.Tasks[0].Process!.Scenarios[0].Preconditions.Count);
+            const string route = "/business/tasks/review-paper/scenarios/ok-flow";
+            var live = System.Net.WebUtility.HtmlDecode(ViewerHtml.PageHtml(new SingleFileHtmlBuilder().BuildAppMarkup(model, true), route));
+            Assert.Contains("<li>窓口が開いている</li>", live);
+            Assert.DoesNotContain("<li>申請書を受け取っている</li>", live);
+            foreach (var key in new[] { "name", "purpose", "expected", "preconditions\",\"0", "preconditions\",\"1" })
+                Assert.Contains($"[\"process\",\"scenarios\",\"id=ok-flow\",\"{key}\"]", live);
+            var exported = ViewerHtml.PageHtml(new SingleFileHtmlBuilder().BuildAppMarkup(model, false), route);
+            Assert.Contains("<ul class=\"plain\"><li>申請書を受け取っている</li><li>窓口が開いている</li><li>添付資料がある</li></ul>", exported);
+        }
+        finally { TemporaryFolder.Delete(root); }
     }
 
     [Fact]

@@ -47,10 +47,10 @@ public sealed class DevServerTests : IDisposable
     }
 
     [Fact]
-    public async Task Snapshot_ReusesUnchangedTestCasesOnlyForTheMatchingRevision()
+    public async Task Snapshot_RenamingABusinessUpdatesTheTestListWithoutResendingOtherBusinesses()
     {
         const string file = "business/use-cases/specification-agreement.yaml";
-        const string route = "/tests/business/specification-agreement";
+        const string route = "/business/use-cases/specification-agreement";
         var modelDir = CreateTempModelCopy();
         await using var server = new BizSpecDevServer(modelDir);
         await server.StartAsync(port: 0);
@@ -69,18 +69,16 @@ public sealed class DevServerTests : IDisposable
 
         var patch = await http.GetFromJsonAsync<JsonElement>($"/api/snapshot?since={revision}");
         Assert.Equal(JsonValueKind.Null, patch.GetProperty("routes").ValueKind);
-        var header = ViewerHtml.PageHtml(patch.GetProperty("appHtml").GetString()!, route);
-        Assert.Contains("変更後の業務名", header);
-        Assert.Contains("data-keep-section", header);
-        Assert.DoesNotContain("data-case=", header);
+        var markup = patch.GetProperty("appHtml").GetString()!;
+        Assert.Contains("変更後の業務名", ViewerHtml.PageHtml(markup, route));
+        Assert.Contains("変更後の業務名", ViewerHtml.PageHtml(markup, "/tests"));
+        Assert.DoesNotContain("data-route=\"/business/use-cases/project-bootstrap/scenarios/", markup);
 
         // ファイル監視の通知が届いた後も、自分の保存で版がもう一度進まない。
         await Task.Delay(500);
         var full = await http.GetFromJsonAsync<JsonElement>("/api/snapshot?since=unknown");
         Assert.Equal(patch.GetProperty("revision").GetString(), full.GetProperty("revision").GetString());
-        var page = ViewerHtml.PageHtml(full.GetProperty("appHtml").GetString()!, route);
-        Assert.DoesNotContain("data-keep-section", page);
-        Assert.Contains("data-case=\"happy-path\"", page);
+        Assert.Contains($"data-route=\"{route}/scenarios/happy-path\"", full.GetProperty("appHtml").GetString()!);
     }
 
     [Fact]
@@ -460,7 +458,7 @@ public sealed class DevServerTests : IDisposable
         await using var server = new BizSpecDevServer(modelDir);
         await server.StartAsync(port: 0);
         using var http = new HttpClient { BaseAddress = new Uri(server.Url) };
-        const string evaluated = "長い経路（プライムパス） · 62 / 62";
+        const string evaluated = "長い経路（プライムパス） · 61 / 61";
         const string ordinary = "長い経路（プライムパス） · 未評価";
         Assert.Contains(ordinary, await http.GetStringAsync("/"));
         Assert.Contains(evaluated, await http.GetStringAsync("/?prime-paths=1"));
@@ -471,8 +469,8 @@ public sealed class DevServerTests : IDisposable
         File.WriteAllText(file, text[..text.IndexOf("  - id: cancel-after-business-review", StringComparison.Ordinal)]);
         server.ReloadAndNotify();
         var snapshot = await http.GetFromJsonAsync<JsonElement>($"/api/snapshot?since={rev}&prime-paths=1");
-        Assert.Contains("61 / 62", snapshot.GetProperty("appHtml").GetString());
-        Assert.Contains("61 / 62", await http.GetStringAsync("/api/export?prime-paths=1"));
+        Assert.Contains("60 / 61", snapshot.GetProperty("appHtml").GetString());
+        Assert.Contains("60 / 61", await http.GetStringAsync("/api/export?prime-paths=1"));
         Assert.Contains(ordinary, await http.GetStringAsync("/"));
         Assert.Contains(ordinary, await http.GetStringAsync("/api/export"));
     }

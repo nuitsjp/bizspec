@@ -47,7 +47,7 @@ try {
     await detail("customer-code").waitFor({ state: "visible" });
     if (!/is-screen-item-selected/.test(await row("customer-code").getAttribute("class"))) throw Error("Marker did not select its row");
     if (!(await detail("customer-code").innerText()).includes("メッセージ")) throw Error("Input validation message is missing");
-    const testCase = detail("customer-code").locator('a[href*="?case="]').first();
+    const testCase = detail("customer-code").locator('a[href*="/scenarios/"]').first();
     await testCase.waitFor({ state: "visible" });
     await row("submit-button").locator("[data-screen-item]").click();
     await detail("submit-button").waitFor({ state: "visible" });
@@ -72,8 +72,8 @@ try {
 
     await page.goto(page.url().split("#")[0] + route + "?anchor=item-customer-code");
     await detail("customer-code").waitFor({ state: "visible" });
-    await detail("customer-code").locator('a[href*="?case="]').first().click();
-    await page.waitForURL(/#\/tests\/systems\/order-sys\/.+\?case=/);
+    await detail("customer-code").locator('a[href*="/scenarios/"]').first().click();
+    await page.waitForURL(/#\/systems\/order-sys\/use-cases\/.+\/scenarios\//);
     return "Screen item interactions passed";
   }));
   await playwright("open", url);

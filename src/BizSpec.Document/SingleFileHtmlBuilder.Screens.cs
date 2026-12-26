@@ -185,9 +185,6 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string SystemTestCaseLink(SystemDefinition system, SystemUseCase useCase, SystemScenario scenario) =>
-        $"<a href=\"#/tests/systems/{SvgHelper.Esc(system.Id)}/{SvgHelper.Esc(useCase.Id)}?case={SvgHelper.Esc(scenario.Id)}\">{SvgHelper.Esc(scenario.Name)}</a>";
-
     private static void RenderScreenItemDetails(StringBuilder sb, SystemDefinition system, UserInterface ui,
         Screen screen, ScreenSpecIndex spec, UiPageIndex index)
     {

@@ -8,13 +8,13 @@ public sealed partial class SingleFileHtmlBuilder
 {
     private string RenderBusinessFlowWorkspace(
         HtmlRenderContext ctx,
-        BusinessUseCase buc,
+        BusinessTests suite,
         UseCaseCoverageReport coverage,
-        BpmnSvgRenderer.PreparedLayout prepared,
-        Dictionary<string, BusinessNode> nodes)
+        BpmnSvgRenderer.PreparedLayout prepared)
     {
+        var buc = suite.UseCase;
+        var nodes = ctx.Analysis.GetBusinessGraph(buc).Nodes;
         var scenarios = buc.Scenarios;
-        var tests = $"#/tests/business/{SvgHelper.Esc(buc.Id)}";
         var prefix = $"business-{SvgHelper.Esc(buc.Id)}";
         var tasks = nodes.Values
             .Where(n => n.Task is not null && ctx.Analysis.TasksById.ContainsKey(n.Task))
@@ -26,7 +26,7 @@ public sealed partial class SingleFileHtmlBuilder
 
         var sb = new StringBuilder("<section class=\"section business-workspace\" data-tab-group data-business-flow>");
         sb.Append("<div class=\"tab-bar\" role=\"tablist\" aria-label=\"ビジネスユースケースの詳細\">");
-        string[] tabs = ["業務フロー", "シナリオ", "判断規則", "関連システム", "テスト"];
+        string[] tabs = ["業務フロー", "シナリオ", "判断規則", "関連システム"];
         for (var i = 0; i < tabs.Length; i++)
         {
             var selected = i == 0 ? " class=\"tab-btn is-active\" aria-selected=\"true\"" : " class=\"tab-btn\" aria-selected=\"false\" tabindex=\"-1\"";
@@ -47,8 +47,7 @@ public sealed partial class SingleFileHtmlBuilder
                 // IDは英小文字・数字・ハイフンだけなので、空白区切りで反復と実行順を保てる。
                 var path = SvgHelper.Esc(string.Join(' ', flow.ExecutedTransitions));
                 var ends = SvgHelper.Esc(string.Join(' ', flow.EndNodes.Distinct(StringComparer.Ordinal)));
-                var purpose = string.IsNullOrWhiteSpace(sc.Purpose) ? "" : $" data-flow-purpose=\"{SvgHelper.Esc(sc.Purpose)}\"";
-                sb.Append($"<option value=\"{SvgHelper.Esc(sc.Id)}\" data-flow-transitions=\"{path}\" data-flow-ends=\"{ends}\"{purpose}>{SvgHelper.Esc(sc.Name)}</option>");
+                sb.Append($"<option value=\"{SvgHelper.Esc(sc.Id)}\" data-flow-transitions=\"{path}\" data-flow-ends=\"{ends}\">{SvgHelper.Esc(sc.Name)}</option>");
             }
             sb.Append("</select></label>");
             if (scenarios.Count > 1)
@@ -62,7 +61,7 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("<div class=\"flow-columns\"><div class=\"flow-content\">");
         sb.Append(RenderDiagramCard($"bpmn {buc.Name}", _bpmn.RenderPrepared(prepared, useSharedMarkers: true),
             RenderCoverageBadges(coverage, rules.Entries.Count > 0 ? rules : null)));
-        sb.Append($"<div class=\"flow-scenarios\" data-flow-scenarios data-test-route=\"{tests}\" hidden></div>");
+        sb.Append("<div class=\"flow-scenarios\" data-flow-scenarios hidden></div>");
         if (prepared.FlowNodes is not null)
         {
             sb.Append("<section class=\"flow-steps\" data-flow-steps><h2>手順</h2>");
@@ -101,7 +100,7 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("</div></div>");
 
         OpenPanel(1);
-        if (scenarios.Count == 0) sb.Append("<p class=\"note\">シナリオはまだ定義されていません。</p>");
+        sb.Append("<h2>シナリオ一覧</h2>").Append(RenderScenarioList(ctx, suite));
         sb.Append("</div>");
 
         OpenPanel(2);
@@ -135,12 +134,7 @@ public sealed partial class SingleFileHtmlBuilder
         }), firstColName: true));
         if (objectIds.Count > 0)
             sb.Append(RenderObjectTable(ctx.Model.Objects.Where(o => objectIds.Contains(o.Id)), ctx.Analysis.ObjectsById, ctx.IsDevMode));
-        sb.Append("</details></div>");
-
-        OpenPanel(4);
-        sb.Append($"<p><a href=\"{tests}\">業務テストを開く</a></p>");
-        if (scenarios.Count > 0) sb.Append("<ul class=\"plain\" data-flow-tests></ul>");
-        sb.Append("</div></section>");
+        sb.Append("</details></div></section>");
         return sb.ToString();
     }
 
@@ -218,7 +212,7 @@ public sealed partial class SingleFileHtmlBuilder
         }
         if (node.Postconditions.Count > 0)
             sb.Append($"<ul class=\"plain\">{string.Concat(node.Postconditions.Select(p => $"<li>{SvgHelper.Esc(p.Text)}</li>"))}</ul>");
-        sb.Append("<div data-flow-related hidden><h4>関連シナリオとテスト</h4><ul class=\"plain\"></ul></div>");
+        sb.Append("<div data-flow-related hidden><h4>関連シナリオ</h4><ul class=\"plain\"></ul></div>");
         sb.Append("</section>");
     }
 }

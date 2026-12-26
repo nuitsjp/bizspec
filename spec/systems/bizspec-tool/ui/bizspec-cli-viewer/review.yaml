@@ -37,7 +37,7 @@ items:
     control: リンク付き一覧
     object: verification-report
     description: 結果を取り込んだ場合に、失敗、未実行、結果の過不足、重複、テスト仕様の変更による再確認を示す。
-    transitions: [tr-nav-test-detail]
+    transitions: [tr-nav-bsc, tr-nav-ssc]
   - id: comparison
     name: 前版からの変更
     kind: display

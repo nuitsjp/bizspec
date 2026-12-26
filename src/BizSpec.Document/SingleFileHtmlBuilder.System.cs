@@ -14,14 +14,13 @@ public sealed partial class SingleFileHtmlBuilder
         // 同じシナリオからのリンクは連続して追加されるため、末尾だけで重複を判定できる。
         var passingByScreen = new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.Ordinal);
         var testCasesByItem = new Dictionary<(string Screen, string Item), List<string>>();
-        foreach (var suc in ctx.Analysis.Tests.ForUi(sys, ui).Select(s => s.UseCase))
+        foreach (var suite in ctx.Analysis.Tests.ForUi(sys, ui))
         {
-            foreach (var sc in suc.Scenarios)
+            foreach (var test in suite.Cases)
             {
-                var steps = ctx.Analysis.GetScreenSteps(sc, ui);
+                var steps = ctx.Analysis.GetScreenSteps((SystemScenario)test.Scenario, ui);
                 if (steps is null) continue;
-                var testLink = SystemTestCaseLink(sys, suc, sc);
-                var link = $"<a href=\"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}\">{SvgHelper.Esc(sc.Name)}</a>";
+                var link = CaseLink(test);
                 foreach (var step in steps)
                 {
                     var screenId = step.ScreenId;
@@ -47,7 +46,7 @@ public sealed partial class SingleFileHtmlBuilder
                             cases = [];
                             testCasesByItem.Add(key, cases);
                         }
-                        if (cases.Count == 0 || cases[^1] != testLink) cases.Add(testLink);
+                        if (cases.Count == 0 || cases[^1] != link) cases.Add(link);
                     }
                 }
             }
@@ -327,8 +326,7 @@ public sealed partial class SingleFileHtmlBuilder
 
     private string RenderSystemUseCase(
         HtmlRenderContext ctx,
-        SystemDefinition sys,
-        SystemUseCase suc,
+        SystemTests suite,
         UseCaseCoverageReport coverage,
         HashSet<string> coveredSet,
         UserInterface? targetUi,
@@ -336,13 +334,13 @@ public sealed partial class SingleFileHtmlBuilder
         ActivitySvgRenderer.PreparedLayout? preparedActivity,
         StateMachineSvgRenderer.PreparedLayout? preparedStm)
     {
+        var (sys, suc) = (suite.System, suite.UseCase);
         var tasksById = ctx.Analysis.TasksById;
         var actorsById = ctx.Analysis.ActorsById;
         var objectsById = ctx.Analysis.ObjectsById;
         var isDevMode = ctx.IsDevMode;
 
         var task = tasksById[suc.Refines];
-        var outcomesById = task.Outcomes.ToFirstById(o => o.Id);
         var outcomeNamesById = new Dictionary<string, string>(task.Outcomes.Count, StringComparer.Ordinal);
         foreach (var oc in task.Outcomes) outcomeNamesById.TryAdd(oc.Id, oc.Name);
 
@@ -420,22 +418,8 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append(RenderDecisionTableSection(task, taskRuleCov, isDevMode));
         }
 
-        // Clean scenario index table -> navigates to dedicated scenario page
         sb.Append("<h2>シナリオ一覧</h2>");
-        sb.Append(RenderTable(
-            ["シナリオ", "目的", "終わり方（作業結果）"],
-            suc.Scenarios.Select(sc =>
-            {
-                var ocName = outcomesById.TryGetValue(sc.Outcome, out var oc) ? oc.Name : sc.Outcome;
-                var href = $"#/systems/{SvgHelper.Esc(sys.Id)}/use-cases/{SvgHelper.Esc(suc.Id)}/scenarios/{SvgHelper.Esc(sc.Id)}";
-                return new[]
-                {
-                    $"<a class=\"sc-link\" href=\"{href}\">{SvgHelper.Esc(sc.Name)} →</a>",
-                    Editable(sc.Purpose, suc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode),
-                    $"<span class=\"nowrap\">{SvgHelper.Esc(ocName)}</span>",
-                };
-            }),
-            firstColName: true));
+        sb.Append(RenderScenarioList(ctx, suite));
 
         sb.Append(RenderCoverageDetails(
             coverage,

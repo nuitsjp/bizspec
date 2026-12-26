@@ -24,31 +24,26 @@ objects:
   - object: verification-report
     usage: テスト仕様の不一致や失敗など、確認が必要な実テストを仕様書の確認事項に載せる。
 
-scope: [tr-nav-tests, tr-nav-overview, tr-nav-review, tr-search, tr-reload, tr-nav-test-detail, tr-open-test-detail, tr-back-tests, tr-export-html, tr-export-tests]
+scope: [tr-nav-tests, tr-nav-overview, tr-nav-review, tr-search, tr-reload, tr-nav-ssc, tr-export-html, tr-export-tests]
 entry: tr-nav-tests
-
-excluded_pairs:
-  - first: tr-back-tests
-    second: tr-open-test-detail
-    reason: テスト一覧へ戻ってから別のユースケーステストを開く2周目の操作は、1周目と同じ確かめ方のため個別シナリオ化しない。
 
 scenarios:
   - id: share-docs-happy
     name: テストを確かめて仕様書とCSVを渡す
-    purpose: 概要、確認事項、個別のテスト仕様を順に調べ、配布用仕様書と抽象テストケースを書き出して渡せることを確かめる。
+    purpose: 概要と確認事項を読み、テスト一覧から個別のシナリオを開く。続けて配布用仕様書と抽象テストケースを書き出し、渡せることを確かめる。
     preconditions:
       - 仕様に構造エラーがない
       - ライブ UI が起動している
     outcome: shared
-    path: [tr-nav-tests, tr-nav-overview, tr-nav-review, tr-nav-tests, tr-open-test-detail, tr-back-tests, tr-export-html, tr-export-tests]
+    path: [tr-nav-tests, tr-nav-overview, tr-nav-review, tr-nav-tests, tr-nav-ssc, tr-nav-tests, tr-export-html, tr-export-tests]
     expected: テスト仕様を確認し、配布用の HTML と、ID と fingerprint を含む抽象テストケースの CSV を書き出して、作業結果「共有済み」で終わる。
 
   - id: share-docs-export-tests
     name: テストCSVもあわせて書き出す
-    purpose: 接続が切れた後に仕様を再取得し、検索からテスト仕様を開いて、配布用仕様書と抽象テストケースを書き出せることを確かめる。
+    purpose: 接続が切れた後に仕様を再取得し、検索からシナリオとテスト仕様を開いて、配布用仕様書と抽象テストケースを書き出せることを確かめる。
     preconditions:
       - 仕様に構造エラーがない
       - ライブ UI の接続が切れ、再取得できる状態になっている
     outcome: shared
-    path: [tr-nav-tests, tr-reload, tr-search, tr-nav-test-detail, tr-export-html, tr-export-tests]
+    path: [tr-nav-tests, tr-reload, tr-search, tr-nav-ssc, tr-export-html, tr-export-tests]
     expected: 単一 HTML 仕様書と抽象テストケース CSV の両方が書き出され、作業結果「共有済み」で終わる。

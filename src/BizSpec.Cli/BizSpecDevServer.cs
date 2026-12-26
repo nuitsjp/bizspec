@@ -107,7 +107,7 @@ public sealed partial class BizSpecDevServer : IAsyncDisposable
                 ManualTests => ["マニュアル作業", suite.Name],
                 _ => [((SystemTests)suite).System.Name, suite.Name]
             },
-            $"/#{suite.Route}?case={Uri.EscapeDataString(test.Scenario.Id)}")))).ToDictionary() ?? [];
+            $"/#{test.Route}")))).ToDictionary() ?? [];
 
     public async Task StartAsync(int port = 0, CancellationToken ct = default)
     {

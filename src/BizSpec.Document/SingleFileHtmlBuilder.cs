@@ -125,38 +125,35 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             document.Add(ObjectRoute(obj.Id), RenderBusinessObjectPage(ctx, obj), "/business/objects");
         }
 
-        // 業務の概要には複数の業務にまたがる判断規則の確認状況がある。個別のシナリオとテストだけを一緒に再利用する。
+        // 業務の概要には複数の業務にまたがる判断規則の確認状況がある。個別のシナリオページだけを再利用する。
         var unchanged = ctx.OrderedBucs.Count > 1 && document.CanReuseBusinessPages && previous is { CanReuseBusinessPages: true }
             ? previous.UnchangedBusinessIds(model) : null;
-        foreach (var buc in ctx.OrderedBucs)
+        foreach (var suite in ctx.Analysis.Tests.Suites.OfType<BusinessTests>())
         {
-            var bucRoute = $"/business/use-cases/{buc.Id}";
+            var buc = suite.UseCase;
             var (coverage, coveredSet) = ctx.Analysis.GetBusinessCoverage(buc);
             var preparedBpmn = _bpmn.Prepare(model, buc, coveredSet, ctx.Analysis);
-            var nodesById = ctx.Analysis.GetBusinessGraph(buc).Nodes;
 
-            document.Add(bucRoute, RenderBusinessUseCase(ctx, buc, coverage, preparedBpmn, nodesById));
+            document.Add(suite.SpecRoute, RenderBusinessUseCase(ctx, suite, coverage, preparedBpmn));
 
             var reuse = unchanged?.Contains(buc.Id) == true;
-            for (var i = 0; i < buc.Scenarios.Count; i++)
+            for (var i = 0; i < suite.Cases.Count; i++)
             {
-                var sc = buc.Scenarios[i];
-                var scRoute = $"{bucRoute}/scenarios/{sc.Id}";
                 if (reuse)
-                    document.CopyPage(previous!, scRoute);
+                    document.CopyPage(previous!, suite.Cases[i].Route);
                 else
-                    document.Add(scRoute, RenderBusinessScenarioPage(ctx, buc, i, preparedBpmn, nodesById), bucRoute);
+                    document.Add(suite.Cases[i].Route, RenderBusinessScenarioPage(ctx, suite, i, preparedBpmn), suite.SpecRoute);
             }
         }
 
         // 1. Business -> Manual task independent process pages (ADR-26, ADR-69)
-        foreach (var task in model.Tasks.OrderBy(t => t.Id, StringComparer.Ordinal))
+        foreach (var suite in ctx.Analysis.Tests.Suites.OfType<ManualTests>())
         {
-            if (task.Kind != "manual" || task.Process is null) continue;
-            var taskRoute = $"/business/tasks/{task.Id}";
-            var (coverage, coveredSet) = ctx.Analysis.GetManualProcessCoverage(task);
-            var preparedBpmn = _bpmn.PrepareManualProcess(model, task, coveredSet, ctx.Analysis);
-            document.Add(taskRoute, RenderManualTaskProcessPage(ctx, task, coverage, preparedBpmn), "/business");
+            var (coverage, coveredSet) = ctx.Analysis.GetManualProcessCoverage(suite.Task);
+            var preparedBpmn = _bpmn.PrepareManualProcess(model, suite.Task, coveredSet, ctx.Analysis);
+            document.Add(suite.SpecRoute, RenderManualTaskProcessPage(ctx, suite, coverage, preparedBpmn), "/business");
+            for (var i = 0; i < suite.Cases.Count; i++)
+                document.Add(suite.Cases[i].Route, RenderManualScenarioPage(ctx, suite, i, preparedBpmn), suite.SpecRoute);
         }
 
         foreach (var definitions in model.BpmnModels)
@@ -188,9 +185,9 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
                     }
                 }
 
-                foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
+                foreach (var suite in ctx.Analysis.Tests.Suites.OfType<SystemTests>().Where(s => s.System == sys))
                 {
-                    var sucRoute = $"{sysRoute}/use-cases/{suc.Id}";
+                    var suc = suite.UseCase;
                     var (coverage, coveredSet) = ctx.Analysis.GetSystemCoverage(sys, suc);
                     var targetUi = ctx.Analysis.ResolveUi(sys, suc);
                     ActivitySvgRenderer.PreparedLayout? preparedActivity = suc.Kind == "service"
@@ -203,30 +200,16 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
                         ? ctx.Analysis.GetScope(suc)
                         : null;
 
-                    document.Add(sucRoute, RenderSystemUseCase(ctx, sys, suc, coverage, coveredSet, targetUi, scopeSet, preparedActivity, preparedStm));
+                    document.Add(suite.SpecRoute, RenderSystemUseCase(ctx, suite, coverage, coveredSet, targetUi, scopeSet, preparedActivity, preparedStm));
 
-                    for (var i = 0; i < suc.Scenarios.Count; i++)
-                    {
-                        var sc = suc.Scenarios[i];
-                        var scRoute = $"{sucRoute}/scenarios/{sc.Id}";
-                        document.Add(scRoute, RenderSystemScenarioPage(ctx, sys, suc, i, coveredSet, targetUi, scopeSet, preparedActivity, preparedStm), sucRoute);
-                    }
+                    for (var i = 0; i < suite.Cases.Count; i++)
+                        document.Add(suite.Cases[i].Route, RenderSystemScenarioPage(ctx, suite, i, coveredSet, targetUi, scopeSet, preparedActivity, preparedStm), suite.SpecRoute);
                 }
             }
         }
 
-        // 3. Tests (overview + business use case tests + system use case tests) (ADR-63)
+        // 3. Tests（全テストケースの一覧。個別のページはシナリオページにまとめる。ADR-125）
         document.Add("/tests", RenderTestsOverview(ctx));
-        foreach (var suite in ctx.Analysis.Tests.Suites)
-        {
-            if (suite is BusinessTests business && unchanged?.Contains(business.UseCase.Id) == true)
-            {
-                document.CopyPage(previous!, suite.Route);
-                continue;
-            }
-            var (header, cases) = RenderTestSuite(ctx, suite);
-            document.Add(suite.Route, header, "/tests", cases);
-        }
 
         document.Evidence = [.. ctx.Evidence.Select(file => EmbedEvidence(ctx, file.Key, file.Value))];
         return document;
@@ -388,28 +371,10 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/business\" href=\"#/business\">業務</a>");
         sb.Append("</div>");
         sb.Append("<div class=\"nav-children nav-branch\">");
-        foreach (var buc in ctx.OrderedBucs)
+        foreach (var suite in ctx.Analysis.Tests.Suites)
         {
-            var bucRoute = $"/business/use-cases/{buc.Id}";
-            if (buc.Scenarios.Count > 0)
-            {
-                sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"buc:{SvgHelper.Esc(buc.Id)}\">");
-                sb.Append("<div class=\"nav-row\">");
-                sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(buc.Name)} のシナリオを開閉\">{toggleChevron}</button>");
-                sb.Append($"<a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(bucRoute)}\" href=\"#{SvgHelper.Esc(bucRoute)}\">{SvgHelper.Esc(buc.Name)}</a>");
-                sb.Append("</div>");
-                sb.Append("<div class=\"nav-branch nav-scenarios\">");
-                foreach (var sc in buc.Scenarios)
-                {
-                    var scRoute = $"{bucRoute}/scenarios/{sc.Id}";
-                    sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(scRoute)}\" href=\"#{SvgHelper.Esc(scRoute)}\">{SvgHelper.Esc(sc.Name)}</a>");
-                }
-                sb.Append("</div></div>");
-            }
-            else
-            {
-                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{SvgHelper.Esc(bucRoute)}\" href=\"#{SvgHelper.Esc(bucRoute)}\">{SvgHelper.Esc(buc.Name)}</a></div>");
-            }
+            if (suite is SystemTests) continue;
+            AppendSuiteNav(sb, suite, $"{(suite is ManualTests ? "task" : "buc")}:{suite.SpecRoute[(suite.SpecRoute.LastIndexOf('/') + 1)..]}", "nav-item-l1", toggleChevron);
         }
         foreach (var definitions in model.BpmnModels)
         {
@@ -452,29 +417,8 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
                             AppendUiNav(sb, sys, ui, ui.Name, toggleChevron);
                         }
                     }
-                    foreach (var suc in sys.SystemUseCases.OrderBy(s => s.Id, StringComparer.Ordinal))
-                    {
-                        var sucRoute = $"{sysRoute}/use-cases/{suc.Id}";
-                        if (suc.Scenarios.Count > 0)
-                        {
-                            sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"suc:{SvgHelper.Esc(sys.Id)}:{SvgHelper.Esc(suc.Id)}\">");
-                            sb.Append("<div class=\"nav-row\">");
-                            sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{SvgHelper.Esc(suc.Name)} のシナリオを開閉\">{toggleChevron}</button>");
-                            sb.Append($"<a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a>");
-                            sb.Append("</div>");
-                            sb.Append("<div class=\"nav-branch nav-scenarios\">");
-                            foreach (var sc in suc.Scenarios)
-                            {
-                                var scRoute = $"{sucRoute}/scenarios/{sc.Id}";
-                                sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(scRoute)}\" href=\"#{SvgHelper.Esc(scRoute)}\">{SvgHelper.Esc(sc.Name)}</a>");
-                            }
-                            sb.Append("</div></div>");
-                        }
-                        else
-                        {
-                            sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l2\" data-nav-route=\"{SvgHelper.Esc(sucRoute)}\" href=\"#{SvgHelper.Esc(sucRoute)}\">{SvgHelper.Esc(suc.Name)}</a></div>");
-                        }
-                    }
+                    foreach (var suite in ctx.Analysis.Tests.Suites.OfType<SystemTests>().Where(s => s.System == sys))
+                        AppendSuiteNav(sb, suite, $"suc:{sys.Id}:{suite.UseCase.Id}", "nav-item-l2", toggleChevron);
                     sb.Append("</div></div>");
                 }
                 else
@@ -510,28 +454,30 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             sb.Append("<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-chapter\" data-nav-route=\"/business/objects\" href=\"#/business/objects\">業務データ</a></div>");
         }
 
-        // 3. Tests (ADR-63)
-        sb.Append("<div class=\"nav-group nav-tree\" data-nav-group data-nav-tree=\"tests\">");
-        sb.Append("<div class=\"nav-row\">");
-        sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"テストを開閉\">{toggleChevron}</button>");
-        sb.Append("<a class=\"nav-link nav-chapter\" data-nav-route=\"/tests\" href=\"#/tests\">テスト</a>");
-        sb.Append("</div>");
-        sb.Append("<div class=\"nav-children nav-branch\">");
-        foreach (var section in ctx.Analysis.Tests.Suites.GroupBy(s => s.Heading))
-        {
-            sb.Append($"<div class=\"nav-subheading\">{SvgHelper.Esc(section.Key)}</div>");
-            foreach (var suite in section)
-            {
-                var route = SvgHelper.Esc(suite.Route);
-                var label = suite is SystemTests && ctx.OrderedSystems.Count > 1 ? $"{suite.Target}：{suite.Name}" : suite.Name;
-                sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-item-l1\" data-nav-route=\"{route}\" href=\"#{route}\">{SvgHelper.Esc(label)}</a></div>");
-            }
-        }
-        sb.Append("</div></div>");
-
+        // 3. Tests (ADR-125)
+        sb.Append("<div class=\"nav-group\"><div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-chapter\" data-nav-route=\"/tests\" href=\"#/tests\">テスト</a></div></div>");
         sb.Append("<div class=\"nav-group\"><div class=\"nav-row\"><span class=\"nav-spacer\"></span><a class=\"nav-link nav-chapter\" data-nav-route=\"/review\" href=\"#/review\">確認事項</a></div></div>");
         sb.Append("</nav></aside>");
         return sb.ToString();
+    }
+
+    private static void AppendSuiteNav(StringBuilder sb, TestSuite suite, string key, string itemClass, string toggleChevron)
+    {
+        var route = SvgHelper.Esc(suite.SpecRoute);
+        var name = SvgHelper.Esc(suite.Name);
+        var link = $"<a class=\"nav-link {itemClass}\" data-nav-route=\"{route}\" href=\"#{route}\">{name}</a>";
+        if (suite.Cases.Count == 0)
+        {
+            sb.Append($"<div class=\"nav-row\"><span class=\"nav-spacer\"></span>{link}</div>");
+            return;
+        }
+        sb.Append($"<div class=\"nav-tree\" data-nav-tree=\"{SvgHelper.Esc(key)}\"><div class=\"nav-row\">");
+        sb.Append($"<button type=\"button\" class=\"nav-toggle\" data-nav-toggle aria-expanded=\"false\" aria-label=\"{name} のシナリオを開閉\">{toggleChevron}</button>");
+        sb.Append(link);
+        sb.Append("</div><div class=\"nav-branch nav-scenarios\">");
+        foreach (var test in suite.Cases)
+            sb.Append($"<a class=\"nav-link nav-item-scenario\" data-nav-route=\"{SvgHelper.Esc(test.Route)}\" href=\"#{SvgHelper.Esc(test.Route)}\">{SvgHelper.Esc(test.Scenario.Name)}</a>");
+        sb.Append("</div></div>");
     }
 
     internal sealed record UiDiagnosticDto(

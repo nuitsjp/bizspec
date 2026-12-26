@@ -19,6 +19,18 @@ items:
     object: system-use-case-scenario
     attribute: 名前
     type: 文字列
+  - id: test-case-id
+    name: テストケース ID
+    kind: display
+    control: テキスト
+    object: test-cases
+    type: 文字列
+  - id: test-result
+    name: 実テストの結果
+    kind: display
+    control: 状態表示
+    object: test-results
+    description: 結果を取り込んだときに合否と備考を表示する。実行時からテスト仕様が変わった場合は再確認が必要と示す。
   - id: purpose
     name: 目的
     kind: display
@@ -31,6 +43,7 @@ items:
     object: system-use-case-scenario
     attribute: 事前条件
     type: 文字列の一覧
+    description: 詳細化する作業とシステムユースケースに共通する事前条件に続けて、このシナリオだけの事前条件を並べる。
   - id: diagram
     name: たどる経路を強調した UML 図
     kind: display
@@ -96,3 +109,9 @@ items:
     object: task-outcome
     attribute: 名前
     type: 文字列
+  - id: concrete-test
+    name: 具体的なテスト仕様
+    kind: display
+    control: 見出しと表
+    object: test-cases
+    description: 具体的なテスト定義を読み込んだときに、準備、操作、期待値、確認先、後処理を表示する。実行記録を取り込んだときは、実測値、画像と動画、データベースの照合結果も確認できる。

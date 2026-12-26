@@ -6,7 +6,7 @@ namespace BizSpec.Document;
 
 public sealed partial class SingleFileHtmlBuilder
 {
-    // 「テスト」章のトップページ：網羅状況サマリー、ビジネス・システムテスト一覧、対象外理由の一覧（ADR-63）
+    // 「テスト」章：網羅状況サマリー、全テストケースの一覧、対象外理由の一覧（ADR-63、ADR-125）
     private string RenderTestsOverview(HtmlRenderContext ctx)
     {
         var review = ctx.Analysis.GetCoverageReview();
@@ -19,7 +19,8 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<p class=\"lead\">ビジネスユースケース {review.BusinessUseCases} 件、作業 {review.Tasks} 件、システムユースケース {review.SystemUseCases} 件、テストケース {review.Scenarios} 件</p>");
         sb.Append($"<p>構造検証　エラー {diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error)} 件、警告 {diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning)} 件、情報 {diagnostics.Count(d => d.Severity == DiagnosticSeverity.Info)} 件</p>");
         sb.Append("</header><section class=\"section\">");
-        sb.Append(ctx.Results is null ? "<p class=\"note\">実テストの結果は取り込まれていません。</p>" : RenderExecutions(ctx, issuesOnly: false));
+        sb.Append(ctx.Results is null ? "<p class=\"note\">実テストの結果は取り込まれていません。</p>"
+            : "<p><a href=\"#/tests?anchor=executions\">実テストの結果を見る</a></p>");
         if (ctx.Analysis.Concrete is { } concrete)
             sb.Append($"<p><a href=\"#/review?anchor=concrete\">具体化済み {concrete.Covered}/{concrete.Cases.Count} 件</a></p>");
         sb.Append("<h2>全体の網羅状況</h2>");
@@ -71,17 +72,7 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append(review.Complete ? "<p>通常検査の対象に未確認の項目はありません。</p>" : "<p>評価対象がありません。</p>");
         }
 
-        foreach (var group in ctx.Analysis.Tests.Suites.GroupBy(s => s.Heading))
-        {
-            sb.Append($"<h2>{SvgHelper.Esc(group.Key)}</h2>");
-            sb.Append(RenderTable(["対象", "テストケース数", "網羅状況", "仕様ページ"], group.Select(suite => new[]
-            {
-                $"<a href=\"#{SvgHelper.Esc(suite.Route)}\">{SvgHelper.Esc(suite is SystemTests ? $"{suite.Target}：{suite.Name}" : suite.Name)}</a>",
-                $"<span class=\"nowrap\">{suite.Cases.Count} 件</span>",
-                FormatCoverageSummaryCell(suite.Coverage, suite.Cases.Count),
-                $"<a href=\"#{SvgHelper.Esc(suite.SpecRoute)}\">仕様を開く →</a>",
-            }), firstColName: true));
-        }
+        sb.Append(RenderTestCases(ctx));
 
         sb.Append("<h2 data-anchor=\"sec-exclusions\">対象外・省略理由の一覧</h2>");
         sb.Append($"<p>網羅率の対象外 {review.Excluded.Count} 件、操作項目・画面遷移の省略 {review.Omissions.Count} 件</p>");
@@ -108,72 +99,31 @@ public sealed partial class SingleFileHtmlBuilder
             [name, FormatPairRatioBadge(covered, total, total - covered, excluded), $"{total - covered} 件"];
     }
 
-    private (string Header, string Cases) RenderTestSuite(HtmlRenderContext ctx, TestSuite suite)
+    private static string RenderTestCases(HtmlRenderContext ctx)
     {
-        var system = suite as SystemTests;
-        var manual = suite as ManualTests;
-        var task = system is null ? manual?.Task : ctx.Analysis.TasksById[system.UseCase.Refines];
-        var ui = system is null ? null : ctx.Analysis.ResolveUi(system.System, system.UseCase);
-        var rules = task?.DecisionTable is null ? null : ctx.DecisionRuleCoverage.ForTask(task.Id);
-        var sb = new StringBuilder();
-        sb.Append("<header class=\"hero\">");
-        sb.Append($"<div class=\"eyebrow\"><a href=\"#/tests\">テスト</a> / {SvgHelper.Esc(suite.Heading)}");
-        if (system is not null) sb.Append($" / {SvgHelper.Esc(system.System.Name)}");
-        sb.Append($"</div><h1>{SvgHelper.Esc(suite.Name)}</h1>");
-        sb.Append($"<p class=\"lead\">仕様ページ：<a href=\"#{SvgHelper.Esc(suite.SpecRoute)}\">{SvgHelper.Esc(suite.Name)}</a> ／ {RenderCoverageBadges(suite.Coverage, rules)}</p>");
-        var header = sb.Append("</header>").ToString();
-        sb.Clear().Append("<section class=\"section\">");
-        if (suite.Cases.Count == 0)
-            sb.Append("<p class=\"note\">テストケース（シナリオ）がまだ定義されていません。</p>");
-        foreach (var test in suite.Cases)
-        {
-            var sc = test.Scenario;
-            var route = ScenarioRoute(suite, test);
-            sb.Append($"<div class=\"tc-card\" data-case=\"{SvgHelper.Esc(sc.Id)}\"><div class=\"tc-head\">");
-            if (ctx.Executions.TryGetValue(test.Id, out var execution)) sb.Append(execution.Badge);
-            sb.Append($"<h2 class=\"tc-title\"><a href=\"#{SvgHelper.Esc(route)}\">{SvgHelper.Esc(sc.Name)}</a></h2>");
-            sb.Append($"<span class=\"tc-id\">{SvgHelper.Esc(test.Id)}</span></div>");
-            if (!string.IsNullOrWhiteSpace(execution?.Note))
-                sb.Append($"<p class=\"execution-note\">実行時の備考　{SvgHelper.Esc(execution.Note)}</p>");
-            sb.Append("<dl class=\"facts\">");
-            sb.Append($"<dt>目的</dt><dd>{(string.IsNullOrWhiteSpace(sc.Purpose) ? "—" : SvgHelper.Esc(sc.Purpose))}</dd>");
-            sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(test.Preconditions, "", [], isDevMode: false)}</dd>");
-            string ending;
-            if (suite is BusinessTests business)
+        var results = ctx.Results;
+        List<string> headers = ["テストケース", "対象", .. TestStatusHeaders(ctx)];
+        if (results is not null) headers.Add("備考");
+        var rows = new List<string[]>();
+        foreach (var suite in ctx.Analysis.Tests.Suites)
+            foreach (var test in suite.Cases)
             {
-                var scenario = (BusinessScenario)sc;
-                if (scenario.Rules.Count > 0)
-                    sb.Append($"<dt>確認する判断規則</dt><dd>{RenderBusinessScenarioRuleSummary(ctx, scenario)}</dd>");
-                sb.Append("</dl>");
-                var analysis = ctx.Analysis.AnalyzeBusinessScenario(business.UseCase, scenario);
-                AppendBusinessScenarioStepsTable(sb, ctx, business.UseCase, analysis);
-                var graph = ctx.Analysis.GetBusinessGraph(business.UseCase);
-                ending = RenderBusinessEndingWithPostconditions(analysis.EndNodes.Distinct(StringComparer.Ordinal)
-                    .Select(id => graph.Nodes[id]).ToList());
+                List<string> row = [
+                    $"{CaseLink(test)}<br><span class=\"tc-id\">{SvgHelper.Esc(test.Id)}</span>",
+                    $"<span class=\"note-inline\">{SvgHelper.Esc(suite is SystemTests ? suite.Target : suite is ManualTests ? "マニュアル作業" : "業務")}</span><br><a href=\"#{SvgHelper.Esc(suite.SpecRoute)}\">{SvgHelper.Esc(suite.Name)}</a>",
+                    .. TestStatusCells(ctx, test)];
+                if (results is not null) row.Add(SvgHelper.Esc(ctx.Executions[test.Id].Note ?? ""));
+                rows.Add([.. row]);
             }
-            else
+        if (results is not null)
+            foreach (var (id, status, note) in UnexpectedResults(ctx, results))
             {
-                var scenario = (SystemScenario)sc;
-                if (scenario.Rules.Count > 0)
-                    sb.Append($"<dt>確認する判断規則</dt><dd>{RenderSystemScenarioRuleSummary(ctx, task!, scenario)}</dd>");
-                sb.Append("</dl>");
-                if (ui is not null)
-                    sb.Append(RenderScenarioScreenStepsTable(ctx, system!.System, ui, scenario, suite.SourceFile, isDevMode: false));
-                else
-                    sb.Append(RenderServiceScenarioStepsTable(manual is null
-                        ? ctx.Analysis.GetServiceGraph(system!.UseCase)
-                        : ctx.Analysis.GetManualProcessGraph(manual.Task), task!, scenario));
-                var outcome = task!.Outcomes.First(o => o.Id == scenario.Outcome);
-                ending = RenderSystemEndingWithPostconditions(outcome, outcome.Name);
+                List<string> row = [id, "—"];
+                if (ctx.Analysis.Concrete is { HasDefinitions: true }) row.Add("—");
+                rows.Add([.. row, status, note]);
             }
-            sb.Append("<dl class=\"facts\">");
-            sb.Append($"<dt>期待結果</dt><dd>{(string.IsNullOrWhiteSpace(sc.Expected) ? "—" : SvgHelper.Esc(sc.Expected))}</dd>");
-            sb.Append($"<dt>終わり方</dt><dd>{ending}</dd></dl>");
-            if (ctx.Analysis.Concrete is { } concrete)
-                RenderConcrete(sb, ctx, suite, sc, concrete.Cases[test.Id]);
-            sb.Append("</div>");
-        }
-        sb.Append("</section>");
-        return (header, sb.ToString());
+        var anchor = results is null ? "" : " data-anchor=\"executions\"";
+        return $"<h2{anchor}>テストケース一覧</h2>" + (results is { Stale.Count: > 0 } ? StaleResultNote : "") +
+            (rows.Count == 0 ? "<p class=\"note\">シナリオはまだ定義されていません。</p>" : RenderTable(headers, rows, firstColName: true, cards: true));
     }
 }

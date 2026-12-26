@@ -26,14 +26,6 @@ public sealed partial class SingleFileHtmlBuilder
         return sb.ToString();
     }
 
-    private static string ScenarioRoute(TestSuite suite, TestCase test) => suite is ManualTests
-        ? $"{suite.SpecRoute}?anchor=scenario-{test.Scenario.Id}"
-        : $"{suite.SpecRoute}/scenarios/{test.Scenario.Id}";
-
-    private static string ScenarioAndTest(TestSuite suite, TestCase test) =>
-        $"<a href=\"#{Esc(ScenarioRoute(suite, test))}\">{Esc(test.Scenario.Name)}</a> · " +
-        $"<a href=\"#{Esc(suite.Route)}?case={Uri.EscapeDataString(test.Scenario.Id)}\" aria-label=\"{Esc(test.Scenario.Name)}のテスト\">テスト</a>";
-
     private static string RenderChanges(HtmlRenderContext ctx, ModelChanges changes)
     {
         var sb = new StringBuilder("<section><h2 data-anchor=\"changes\">前版からの変更</h2>");
@@ -75,7 +67,7 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append(RenderTable(["前版", "今回"], [[Description(change.Previous, change.Current), Description(change.Current, change.Previous)]]));
                 var suites = value.Suites.Select(s => change.Current is null ? Esc(s.Name) :
                     $"<a href=\"#{Esc(s.SpecRoute)}\">{Esc(s.Name)}</a>");
-                var cases = value.Cases.Select(c => change.Current is null ? Esc(c.Test.Scenario.Name) : ScenarioAndTest(c.Suite, c.Test));
+                var cases = value.Cases.Select(c => change.Current is null ? Esc(c.Test.Scenario.Name) : CaseLink(c.Test));
                 sb.Append("<dl class=\"facts\">");
                 sb.Append($"<dt>関連する仕様</dt><dd>{string.Join("、", suites.DefaultIfEmpty("なし"))}</dd>");
                 sb.Append($"<dt>確認シナリオ</dt><dd>{string.Join("<br>", cases.DefaultIfEmpty("なし"))}</dd>");
@@ -100,7 +92,7 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append("<dl class=\"facts\">");
                 sb.Append($"<dt>関連する仕様</dt><dd>{string.Join("<br>", suites.DefaultIfEmpty("なし"))}</dd>");
                 var tests = impact.Tests.Select(t => t.Current is { } c
-                    ? ScenarioAndTest(c.Suite, c.Test) + " · " + (ctx.Executions.GetValueOrDefault(c.Test.Id)?.Badge ?? "結果未取込")
+                    ? CaseLink(c.Test) + " · " + (ctx.Executions.GetValueOrDefault(c.Test.Id)?.Badge ?? "結果未取込")
                     : $"削除 · {Esc(t.Previous!.Test.Scenario.Name)}");
                 sb.Append($"<dt>変更のあるテスト</dt><dd>{string.Join("<br>", tests.DefaultIfEmpty("なし"))}</dd></dl></article>");
             }
@@ -110,12 +102,12 @@ public sealed partial class SingleFileHtmlBuilder
         {
             sb.Append("<h3>実行内容が変わったテストケース</h3>");
             sb.Append("<p class=\"note\">前提条件、経路、入力、判断規則、期待結果などを比較しました。追加・変更されたケースは現在の仕様で実行してください。</p>");
-            sb.Append(RenderTable(["差分", "対象", "シナリオとテスト", "実テスト"], changes.Tests.Select(change =>
+            sb.Append(RenderTable(["差分", "対象", "シナリオ", "実テスト"], changes.Tests.Select(change =>
             {
                 var (suite, test) = change.Current ?? change.Previous!;
                 var target = suite is SystemTests ? $"{suite.Target} · {suite.Name}" : suite.Name;
                 return new[] { Kind(change), Esc(target),
-                    change.Current is null ? Esc(test.Scenario.Name) : ScenarioAndTest(suite, test),
+                    change.Current is null ? Esc(test.Scenario.Name) : CaseLink(test),
                     change.Current is null ? "—" : ctx.Executions.GetValueOrDefault(test.Id)?.Badge ?? "結果未取込" };
             })));
         }

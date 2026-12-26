@@ -25,8 +25,7 @@ public sealed partial class SingleFileHtmlBuilder
         return results;
     }
 
-    private static string CaseLink(TestSuite suite, TestCase test) =>
-        $"<a href=\"#{Esc(suite.Route)}?case={Uri.EscapeDataString(test.Scenario.Id)}\">{Esc(test.Scenario.Name)}</a>";
+    private static string CaseLink(TestCase test) => $"<a href=\"#{Esc(test.Route)}\">{Esc(test.Scenario.Name)}</a>";
 
     private static string RuleLink(HtmlRenderContext ctx, BusinessTask task, string id, string name)
     {
@@ -51,33 +50,32 @@ public sealed partial class SingleFileHtmlBuilder
         return $"<a href=\"#{Esc(item.Route)}{query}\">{Esc(item.Target)}</a>";
     }
 
-    private static string RenderExecutions(HtmlRenderContext ctx, bool issuesOnly)
+    private const string StaleResultNote =
+        "<p>「再確認が必要」は、実行時と現在のテスト仕様が異なるケースです。現在の手順と期待結果でテストをやり直してください。</p>";
+
+    private static IEnumerable<(string Id, string Status, string Note)> UnexpectedResults(HtmlRenderContext ctx, TestVerificationReport results)
     {
-        if (ctx.Results is not { } results) return "";
-        var rows = new List<string[]>();
-        foreach (var suite in ctx.Analysis.Tests.Suites)
-        {
-            foreach (var test in suite.Cases)
-            {
-                var e = ctx.Executions[test.Id];
-                if (issuesOnly && e.Tone == "good") continue;
-                rows.Add([Esc(suite.Name), CaseLink(suite, test), e.Badge, Esc(e.Note ?? "")]);
-            }
-        }
         foreach (var item in results.Unexpected)
         {
             var duplicate = ctx.Executions.TryGetValue(item.Id, out var issue);
             var status = "<span class=\"execution bad\">仕様にない結果</span>";
             if (duplicate) status += " " + issue!.Badge;
-            rows.Add(["—", Esc(item.Id), status, duplicate ? "" : Esc(item.Note ?? "")]);
+            yield return (Esc(item.Id), status, duplicate ? "" : Esc(item.Note ?? ""));
         }
-        if (rows.Count == 0 && issuesOnly) return "";
-        var title = issuesOnly ? "確認が必要な実テスト" : "実テストの結果";
-        var sb = new StringBuilder($"<h2 data-anchor=\"executions\">{title}</h2>");
-        if (results.Stale.Count != 0)
-            sb.Append("<p>「再確認が必要」は、実行時と現在のテスト仕様が異なるケースです。現在の手順と期待結果でテストをやり直してください。</p>");
-        sb.Append(RenderTable(["対象", "テストケース", "実テスト", "備考"], rows));
-        return sb.ToString();
+    }
+
+    private static string RenderExecutionIssues(HtmlRenderContext ctx)
+    {
+        if (ctx.Results is not { } results) return "";
+        var rows = new List<string[]>();
+        foreach (var suite in ctx.Analysis.Tests.Suites)
+            foreach (var test in suite.Cases)
+                if (ctx.Executions[test.Id] is { Tone: not "good" } e)
+                    rows.Add([Esc(suite.Name), CaseLink(test), e.Badge, Esc(e.Note ?? "")]);
+        rows.AddRange(UnexpectedResults(ctx, results).Select(r => new[] { "—", r.Id, r.Status, r.Note }));
+        if (rows.Count == 0) return "";
+        return "<h2 data-anchor=\"executions\">確認が必要な実テスト</h2>" + (results.Stale.Count != 0 ? StaleResultNote : "") +
+            RenderTable(["対象", "テストケース", "実テスト", "備考"], rows);
     }
 
     private string RenderDashboard(HtmlRenderContext ctx)
@@ -120,10 +118,10 @@ public sealed partial class SingleFileHtmlBuilder
             if (open > 0) sb.Append($"<p>{IssueLink(review.Uncovered[0])} に未確認の項目があります。</p>");
             if (results is not null)
             {
-                var issues = ctx.Analysis.Tests.Suites.SelectMany(s => s.Cases.Select(t => (Suite: s, Test: t)))
-                    .Where(pair => ctx.Executions[pair.Test.Id].Tone != "good");
-                foreach (var (suite, test) in issues.Take(3))
-                    sb.Append($"<p>{ctx.Executions[test.Id].Badge} {CaseLink(suite, test)}</p>");
+                var issues = ctx.Analysis.Tests.Suites.SelectMany(s => s.Cases)
+                    .Where(test => ctx.Executions[test.Id].Tone != "good");
+                foreach (var test in issues.Take(3))
+                    sb.Append($"<p>{ctx.Executions[test.Id].Badge} {CaseLink(test)}</p>");
                 if (results.Unexpected.Count > 0) sb.Append($"<p>仕様にない結果が {results.Unexpected.Count} 件あります。</p>");
             }
             sb.Append("</div>");
@@ -222,11 +220,11 @@ public sealed partial class SingleFileHtmlBuilder
             sb.Append($"<h2 data-anchor=\"concrete\">具体化済み {concrete.Covered}/{concrete.Cases.Count} 件</h2>");
             var gaps = concrete.Cases.Values.Where(c => c.Missing.Length != 0).Select(c => new[]
             {
-                $"<a href=\"{TestLink(c.Id)}\">{Esc(c.Id)}</a>", c.Status, string.Join("<br>", c.Missing.Select(Esc))
+                $"<a href=\"#{Esc(ctx.Analysis.Tests.CasesById[c.Id].Route)}\">{Esc(c.Id)}</a>", c.Status, string.Join("<br>", c.Missing.Select(Esc))
             }).ToList();
             if (gaps.Count != 0) sb.Append(RenderTable(["ケース", "状態", "不足している確認"], gaps));
         }
-        sb.Append(RenderExecutions(ctx, issuesOnly: true));
+        sb.Append(RenderExecutionIssues(ctx));
         if (ctx.Changes is { } changes) sb.Append(RenderChanges(ctx, changes));
         var diagnostics = ctx.Analysis.Diagnostics.Select(d =>
         {

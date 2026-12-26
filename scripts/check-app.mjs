@@ -360,7 +360,7 @@ async function share() {
   // 合格したテストは後ろに並び、画面に入るまで描画されない。
   const shown = async (session, status) => {
     const { page, base } = session;
-    await page.goto(base + "/#/tests/systems/purchase/apply?case=f-01");
+    await page.goto(base + "/#/systems/purchase/use-cases/apply/scenarios/f-01");
     return until("specification showing " + status, async () => {
       const text = await page.evaluate(() => {
         const card = document.querySelector('.view.is-active [data-case="f-01"]');
@@ -396,7 +396,8 @@ async function share() {
     const file = path.join(model, "systems/purchase/use-cases/apply.yaml");
     const original = readFileSync(file, "utf8");
     writeFileSync(file, original.replace("27インチ", "24インチ"));
-    assert.match(await shown(session, "再確認"), /品名：24インチ/);
+    await shown(session, "再確認");
+    assert.match(await session.page.locator(".view.is-active").innerText(), /品名：24インチ/);
     writeFileSync(file, original);
     await shown(session, "不合格");
     await compareAndDelete(session);
@@ -670,7 +671,7 @@ async function site(session, record) {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_MCP_EXECUTABLE_PATH });
   try {
     const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${server.address().port}/#/tests/systems/purchase/apply?case=f-01`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/#/systems/purchase/use-cases/apply/scenarios/f-01`);
     const card = page.locator('.view.is-active [data-case="f-01"]');
     await card.getByText("実行結果　合格").waitFor();
     await sleep(500);

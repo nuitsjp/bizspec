@@ -134,15 +134,13 @@ public sealed partial class SingleFileHtmlBuilder
 
     private string RenderManualTaskProcessPage(
         HtmlRenderContext ctx,
-        BusinessTask task,
+        ManualTests suite,
         UseCaseCoverageReport coverage,
         BpmnSvgRenderer.PreparedLayout preparedBpmn)
     {
-        var proc = task.Process!;
+        var task = suite.Task;
         var actorsById = ctx.Analysis.ActorsById;
         var actorName = actorsById.TryGetValue(task.Actor, out var a) ? a.Name : task.Actor;
-        var outcomesById = task.Outcomes.ToFirstById(o => o.Id);
-        var graph = ctx.Analysis.GetManualProcessGraph(task);
 
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
@@ -170,38 +168,8 @@ public sealed partial class SingleFileHtmlBuilder
         if (task.DecisionTable is not null)
             sb.Append(RenderDecisionTableSection(task, ctx.DecisionRuleCoverage.ForTask(task.Id), ctx.IsDevMode, includeTaskPrefixInHeading: false));
 
-        sb.Append("<h2>シナリオと手順</h2>");
-        sb.Append($"<p><a href=\"#/tests/business/tasks/{SvgHelper.Esc(task.Id)}\">テストケースと期待結果を開く</a></p>");
-        if (proc.Scenarios.Count == 0)
-        {
-            sb.Append("<p class=\"note\">この独立プロセスにはシナリオがまだ定義されていません。</p>");
-        }
-        else
-        {
-            foreach (var sc in proc.Scenarios)
-            {
-                var endingName = outcomesById.TryGetValue(sc.Outcome, out var oc) ? oc.Name : sc.Outcome;
-                sb.Append($"<h3 data-anchor=\"scenario-{SvgHelper.Esc(sc.Id)}\">{SvgHelper.Esc(sc.Name)}</h3>");
-                if (!string.IsNullOrWhiteSpace(sc.Purpose))
-                    sb.Append($"<p>{SvgHelper.Esc(sc.Purpose)}</p>");
-                if (sc.Preconditions.Count != 0)
-                    sb.Append($"<p>事前条件：{string.Join("<br>", sc.Preconditions.Select(SvgHelper.Esc))}</p>");
-                if (sc.Rules.Count != 0)
-                    sb.Append($"<p>確認する判断規則：{RenderSystemScenarioRuleSummary(ctx, task, sc)}</p>");
-                var steps = TestCaseDeriver.DeriveServiceSteps(graph, outcomesById, sc);
-                sb.Append(RenderStepTable(
-                    ["#", "処理・分岐", "条件・内容", "次へ"],
-                    steps.Select((st, idx) => new[]
-                    {
-                        (idx + 1).ToString(),
-                        SvgHelper.Esc(st.FromName),
-                        SvgHelper.Esc(st.ActionOrGuard),
-                        SvgHelper.Esc(st.NextName),
-                    })));
-                if (!string.IsNullOrWhiteSpace(sc.Expected))
-                    sb.Append($"<p><strong>期待結果：</strong>{SvgHelper.Esc(sc.Expected)}（終わり方：{SvgHelper.Esc(endingName)}）</p>");
-            }
-        }
+        sb.Append("<h2>シナリオ一覧</h2>");
+        sb.Append(RenderScenarioList(ctx, suite));
 
         sb.Append("<h2>網羅状況</h2>");
         sb.Append(RenderTable(
@@ -214,6 +182,21 @@ public sealed partial class SingleFileHtmlBuilder
             }]));
 
         sb.Append("</section>");
+        return sb.ToString();
+    }
+
+    private string RenderManualScenarioPage(HtmlRenderContext ctx, ManualTests suite, int index, BpmnSvgRenderer.PreparedLayout preparedBpmn)
+    {
+        var task = suite.Task;
+        var sc = task.Process!.Scenarios[index];
+        var pathSet = sc.Path.ToHashSet(StringComparer.Ordinal);
+        var sb = new StringBuilder();
+        AppendScenarioHeader(sb, ctx, suite, index, "マニュアル作業シナリオ");
+        AppendScenarioDiagram(sb, ctx, $"#{suite.SpecRoute}", pathSet, () =>
+            RenderDiagramCard($"bpmn {task.Name}", _bpmn.RenderPrepared(preparedBpmn, pathSet, useSharedMarkers: true), ""));
+        sb.Append("<h2>手順（処理の流れ）</h2>");
+        sb.Append(RenderServiceScenarioStepsTable(ctx.Analysis.GetManualProcessGraph(task), task, sc));
+        AppendScenarioResult(sb, ctx, suite, suite.Cases[index]);
         return sb.ToString();
     }
 
@@ -398,13 +381,13 @@ public sealed partial class SingleFileHtmlBuilder
         var suites = ctx.ObjectUsages.Suites[obj.Id];
         if (suites.Any())
         {
-            sb.Append("<h2>関連する仕様とテスト</h2>");
+            sb.Append("<h2>関連する仕様とシナリオ</h2>");
             sb.Append("<p class=\"note\">業務は該当する作業を通るシナリオ、作業の詳細とシステムは、データを使う仕様に含まれるシナリオを示します。</p>");
-            sb.Append(RenderTable(["対象", "作業・利用目的", "シナリオとテスト"], suites.Select(usage =>
+            sb.Append(RenderTable(["対象", "作業・利用目的", "シナリオ"], suites.Select(usage =>
             {
                 var suite = usage.Suite;
                 var source = suite is SystemTests ? suite.Target : suite is ManualTests ? "手作業" : "業務";
-                var links = usage.Cases.Select(t => ScenarioAndTest(suite, t)).ToList();
+                var links = usage.Cases.Select(CaseLink).ToList();
                 var cases = links.Count > 3
                     ? $"<details><summary>{links.Count} 件のシナリオ</summary>{string.Join("<br>", links)}</details>"
                     : string.Join("<br>", links.DefaultIfEmpty("—"));
@@ -479,11 +462,11 @@ public sealed partial class SingleFileHtmlBuilder
 
     private string RenderBusinessUseCase(
         HtmlRenderContext ctx,
-        BusinessUseCase buc,
+        BusinessTests suite,
         UseCaseCoverageReport coverage,
-        BpmnSvgRenderer.PreparedLayout preparedBpmn,
-        Dictionary<string, BusinessNode> nodesById)
+        BpmnSvgRenderer.PreparedLayout preparedBpmn)
     {
+        var buc = suite.UseCase;
         var sb = new StringBuilder();
         sb.Append("<header class=\"hero\">");
         sb.Append("<div class=\"eyebrow\"><a href=\"#/business\">ビジネス</a> / ビジネスユースケース</div>");
@@ -491,67 +474,22 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<p class=\"lead\">{Editable(buc.Summary, buc.SourceFile, ["summary"], ctx.IsDevMode)}</p>");
         sb.Append("</header>");
 
-        sb.Append(RenderBusinessFlowWorkspace(ctx, buc, coverage, preparedBpmn, nodesById));
+        sb.Append(RenderBusinessFlowWorkspace(ctx, suite, coverage, preparedBpmn));
         return sb.ToString();
     }
 
-    private string RenderBusinessScenarioPage(
-        HtmlRenderContext ctx,
-        BusinessUseCase buc,
-        int index,
-        BpmnSvgRenderer.PreparedLayout preparedBpmn,
-        Dictionary<string, BusinessNode> nodesById)
+    private string RenderBusinessScenarioPage(HtmlRenderContext ctx, BusinessTests suite, int index, BpmnSvgRenderer.PreparedLayout preparedBpmn)
     {
-        var sc = buc.Scenarios[index];
-        var isDevMode = ctx.IsDevMode;
-        var parentHref = $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}";
-        var prevHref = index > 0 ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index - 1].Id)}" : null;
-        var nextHref = index + 1 < buc.Scenarios.Count ? $"#/business/use-cases/{SvgHelper.Esc(buc.Id)}/scenarios/{SvgHelper.Esc(buc.Scenarios[index + 1].Id)}" : null;
-        var analysis = ctx.Analysis.AnalyzeBusinessScenario(buc, sc);
-        var distinctEnds = analysis.EndNodes
-            .Distinct(StringComparer.Ordinal)
-            .Select(id => nodesById.TryGetValue(id, out var n) ? n : null)
-            .Where(n => n is not null)
-            .ToList();
-        var endName = distinctEnds.Count > 0
-            ? string.Join("、", distinctEnds.Select(n => (n!.Name ?? "—") + (n.Terminate ? "（全体終了）" : "")))
-            : "—";
+        var buc = suite.UseCase;
+        var analysis = ctx.Analysis.AnalyzeBusinessScenario(buc, buc.Scenarios[index]);
         var pathSet = analysis.ExecutedTransitions.ToHashSet(StringComparer.Ordinal);
-
-
         var sb = new StringBuilder();
-        sb.Append(RenderScenarioTopNav(parentHref, isDevMode ? null : buc.Name, index + 1, buc.Scenarios.Count, prevHref, nextHref));
-
-        sb.Append("<header class=\"hero\">");
-        sb.Append("<div class=\"sc-page-head\">");
-        sb.Append($"<div><div class=\"eyebrow\">ビジネスシナリオ</div><h1>{Editable(sc.Name, buc.SourceFile, ["scenarios", $"id={sc.Id}", "name"], isDevMode)}</h1></div>");
-        sb.Append($"<span class=\"end-badge\">終わり方：{SvgHelper.Esc(endName)}</span>");
-        sb.Append("</div>");
-        sb.Append("</header>");
-
-        sb.Append("<section class=\"section\">");
-        sb.Append("<dl class=\"facts\">");
-        sb.Append($"<dt>目的</dt><dd>{Editable(sc.Purpose, buc.SourceFile, ["scenarios", $"id={sc.Id}", "purpose"], isDevMode)}</dd>");
-        sb.Append($"<dt>事前条件</dt><dd>{RenderEditableList(sc.Preconditions, buc.SourceFile, ["scenarios", $"id={sc.Id}", "preconditions"], isDevMode)}</dd>");
-        if (sc.Rules.Count > 0)
-        {
-            sb.Append($"<dt>確認する判断規則</dt><dd>{RenderBusinessScenarioRuleSummary(ctx, sc)}</dd>");
-        }
-        sb.Append($"<dt>テスト仕様</dt><dd><a href=\"#/tests/business/{SvgHelper.Esc(buc.Id)}?case={Uri.EscapeDataString(sc.Id)}\">このシナリオのテストを開く →</a></dd>");
-        sb.Append("</dl>");
-
-        AppendScenarioDiagram(sb, ctx, parentHref, pathSet, () =>
+        AppendScenarioHeader(sb, ctx, suite, index, "ビジネスシナリオ");
+        AppendScenarioDiagram(sb, ctx, $"#{suite.SpecRoute}", pathSet, () =>
             RenderDiagramCard($"bpmn {buc.Name}", _bpmn.RenderPrepared(preparedBpmn, pathSet, useSharedMarkers: true), ""));
-
         sb.Append("<h2>手順（作業の流れ）</h2>");
         AppendBusinessScenarioStepsTable(sb, ctx, buc, analysis);
-
-        sb.Append("<h2>期待結果と終わり方</h2>");
-        sb.Append("<dl class=\"facts\">");
-        sb.Append($"<dt>期待結果</dt><dd>{Editable(sc.Expected, buc.SourceFile, ["scenarios", $"id={sc.Id}", "expected"], isDevMode)}</dd>");
-        sb.Append($"<dt>終わり方</dt><dd>{RenderBusinessEndingWithPostconditions(distinctEnds!)}</dd>");
-        sb.Append("</dl>");
-        sb.Append("</section>");
+        AppendScenarioResult(sb, ctx, suite, suite.Cases[index]);
         return sb.ToString();
     }
 

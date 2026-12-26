@@ -114,7 +114,7 @@ public sealed class TestResultVerificationTests
     }
 
     [Theory]
-    [InlineData("spec", 104, 67, 12, 0, 0, 62)]
+    [InlineData("spec", 101, 66, 12, 0, 0, 61)]
     [InlineData("examples/order-management", 38, 34, 8, 7, 5, 20)]
     public void ReviewedInventoryAndAllTestConsumersAgree(string target, int transitions, int pairs,
         int outcomes, int checks, int rules, int primePaths)
@@ -170,7 +170,7 @@ public sealed class TestResultVerificationTests
             .ToArray();
 
         var html = new SingleFileHtmlBuilder().BuildAppMarkup(result.Model!, false);
-        var htmlIds = System.Text.RegularExpressions.Regex.Matches(html, "<span class=\"tc-id\">([^<]+)</span>")
+        var htmlIds = System.Text.RegularExpressions.Regex.Matches(ViewerHtml.PageHtml(html, "/tests"), "<span class=\"tc-id\">([^<]+)</span>")
             .Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expected["testCaseIds"], expectedIds);
         Assert.Equal(expectedIds, report.GetProperty("testCaseIds").Deserialize<string[]>()!.Order(StringComparer.Ordinal));
@@ -233,7 +233,7 @@ public sealed class TestResultVerificationTests
         Assert.Contains("顧客マスタと商品在庫が登録されている", csv);
 
         var html = new SingleFileHtmlBuilder().BuildAppMarkup(model, false);
-        var card = html.Split("data-case=\"register-happy\"")[1].Split("</dl>")[0];
+        var card = ViewerHtml.PageHtml(html, "/systems/order-sys/use-cases/register-order/scenarios/register-happy").Split("</dl>")[0];
         Assert.Contains($"<li>{task}</li><li>{login}</li><li>{screen}</li></ul>", card);
     }
 

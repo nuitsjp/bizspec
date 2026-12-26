@@ -16,7 +16,7 @@ objects:
   - object: coverage-report
     usage: シナリオで確かめた経路と、まだ確かめていない流れを図で見る。
 
-scope: [tr-nav-biz-top, tr-edit-biz-top, tr-open-buc, tr-edit-buc, tr-open-bsc, tr-edit-bsc, tr-sibling-bsc, tr-back-buc, tr-nav-buc, tr-nav-bsc, tr-nav-objects, tr-edit-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-nav-object, tr-open-object, tr-edit-object, tr-open-related-object, tr-back-objects, tr-open-spec-from-object, tr-focus-screen-item, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-cancel-biz-edit, tr-spec-error, tr-spec-fix, tr-flow-tab, tr-flow-scenario, tr-flow-compare, tr-flow-step, tr-flow-minimap, tr-flow-uncovered, tr-nav-suc, tr-nav-test-detail]
+scope: [tr-nav-biz-top, tr-edit-biz-top, tr-open-buc, tr-edit-buc, tr-open-bsc, tr-edit-bsc, tr-sibling-bsc, tr-back-buc, tr-nav-buc, tr-nav-bsc, tr-nav-objects, tr-edit-objects, tr-switch-tab, tr-layout-mode, tr-layout-edit, tr-nav-object, tr-open-object, tr-edit-object, tr-open-related-object, tr-back-objects, tr-open-spec-from-object, tr-focus-screen-item, tr-text-edit-on, tr-text-save, tr-text-edit-off, tr-cancel-biz-edit, tr-spec-error, tr-spec-fix, tr-flow-tab, tr-flow-scenario, tr-flow-compare, tr-flow-step, tr-flow-minimap, tr-flow-uncovered, tr-nav-suc, tr-nav-ssc]
 entry: tr-nav-biz-top
 
 excluded_pairs:
@@ -122,22 +122,22 @@ scenarios:
 
   - id: design-business-compare-scenarios
     name: シナリオの経路と手順を比べる
-    purpose: 2つのシナリオを選び、図で分岐の違いを見つけ、図から作業を選んで手順と作業の詳細を確認する。
+    purpose: 2つのシナリオを選び、図で分岐の違いを見つけ、図から作業を選んで手順と作業の詳細を確認する。続けて一覧からシナリオの詳細を開く。
     preconditions:
       - 1つのビジネスユースケースに2つ以上のシナリオがある
       - ライブ UI が起動している
     outcome: completed
-    path: [tr-nav-biz-top, tr-nav-buc, tr-flow-tab, tr-flow-scenario, tr-flow-compare, tr-flow-minimap, tr-flow-step, tr-flow-tab, tr-nav-test-detail]
-    expected: 2つの経路の共通部分と違いを図で区別できる。選んだ作業と手順が対応し、テスト仕様を確認して作業結果「設計完了」で終わる。
+    path: [tr-nav-biz-top, tr-nav-buc, tr-flow-tab, tr-flow-scenario, tr-flow-compare, tr-flow-minimap, tr-flow-step, tr-flow-tab, tr-open-bsc]
+    expected: 2つの経路の共通部分と違いを図で区別できる。選んだ作業と手順が対応し、シナリオの詳細を確認して作業結果「設計完了」で終わる。
 
   - id: design-business-trace-data
-    name: 業務データから仕様とテストを確認する
-    purpose: ビジネスオブジェクトの利用箇所から、関連する業務、システム、シナリオとテストを開けることを確かめる。
+    name: 業務データから仕様とシナリオを確認する
+    purpose: ビジネスオブジェクトの利用箇所から、関連する業務、システム、シナリオを開けることを確かめる。
     preconditions:
       - 対象のビジネスオブジェクトを作業とシステムが扱い、その作業を確かめるシナリオがある
       - ライブ UI が起動している
     outcome: completed
-    path: [tr-nav-biz-top, tr-nav-object, tr-nav-buc, tr-nav-object, tr-nav-suc, tr-nav-object, tr-nav-bsc, tr-nav-object, tr-nav-test-detail]
+    path: [tr-nav-biz-top, tr-nav-object, tr-nav-buc, tr-nav-object, tr-nav-suc, tr-nav-object, tr-nav-bsc, tr-nav-object, tr-nav-ssc]
     expected: 業務データの利用箇所を確認し、作業結果「設計完了」で終わる。
 
   - id: design-business-direct-scenario
