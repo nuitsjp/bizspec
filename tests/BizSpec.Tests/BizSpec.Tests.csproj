@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\BizSpec.Core\BizSpec.Core.csproj" />
     <ProjectReference Include="..\..\src\BizSpec.Document\BizSpec.Document.csproj" />
+    <ProjectReference Include="..\..\src\BizSpec.Testing\BizSpec.Testing.csproj" />
     <ProjectReference Include="..\..\src\BizSpec.Yaml\BizSpec.Yaml.csproj" />
     <ProjectReference Include="..\..\src\BizSpec.Cli\BizSpec.Cli.csproj" />
   </ItemGroup>

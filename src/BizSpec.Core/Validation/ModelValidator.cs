@@ -27,21 +27,21 @@ public sealed partial class ModelValidator
         var (objects, children) = ValidateObjects(context, diagnostics);
         var tasks = ValidateTasks(context, actors, objects, diagnostics);
         ValidateBusinessUseCases(context, tasks, diagnostics);
-        var interfaces = ValidateUserInterfaces(context, diagnostics);
-        ValidateSystemUseCases(context, tasks, interfaces, objects, diagnostics);
+        ValidateUserInterfaces(context, diagnostics);
+        ValidateSystemUseCases(context, tasks, objects, diagnostics);
 
-        ValidateScreenLayout(model, diagnostics);
+        ValidateScreenLayout(context, diagnostics);
         if (model.ClassDiagramLayout is not null)
             ValidateClassDiagramLayout(model.ClassDiagramLayout, model.Objects, context.ObjectsById, diagnostics);
         ValidateBpmn(context, tasks.ById, diagnostics);
-        ValidateUiExclusions(context, interfaces, diagnostics);
-        TestCatalog.ValidateIds(context.Tests, diagnostics);
+        ValidateUiExclusions(context, diagnostics);
+        context.Tests.ValidateIds(diagnostics);
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)) return new ValidationResult(null, diagnostics);
 
         ReportUnusedTransitions(context, diagnostics);
-        ReportRedundantInputExclusions(model, interfaces, diagnostics);
+        ReportRedundantInputExclusions(context, diagnostics);
         ReportRedundantRuleExclusions(context, tasks, diagnostics);
-        ReportUnusedBusinessObjects(model, context.ObjectsById, children, diagnostics);
+        ReportUnusedBusinessObjects(context, children, diagnostics);
         return new ValidationResult(model, diagnostics, context);
     }
 

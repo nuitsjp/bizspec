@@ -6,9 +6,6 @@ namespace BizSpec.Core.Models;
 
 public sealed class BizSpecModel
 {
-    private UserInterface[]? _userInterfaces;
-    private SystemUseCase[]? _systemUseCases;
-
     public IReadOnlyDictionary<string, string> FileVersions { get; init; } = new Dictionary<string, string>();
     public required Manifest Manifest { get; init; }
     public required IReadOnlyList<Actor> Actors { get; init; }
@@ -22,10 +19,10 @@ public sealed class BizSpecModel
     public ScreenLayout? ScreenLayout { get; init; }
 
     public IReadOnlyList<UserInterface> UserInterfaces =>
-        _userInterfaces ??= Systems.SelectMany(s => s.UserInterfaces).ToArray();
+        Systems.SelectMany(s => s.UserInterfaces).ToArray();
 
     public IReadOnlyList<SystemUseCase> SystemUseCases =>
-        _systemUseCases ??= Systems.SelectMany(s => s.SystemUseCases).ToArray();
+        Systems.SelectMany(s => s.SystemUseCases).ToArray();
 
     internal BizSpecModel WithClassDiagramLayout(
         ClassDiagramLayout? layout,
@@ -270,7 +267,14 @@ public sealed class BusinessNode
     public bool Terminate { get; set; }
 }
 
-public sealed class BusinessTransition
+internal interface ITransition
+{
+    string Id { get; }
+    string From { get; }
+    string To { get; }
+}
+
+public sealed class BusinessTransition : ITransition
 {
     public string Id { get; set; } = "";
     public string From { get; set; } = "";
@@ -320,7 +324,6 @@ public sealed class UserInterface
     public List<ScreenTransition> Transitions { get; set; } = [];
     public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     [JsonIgnore] public List<ScreenSpec> ScreenSpecs { get; set; } = [];
-    [JsonIgnore] public string SystemId { get; set; } = "";
     [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
@@ -333,6 +336,25 @@ public sealed class ScreenSpec
     public List<ScreenMessage> Messages { get; set; } = [];
     [JsonIgnore] public ScreenImage? ImageData { get; set; }
     [JsonIgnore] public string SourceFile { get; set; } = "";
+
+    public IReadOnlyList<ScreenItem> AllItems()
+    {
+        var list = new List<ScreenItem>();
+        CollectItems(Items, list);
+        return list;
+    }
+
+    private static void CollectItems(IEnumerable<ScreenItem> items, List<ScreenItem> output)
+    {
+        foreach (var item in items)
+        {
+            output.Add(item);
+            if (item.Items.Count > 0)
+            {
+                CollectItems(item.Items, output);
+            }
+        }
+    }
 }
 
 /// <summary>画面イメージの内容。配布モードではデータ URI として埋め込み、開発モードではローカルサーバーから配信する（ADR-44、ADR-55）。</summary>
@@ -391,7 +413,7 @@ public sealed class Screen
     public string Description { get; set; } = "";
 }
 
-public sealed class ScreenTransition
+public sealed class ScreenTransition : ITransition
 {
     public string Id { get; set; } = "";
     public string From { get; set; } = "";
@@ -433,7 +455,6 @@ public sealed class SystemUseCase
 
     public List<ExcludedTransitionPair> ExcludedPairs { get; set; } = [];
     public List<SystemScenario> Scenarios { get; set; } = [];
-    [JsonIgnore] public string SystemId { get; set; } = "";
     [JsonIgnore] public string SourceFile { get; set; } = "";
 }
 
@@ -464,7 +485,7 @@ public sealed class ServiceNode
         };
 }
 
-public sealed class ServiceTransition
+public sealed class ServiceTransition : ITransition
 {
     public string Id { get; set; } = "";
     public string From { get; set; } = "";

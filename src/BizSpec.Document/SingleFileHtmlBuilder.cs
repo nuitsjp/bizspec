@@ -50,7 +50,6 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
         public required ObjectUsageIndex ObjectUsages { get; init; }
         public Dictionary<string, List<(string? Attribute, string Html)>> ScreenItemRefs { get; } = new(StringComparer.Ordinal);
         public required Dictionary<string, List<BusinessUseCase>> BucsByTaskId { get; init; }
-        public InputValidationCoverageReport? InputCoverage { get; init; }
         public required DecisionRuleCoverageReport DecisionRuleCoverage { get; init; }
         public Dictionary<(string Parent, string Transitions), string> ScenarioDiagrams { get; } = [];
         public Dictionary<(string Parent, string Transitions), string> BusinessStepTables { get; } = [];
@@ -59,8 +58,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
 
     private sealed class UiPageIndex
     {
-        public required Dictionary<string, Screen> ScreensById { get; init; }
-        public required Dictionary<string, ScreenSpec> SpecsById { get; init; }
+        public required UiFlowGraph Graph { get; init; }
         public required Dictionary<string, Dictionary<string, List<string>>> PassingByScreen { get; init; }
         public required Dictionary<string, Dictionary<(string Item, string Validation), List<string>>> ConfirmationsByScreen { get; init; }
         public required Dictionary<(string Screen, string Item), List<string>> TestCasesByItem { get; init; }
@@ -202,7 +200,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
                         ? _stateMachine.Prepare(targetUi, isScoped: true, entryTransitionId: suc.Entry)
                         : null;
                     HashSet<string>? scopeSet = targetUi is not null
-                        ? suc.Scope.ToHashSet(StringComparer.Ordinal)
+                        ? ctx.Analysis.GetScope(suc)
                         : null;
 
                     document.Add(sucRoute, RenderSystemUseCase(ctx, sys, suc, coverage, coveredSet, targetUi, scopeSet, preparedActivity, preparedStm));
@@ -300,7 +298,7 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             }
         }
 
-        var inputCoverage = orderedSystems.Count > 0 ? analysis.GetInputValidationCoverage() : null;
+        var inputCoverage = analysis.GetInputValidationCoverage().Entries.ToLookup(e => e.Ui);
         var decisionRuleCoverage = analysis.GetDecisionRuleCoverage();
 
         var context = new HtmlRenderContext
@@ -323,13 +321,12 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             ObjectsWithNeighbors = objectsWithNeighbors,
             ObjectUsages = new(analysis),
             BucsByTaskId = bucsByTaskId,
-            InputCoverage = inputCoverage,
             DecisionRuleCoverage = decisionRuleCoverage,
         };
         foreach (var system in orderedSystems)
             foreach (var ui in system.UserInterfaces.OrderBy(u => u.Id, StringComparer.Ordinal))
             {
-                var index = BuildUiPageIndex(context, system, ui);
+                var index = BuildUiPageIndex(context, system, ui, inputCoverage[ui]);
                 context.UiIndices.Add(ui, index);
                 IndexScreenItemReferences(context, system, ui, index);
             }
@@ -604,12 +601,11 @@ public sealed partial class SingleFileHtmlBuilder(bool primePaths = false, strin
             {
                 if (string.Equals(ui.SourceFile, normalized, StringComparison.Ordinal))
                     return ($"/systems/{sys.Id}/ui/{ui.Id}", $"画面遷移「{ui.Name}」");
-                var screensById = ui.Screens.ToFirstById(s => s.Id);
                 foreach (var spec in ui.ScreenSpecs)
                 {
                     if (string.Equals(spec.SourceFile, normalized, StringComparison.Ordinal))
                     {
-                        var scName = screensById.TryGetValue(spec.Id, out var sc) ? sc.Name : spec.Id;
+                        var scName = ui.Screens.FirstOrDefault(s => s.Id == spec.Id)?.Name ?? spec.Id;
                         return ($"/systems/{sys.Id}/ui/{ui.Id}/screens/{spec.Id}", $"画面仕様「{scName}」");
                     }
                 }

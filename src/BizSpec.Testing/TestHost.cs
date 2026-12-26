@@ -37,12 +37,13 @@ public static class TestHost
                 File.WriteAllText(file, service.Definitions());
                 return 0;
             case ["run", var id, .. var options] when options is [] or ["--keep-evidence"]:
-                if (plans.All(p => p.Id != id))
+                RunRecord record;
+                try { record = service.RunUnattended(id, keepEvidence: options.Length > 0); }
+                catch (InvalidOperationException error)
                 {
-                    Console.Error.WriteLine($"シナリオ {id} が見つかりません。");
+                    Console.Error.WriteLine(error.Message);
                     return 2;
                 }
-                var record = service.RunUnattended(id, keepEvidence: options.Length > 0);
                 Report(record);
                 return record.Status switch { "合格" => 0, "不合格" => 1, _ => 2 };
             default:

@@ -20,9 +20,9 @@ public sealed partial class SingleFileHtmlBuilder
         UiPageIndex uiIndex)
     {
         var isDevMode = ctx.IsDevMode;
-        uiIndex.SpecsById.TryGetValue(screen.Id, out var spec);
-        var screensById = uiIndex.ScreensById;
-        var uiGraph = ctx.Analysis.GetUiGraph(ui);
+        var uiGraph = uiIndex.Graph;
+        var screensById = uiGraph.ScreensById;
+        var specIndex = uiGraph.SpecIndexByScreenId.GetValueOrDefault(screen.Id);
         var uiRoute = $"/systems/{sys.Id}/ui/{ui.Id}";
 
         var sb = new StringBuilder();
@@ -36,13 +36,14 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("</header>");
 
         sb.Append("<section class=\"section\">");
-        if (spec is null)
+        if (specIndex is null)
         {
             sb.Append("<p class=\"note\">この画面の画面仕様は未記述です。</p>");
         }
         else
         {
-            var itemsById = ModelValidator.FlattenItems(spec.Items).ToFirstById(item => item.Id);
+            var spec = specIndex.Spec;
+            var itemsById = specIndex.ItemsById;
             var screenRoute = ScreenRoute(sys, ui, screen.Id);
             sb.Append("<div class=\"screen-inspector\">");
             if (spec.ImageData is { } image)
@@ -67,30 +68,24 @@ public sealed partial class SingleFileHtmlBuilder
                 sb.Append("</div></div></figure></div>");
             }
 
-            RenderScreenItemDetails(sb, sys, ui, screen, spec, itemsById.Values, uiIndex, uiGraph);
+            RenderScreenItemDetails(sb, sys, ui, screen, specIndex, uiIndex);
             sb.Append("</div>");
             sb.Append("<h2>画面項目</h2>");
             var rows = new List<(string? Anchor, string[] Cells)>();
             var confirmations = uiIndex.ConfirmationsByScreen.TryGetValue(screen.Id, out var conf)
                 ? conf
                 : [];
-            var messagesById = uiGraph.SpecIndexByScreenId.TryGetValue(screen.Id, out var specIndex)
-                ? specIndex.MessagesById
-                : spec.Messages.ToFirstById(m => m.Id);
-            AppendScreenItemRows(rows, spec.Items, [], "", spec, messagesById, confirmations,
+            AppendScreenItemRows(rows, spec.Items, [], "", spec, specIndex.MessagesById, confirmations,
                 ctx.Analysis.ObjectsById, screenRoute, isDevMode);
             sb.Append(RenderAnchoredTable(
                 ["No.", "項目名", "区分", "コントロール", "ビジネスオブジェクト・属性", "型", "桁", "必須", "初期値", "入力チェック", "説明"],
                 rows));
         }
 
-        IReadOnlyDictionary<string, List<ScreenItem>> actionItemsByTransition =
-            uiGraph.SpecIndexByScreenId.TryGetValue(screen.Id, out var sIdx)
-                ? sIdx.OperationsByTransitionId
-                : new Dictionary<string, List<ScreenItem>>(StringComparer.Ordinal);
+        var actionItemsByTransition = specIndex?.OperationsByTransitionId;
         var operations = ui.Transitions
             .Where(t => string.Equals(t.From, screen.Id, StringComparison.Ordinal)
-                        || (t.From == "*" && actionItemsByTransition.ContainsKey(t.Id)))
+                        || (t.From == "*" && actionItemsByTransition?.ContainsKey(t.Id) == true))
             .ToList();
         sb.Append("<h2>操作</h2>");
         if (operations.Count == 0)
@@ -107,7 +102,7 @@ public sealed partial class SingleFileHtmlBuilder
                 operations.Select(t =>
                 {
                     string itemCell;
-                    if (actionItemsByTransition.TryGetValue(t.Id, out var items))
+                    if (actionItemsByTransition?.TryGetValue(t.Id, out var items) == true)
                     {
                         itemCell = SvgHelper.Esc(string.Join("、", items.Select(i => i.Name)));
                     }
@@ -115,7 +110,7 @@ public sealed partial class SingleFileHtmlBuilder
                     {
                         itemCell = $"<span class=\"note-inline\">画面項目なし（{Editable(t.NoOperationItem, ui.SourceFile, ["transitions", $"id={t.Id}", "no_operation_item"], isDevMode)}）</span>";
                     }
-                    else if (spec is not null)
+                    else if (specIndex is not null)
                     {
                         itemCell = "<span class=\"badge-warn\">未設定</span>";
                     }
@@ -155,15 +150,15 @@ public sealed partial class SingleFileHtmlBuilder
                 firstColName: true));
         }
 
-        if (spec is not null && spec.Messages.Count > 0)
+        if (specIndex?.Spec is { Messages.Count: > 0 } messagesSpec)
         {
             sb.Append("<h2>メッセージ</h2>");
             sb.Append(RenderTable(
                 ["メッセージ", "表示条件"],
-                spec.Messages.Select(m => new[]
+                messagesSpec.Messages.Select(m => new[]
                 {
-                    Editable(m.Text, spec.SourceFile, ["messages", $"id={m.Id}", "text"], isDevMode),
-                    string.IsNullOrWhiteSpace(m.Condition) && !isDevMode ? "—" : Editable(m.Condition ?? "", spec.SourceFile, ["messages", $"id={m.Id}", "condition"], isDevMode),
+                    Editable(m.Text, messagesSpec.SourceFile, ["messages", $"id={m.Id}", "text"], isDevMode),
+                    string.IsNullOrWhiteSpace(m.Condition) && !isDevMode ? "—" : Editable(m.Condition ?? "", messagesSpec.SourceFile, ["messages", $"id={m.Id}", "condition"], isDevMode),
                 })));
         }
 
@@ -171,9 +166,8 @@ public sealed partial class SingleFileHtmlBuilder
             .Where(t => string.Equals(t.From, screen.Id, StringComparison.Ordinal) || string.Equals(t.To, screen.Id, StringComparison.Ordinal))
             .Select(t => t.Id)
             .ToHashSet(StringComparer.Ordinal);
-        var useCases = sys.SystemUseCases
-            .Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal) && u.Scope.Any(screenTransitionIds.Contains))
-            .OrderBy(u => u.Id, StringComparer.Ordinal)
+        var useCases = ctx.Analysis.Tests.ForUi(sys, ui).Select(s => s.UseCase)
+            .Where(u => u.Scope.Any(screenTransitionIds.Contains))
             .ToList();
         if (useCases.Count > 0)
         {
@@ -195,16 +189,16 @@ public sealed partial class SingleFileHtmlBuilder
         $"<a href=\"#/tests/systems/{SvgHelper.Esc(system.Id)}/{SvgHelper.Esc(useCase.Id)}?case={SvgHelper.Esc(scenario.Id)}\">{SvgHelper.Esc(scenario.Name)}</a>";
 
     private static void RenderScreenItemDetails(StringBuilder sb, SystemDefinition system, UserInterface ui,
-        Screen screen, ScreenSpec spec, IEnumerable<ScreenItem> items, UiPageIndex index, UiFlowGraph graph)
+        Screen screen, ScreenSpecIndex spec, UiPageIndex index)
     {
-        if (spec.Items.Count == 0) return;
+        if (spec.ItemsById.Count == 0) return;
 
-        var messages = spec.Messages.ToFirstById(message => message.Id);
+        var graph = index.Graph;
         var route = ScreenRoute(system, ui, screen.Id);
 
         sb.Append("<div class=\"screen-item-details\"><h2>項目の詳細</h2>");
         sb.Append("<p class=\"note\" data-screen-item-placeholder>画像または表から項目を選択してください。</p>");
-        foreach (var item in items)
+        foreach (var item in spec.ItemsById.Values)
         {
             sb.Append($"<section hidden data-screen-item-detail=\"item-{SvgHelper.Esc(item.Id)}\"><h3>{SvgHelper.Esc(item.Name)}</h3>");
             if (!string.IsNullOrWhiteSpace(item.Description))
@@ -222,7 +216,7 @@ public sealed partial class SingleFileHtmlBuilder
                     {
                         if (!graph.TransitionsById.TryGetValue(id, out var transition)) continue;
                         var destination = transition.To == "*" || transition.To == screen.Id ? "現在画面を維持"
-                            : index.ScreensById.TryGetValue(transition.To, out var next) ? ScreenLink(system, ui, next) : "";
+                            : graph.ScreensById.TryGetValue(transition.To, out var next) ? ScreenLink(system, ui, next) : "";
                         sb.Append($"<li><a href=\"#{SvgHelper.Esc(route)}?anchor=op-{SvgHelper.Esc(id)}\">{SvgHelper.Esc(transition.Event)}</a> → {destination}");
                         if (!string.IsNullOrWhiteSpace(transition.Effect))
                             sb.Append($"<br>{SvgHelper.Esc(transition.Effect)}");
@@ -238,7 +232,7 @@ public sealed partial class SingleFileHtmlBuilder
                 foreach (var validation in item.Validations)
                 {
                     sb.Append($"<li>{SvgHelper.Esc(validation.Rule)}");
-                    if (validation.Message is { } id && messages.TryGetValue(id, out var message))
+                    if (validation.Message is { } id && spec.MessagesById.TryGetValue(id, out var message))
                         sb.Append($"<br>メッセージ「{SvgHelper.Esc(message.Text)}」");
                     sb.Append("</li>");
                 }

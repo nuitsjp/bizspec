@@ -30,8 +30,8 @@ public sealed partial class SingleFileHtmlBuilder
 
     private static string RuleLink(HtmlRenderContext ctx, BusinessTask task, string id, string name)
     {
-        var route = ctx.Analysis.SystemUseCaseByTaskId.TryGetValue(task.Id, out var useCase)
-            ? $"/systems/{useCase.SystemId}/use-cases/{useCase.Id}"
+        var route = ctx.Analysis.Tests.SystemByTaskId.TryGetValue(task.Id, out var useCase)
+            ? useCase.SpecRoute
             : task.Process is not null ? $"/business/tasks/{task.Id}" : "/business";
         return $"<a href=\"#{Esc(route)}?anchor=rule-{Uri.EscapeDataString(task.Id + "/" + id)}\">{Esc(name)}</a>";
     }

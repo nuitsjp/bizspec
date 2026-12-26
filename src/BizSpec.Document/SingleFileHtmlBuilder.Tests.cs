@@ -78,7 +78,7 @@ public sealed partial class SingleFileHtmlBuilder
             {
                 $"<a href=\"#{SvgHelper.Esc(suite.Route)}\">{SvgHelper.Esc(suite is SystemTests ? $"{suite.Target}：{suite.Name}" : suite.Name)}</a>",
                 $"<span class=\"nowrap\">{suite.Cases.Count} 件</span>",
-                FormatCoverageSummaryCell(suite.Coverage(ctx.Analysis), suite.Cases.Count),
+                FormatCoverageSummaryCell(suite.Coverage, suite.Cases.Count),
                 $"<a href=\"#{SvgHelper.Esc(suite.SpecRoute)}\">仕様を開く →</a>",
             }), firstColName: true));
         }
@@ -120,7 +120,7 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append($"<div class=\"eyebrow\"><a href=\"#/tests\">テスト</a> / {SvgHelper.Esc(suite.Heading)}");
         if (system is not null) sb.Append($" / {SvgHelper.Esc(system.System.Name)}");
         sb.Append($"</div><h1>{SvgHelper.Esc(suite.Name)}</h1>");
-        sb.Append($"<p class=\"lead\">仕様ページ：<a href=\"#{SvgHelper.Esc(suite.SpecRoute)}\">{SvgHelper.Esc(suite.Name)}</a> ／ {RenderCoverageBadges(suite.Coverage(ctx.Analysis), rules)}</p>");
+        sb.Append($"<p class=\"lead\">仕様ページ：<a href=\"#{SvgHelper.Esc(suite.SpecRoute)}\">{SvgHelper.Esc(suite.Name)}</a> ／ {RenderCoverageBadges(suite.Coverage, rules)}</p>");
         var header = sb.Append("</header>").ToString();
         sb.Clear().Append("<section class=\"section\">");
         if (suite.Cases.Count == 0)

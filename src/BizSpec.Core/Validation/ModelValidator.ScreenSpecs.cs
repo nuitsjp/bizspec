@@ -5,15 +5,13 @@ namespace BizSpec.Core.Validation;
 public sealed partial class ModelValidator
 {
     private static void ValidateScreenSpecs(
-        UserInterface ui,
-        HashSet<string> screenIds,
-        Dictionary<string, Screen> screensById,
-        Dictionary<string, ScreenTransition> transitions,
+        SystemDefinition system, UiFlowGraph graph,
         Dictionary<string, List<ScreenTransition>> transitionsByFrom,
         Dictionary<string, BusinessObject> objectsById,
         Dictionary<string, HashSet<string>> attrNamesCache,
         List<Diagnostic> diagnostics)
     {
+        var ui = graph.Ui;
         var specIds = new HashSet<string>(ui.ScreenSpecs.Count, StringComparer.Ordinal);
         var operatedCommon = new HashSet<string>(StringComparer.Ordinal);
         foreach (var spec in ui.ScreenSpecs)
@@ -24,13 +22,13 @@ public sealed partial class ModelValidator
                 Error(diagnostics, file, "id", $"画面 '{spec.Id}' の画面仕様が重複しています。");
                 continue;
             }
-            if (!screenIds.Contains(spec.Id))
+            if (!graph.ScreensById.ContainsKey(spec.Id))
             {
                 Error(diagnostics, file, "id", $"画面仕様 '{spec.Id}' に対応する画面がユーザーインターフェース '{ui.Id}' にありません。");
             }
 
-            var screenName = screensById.TryGetValue(spec.Id, out var screenObj) ? screenObj.Name : spec.Id;
-            var screenRoute = $"/systems/{ui.SystemId}/ui/{ui.Id}/screens/{spec.Id}";
+            var screenName = graph.ScreenName(spec.Id);
+            var screenRoute = $"/systems/{system.Id}/ui/{ui.Id}/screens/{spec.Id}";
             var screenLabel = $"画面仕様「{screenName}」";
 
             var messageIds = new HashSet<string>(spec.Messages.Count, StringComparer.Ordinal);
@@ -44,7 +42,7 @@ public sealed partial class ModelValidator
 
             var itemIds = new HashSet<string>(StringComparer.Ordinal);
             var operated = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var item in FlattenItems(spec.Items))
+            foreach (var item in graph.SpecIndexByScreenId[spec.Id].Items)
             {
                 var element = $"item:{item.Id}";
                 if (!itemIds.Add(item.Id))
@@ -77,7 +75,7 @@ public sealed partial class ModelValidator
                 foreach (var trId in item.Transitions)
                 {
                     operated.Add(trId);
-                    if (!transitions.TryGetValue(trId, out var tr))
+                    if (!graph.TransitionsById.TryGetValue(trId, out var tr))
                     {
                         Error(diagnostics, file, element, $"ユーザーインターフェース '{ui.Id}' に未定義の画面遷移 '{trId}' を参照しています。");
                     }
@@ -166,28 +164,9 @@ public sealed partial class ModelValidator
                         $"transition:{tr.Id}",
                         $"画面遷移 '{tr.Id}' には操作の画面項目があるため、no_operation_item を削除できます。",
                         UiMessage: $"全画面共通の画面遷移「{tr.Event}」には操作の画面項目が設定されているため、画面項目を持たない理由の記述は不要です。",
-                        TargetRoute: $"/systems/{ui.SystemId}/ui/{ui.Id}",
+                        TargetRoute: $"/systems/{system.Id}/ui/{ui.Id}",
                         TargetLabel: $"画面遷移「{ui.Name}」"));
                 }
-            }
-        }
-    }
-
-    public static IEnumerable<ScreenItem> FlattenItems(IEnumerable<ScreenItem> items)
-    {
-        var list = new List<ScreenItem>();
-        CollectItems(items, list);
-        return list;
-    }
-
-    private static void CollectItems(IEnumerable<ScreenItem> items, List<ScreenItem> output)
-    {
-        foreach (var item in items)
-        {
-            output.Add(item);
-            if (item.Items.Count > 0)
-            {
-                CollectItems(item.Items, output);
             }
         }
     }

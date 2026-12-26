@@ -100,11 +100,12 @@ public sealed partial class ModelValidator
     }
 
     private static void ReportUnusedBusinessObjects(
-        BizSpecModel model,
-        Dictionary<string, BusinessObject> objectsById,
+        ModelAnalysisContext context,
         ILookup<string, string> children,
         List<Diagnostic> diagnostics)
     {
+        var model = context.Model;
+        var objectsById = context.ObjectsById;
         var used = new HashSet<string>(StringComparer.Ordinal);
         var queue = new Queue<string>();
         void MarkUsed(string? id)
@@ -125,9 +126,9 @@ public sealed partial class ModelValidator
         }
         foreach (var ui in model.UserInterfaces)
         {
-            foreach (var spec in ui.ScreenSpecs)
+            foreach (var spec in context.GetUiGraph(ui).SpecIndexByScreenId.Values)
             {
-                foreach (var item in FlattenItems(spec.Items))
+                foreach (var item in spec.ItemsById.Values)
                 {
                     MarkUsed(item.Object);
                 }

@@ -279,30 +279,15 @@ public sealed partial class ModelValidator
             ValidateBusinessScenarioRules(buc.SourceFile, sc, graph, sim, tasks, confirmedDecisionRules, diagnostics);
         }
 
-        string BucNodeLabel(string nid)
-        {
-            if (!nodes.TryGetValue(nid, out var n)) return nid;
-            if (n.Kind == "task" && n.Task is not null && tasks.TryGetValue(n.Task, out var t)) return t.Name;
-            return n.Kind switch { "start" => "開始", "end" => n.Name ?? "終了", "fork" => "並行分岐", "join" => "並行合流", _ => n.Name ?? nid };
-        }
-        string BucTrLabel(string tid)
-        {
-            if (!transitions.TryGetValue(tid, out var tr)) return tid;
-            if (!string.IsNullOrWhiteSpace(tr.Outcome) && nodes.TryGetValue(tr.From, out var fn) && fn.Kind == "task"
-                && fn.Task is not null && tasks.TryGetValue(fn.Task, out var task))
-            {
-                var oc = task.Outcomes.FirstOrDefault(o => string.Equals(o.Id, tr.Outcome, StringComparison.Ordinal));
-                if (oc is not null) return $"{task.Name}［{oc.Name}］→ {BucNodeLabel(tr.To)}";
-            }
-            return $"{BucNodeLabel(tr.From)} → {BucNodeLabel(tr.To)}";
-        }
+        if (buc.ExcludedPairs.Count == 0) return;
+        var labels = graph.Labels(tasks);
         ValidateExcludedPairs(
             buc.SourceFile,
             buc.ExcludedPairs,
             id => transitions.TryGetValue(id, out var t) ? (t.From, t.To) : null,
             coveredPairs,
             diagnostics,
-            resolveTransitionLabel: BucTrLabel,
+            resolveTransitionLabel: id => labels.Transition(transitions[id]),
             targetRoute: $"/business/use-cases/{buc.Id}",
             targetLabel: $"ビジネスユースケース「{buc.Name}」",
             targetAnchor: "sec-coverage");

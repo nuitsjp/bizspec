@@ -30,6 +30,57 @@ internal sealed class BusinessFlowGraph
         IncomingByJoin = incomingByJoin;
     }
 
+    public (Func<string, string> Node, Func<BusinessTransition, string> Transition) Labels(
+        IReadOnlyDictionary<string, BusinessTask> tasksById)
+    {
+        string NodeName(string nodeId)
+        {
+            if (!Nodes.TryGetValue(nodeId, out var n)) return nodeId;
+            if (n.Kind == "task" && n.Task is not null && tasksById.TryGetValue(n.Task, out var t)) return t.Name;
+            return n.Kind switch
+            {
+                "start" => "開始",
+                "end" => string.IsNullOrWhiteSpace(n.Name) ? "終了" : n.Name!,
+                "fork" => "並行分岐",
+                "join" => "並行合流",
+                _ => n.Name ?? n.Id,
+            };
+        }
+
+        string TransitionLabel(BusinessTransition tr)
+        {
+            if (!string.IsNullOrWhiteSpace(tr.Outcome)
+                && Nodes.TryGetValue(tr.From, out var fn)
+                && fn.Kind == "task"
+                && fn.Task is not null
+                && tasksById.TryGetValue(fn.Task, out var task))
+            {
+                foreach (var oc in task.Outcomes)
+                {
+                    if (string.Equals(oc.Id, tr.Outcome, StringComparison.Ordinal))
+                    {
+                        return $"{task.Name}［{oc.Name}］→ {NodeName(tr.To)}";
+                    }
+                }
+            }
+            return $"{NodeName(tr.From)} → {NodeName(tr.To)}";
+        }
+
+        return (NodeName, TransitionLabel);
+    }
+
+    public HashSet<(string Task, string Outcome)> ExecutedOutcomes(ScenarioFlowAnalysis analysis)
+    {
+        var outcomes = new HashSet<(string, string)>();
+        foreach (var id in analysis.ExecutedTransitions)
+        {
+            var transition = Transitions[id];
+            if (!string.IsNullOrEmpty(transition.Outcome) && Nodes[transition.From] is { Kind: "task", Task: { } task })
+                outcomes.Add((task, transition.Outcome));
+        }
+        return outcomes;
+    }
+
     public static BusinessFlowGraph Build(BusinessUseCase useCase)
     {
         var nodes = useCase.Nodes.ToFirstById(n => n.Id);

@@ -112,17 +112,16 @@ public sealed partial class SingleFileHtmlBuilder
         sb.Append("</div>");
 
         OpenPanel(3);
-        var relatedSystems = tasks.Select(t => (Task: t, Case: ctx.Analysis.SystemUseCaseByTaskId.GetValueOrDefault(t.Id)))
+        var relatedSystems = tasks.Select(t => (Task: t, Case: ctx.Analysis.Tests.SystemByTaskId.GetValueOrDefault(t.Id)))
             .Where(pair => pair.Case is not null).ToList();
         if (relatedSystems.Count == 0) sb.Append("<p class=\"note\">関連システムはまだ定義されていません。</p>");
         else sb.Append(RenderTable(["作業", "システム", "システムユースケース"], relatedSystems.Select(pair =>
         {
             var useCase = pair.Case!;
-            var name = ctx.Analysis.SystemsById.GetValueOrDefault(useCase.SystemId)?.Name ?? useCase.SystemId;
             return new string[]
             {
-                SvgHelper.Esc(pair.Task.Name), SvgHelper.Esc(name),
-                $"<a href=\"{FlowSystemUseCaseLink(useCase)}\">{SvgHelper.Esc(useCase.Name)}</a>",
+                SvgHelper.Esc(pair.Task.Name), SvgHelper.Esc(useCase.System.Name),
+                $"<a href=\"#{SvgHelper.Esc(useCase.SpecRoute)}\">{SvgHelper.Esc(useCase.Name)}</a>",
             };
         }), firstColName: true));
 
@@ -147,9 +146,6 @@ public sealed partial class SingleFileHtmlBuilder
 
     private static void AppendFlowFact(StringBuilder sb, string label, string html) =>
         sb.Append($"<dt>{label}</dt><dd>{html}</dd>");
-
-    private static string FlowSystemUseCaseLink(SystemUseCase useCase) =>
-        $"#/systems/{SvgHelper.Esc(useCase.SystemId)}/use-cases/{SvgHelper.Esc(useCase.Id)}";
 
     private static string FlowNodeLabel(HtmlRenderContext ctx, BusinessNode node) => node.Kind switch
     {
@@ -214,8 +210,8 @@ public sealed partial class SingleFileHtmlBuilder
                 }
                 AppendFlowFact(sb, "作業結果", results.Append("</ul>").ToString());
             }
-            if (ctx.Analysis.SystemUseCaseByTaskId.TryGetValue(task.Id, out var useCase))
-                AppendFlowFact(sb, "関連システム", $"<a href=\"{FlowSystemUseCaseLink(useCase)}\">{SvgHelper.Esc(useCase.Name)}</a>");
+            if (ctx.Analysis.Tests.SystemByTaskId.TryGetValue(task.Id, out var useCase))
+                AppendFlowFact(sb, "関連システム", $"<a href=\"#{SvgHelper.Esc(useCase.SpecRoute)}\">{SvgHelper.Esc(useCase.Name)}</a>");
             if (task.Process is not null)
                 AppendFlowFact(sb, "作業の詳細", $"<a href=\"#/business/tasks/{SvgHelper.Esc(task.Id)}\">手作業の流れを開く</a>");
             sb.Append("</dl>");

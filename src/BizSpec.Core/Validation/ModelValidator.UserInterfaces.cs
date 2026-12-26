@@ -4,12 +4,7 @@ namespace BizSpec.Core.Validation;
 
 public sealed partial class ModelValidator
 {
-    private sealed record UiChecks(
-        Dictionary<string, UserInterface> ById,
-        Dictionary<string, Dictionary<string, ScreenTransition>> Transitions,
-        Dictionary<(string UiId, string ScreenId, string ItemId, string ValidationId), (string ScenarioId, string ScenarioName)> ConfirmedValidations);
-
-    private static UiChecks ValidateUserInterfaces(ModelAnalysisContext context, List<Diagnostic> diagnostics)
+    private static void ValidateUserInterfaces(ModelAnalysisContext context, List<Diagnostic> diagnostics)
     {
         var model = context.Model;
         var objectsById = context.ObjectsById;
@@ -31,8 +26,7 @@ public sealed partial class ModelValidator
             }
         }
 
-        var uis = new Dictionary<string, UserInterface>(StringComparer.Ordinal);
-        var uiTransitions = new Dictionary<string, Dictionary<string, ScreenTransition>>(StringComparer.Ordinal);
+        var uiIds = new HashSet<string>(StringComparer.Ordinal);
         var attrNamesCache = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var ui in model.UserInterfaces)
         {
@@ -45,12 +39,11 @@ public sealed partial class ModelValidator
             {
                 Error(diagnostics, ui.SourceFile, "name", "ユーザーインターフェース名（name）が空です。");
             }
-            if (!uis.TryAdd(ui.Id, ui))
+            if (!uiIds.Add(ui.Id))
             {
                 Error(diagnostics, ui.SourceFile, $"ui:{ui.Id}", $"ユーザーインターフェース ID '{ui.Id}' が重複しています。");
                 continue;
             }
-            var screenIds = new HashSet<string>(ui.Screens.Count, StringComparer.Ordinal);
             var screensById = new Dictionary<string, Screen>(ui.Screens.Count, StringComparer.Ordinal);
             foreach (var screen in ui.Screens)
             {
@@ -63,16 +56,12 @@ public sealed partial class ModelValidator
                 {
                     Error(diagnostics, ui.SourceFile, $"screen:{screen.Id}", "画面名（name）が空です。");
                 }
-                if (!screenIds.Add(screen.Id))
+                if (!screensById.TryAdd(screen.Id, screen))
                 {
                     Error(diagnostics, ui.SourceFile, $"screen:{screen.Id}", $"画面 ID '{screen.Id}' が重複しています。");
                 }
-                else
-                {
-                    screensById[screen.Id] = screen;
-                }
             }
-            if (!screenIds.Contains(ui.InitialScreen))
+            if (!screensById.ContainsKey(ui.InitialScreen))
             {
                 Error(diagnostics, ui.SourceFile, "initial_screen", $"未定義の初期画面 '{ui.InitialScreen}' を参照しています。");
             }
@@ -100,7 +89,7 @@ public sealed partial class ModelValidator
                 }
                 fromList.Add(tr);
 
-                if (tr.From != "*" && !screenIds.Contains(tr.From))
+                if (tr.From != "*" && !screensById.ContainsKey(tr.From))
                 {
                     Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", $"未定義の遷移元画面 '{tr.From}' を参照しています。");
                 }
@@ -111,41 +100,39 @@ public sealed partial class ModelValidator
                         Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", "遷移先画面 '*' は遷移元画面 '*' の全画面共通内部遷移でのみ指定できます。");
                     }
                 }
-                else if (!screenIds.Contains(tr.To))
+                else if (!screensById.ContainsKey(tr.To))
                 {
                     Error(diagnostics, ui.SourceFile, $"transition:{tr.Id}", $"未定義の遷移先画面 '{tr.To}' を参照しています。");
                 }
             }
-            uiTransitions[ui.Id] = transMap;
-            ValidateScreenSpecs(ui, screenIds, screensById, transMap, transitionsByFrom, objectsById, attrNamesCache, diagnostics);
+            var graph = UiFlowGraph.Build(ui, screensById, transMap);
+            context.RegisterUiGraph(graph);
+            ValidateScreenSpecs(context.UserInterfacesById[ui.Id].System, graph, transitionsByFrom, objectsById, attrNamesCache, diagnostics);
         }
-        return new(uis, uiTransitions, []);
     }
 
-    private static void ValidateUiExclusions(ModelAnalysisContext context, UiChecks checks, List<Diagnostic> diagnostics)
+    private static void ValidateUiExclusions(ModelAnalysisContext context, List<Diagnostic> diagnostics)
     {
         var model = context.Model;
         foreach (var sys in model.Systems)
         {
             foreach (var ui in sys.UserInterfaces)
             {
-                if (ui.ExcludedPairs.Count == 0 || !checks.Transitions.TryGetValue(ui.Id, out var uiTransMap)) continue;
+                if (ui.ExcludedPairs.Count == 0) continue;
+                var graph = context.GetUiGraph(ui);
+                if (graph.HasDuplicateTransitionIds) continue;
                 var (uiCov, _) = context.GetUiCoverage(sys, ui);
                 var uiCoveredPairs = uiCov.Coverage.Pairs
                     .Where(p => p.Status == PairCoverageStatus.Covered)
                     .Select(p => (p.FirstId, p.SecondId))
                     .ToHashSet();
-                var uiScreensById = ui.Screens.ToFirstById(s => s.Id);
-                string UiTrLabel(string tid) => uiTransMap.TryGetValue(tid, out var tr)
-                    ? $"{(uiScreensById.TryGetValue(tr.From, out var f) ? f.Name : tr.From)} → {(uiScreensById.TryGetValue(tr.To, out var t) ? t.Name : tr.To)}（{tr.Event}）"
-                    : tid;
                 ValidateExcludedPairs(
                     ui.SourceFile,
                     ui.ExcludedPairs,
-                    id => uiTransMap.TryGetValue(id, out var t) && t.IsConcreteInterScreen ? (t.From, t.To) : null,
+                    id => graph.TransitionsById.TryGetValue(id, out var t) && t.IsConcreteInterScreen ? (t.From, t.To) : null,
                     uiCoveredPairs,
                     diagnostics,
-                    resolveTransitionLabel: UiTrLabel,
+                    resolveTransitionLabel: graph.TransitionLabel,
                     targetRoute: $"/systems/{sys.Id}/ui/{ui.Id}",
                     targetLabel: $"画面遷移「{ui.Name}」",
                     targetAnchor: "sec-ui-coverage");
@@ -188,34 +175,23 @@ public sealed partial class ModelValidator
         }
     }
 
-    private static void ReportRedundantInputExclusions(BizSpecModel model, UiChecks checks, List<Diagnostic> diagnostics)
+    private static void ReportRedundantInputExclusions(ModelAnalysisContext context, List<Diagnostic> diagnostics)
     {
-        foreach (var ui in model.UserInterfaces)
+        foreach (var entry in context.GetInputValidationCoverage().Entries)
         {
-            var screensById = ui.Screens.ToFirstById(s => s.Id);
-            foreach (var spec in ui.ScreenSpecs)
-            {
-                var screenName = screensById.TryGetValue(spec.Id, out var sc) ? sc.Name : spec.Id;
-                foreach (var item in FlattenItems(spec.Items))
-                {
-                    foreach (var v in item.Validations)
-                    {
-                        if (v.Excluded is not null
-                            && checks.ConfirmedValidations.TryGetValue((ui.Id, spec.Id, item.Id, v.Id), out var firstScenario))
-                        {
-                            diagnostics.Add(new Diagnostic(
-                                DiagnosticSeverity.Warning,
-                                spec.SourceFile,
-                                $"item:{item.Id}",
-                                $"対象外とした入力チェック '{v.Id}' はシナリオ '{firstScenario.ScenarioId}' で確かめているため、excluded を削除できます。",
-                                UiMessage: $"画面項目「{item.Name}」の入力チェック「{v.Rule}」はシナリオ「{firstScenario.ScenarioName}」で確認済みのため、対象外の理由は不要です。",
-                                TargetRoute: $"/systems/{ui.SystemId}/ui/{ui.Id}/screens/{spec.Id}",
-                                TargetLabel: $"画面仕様「{screenName}」",
-                                TargetAnchor: $"item-{item.Id}"));
-                        }
-                    }
-                }
-            }
+            var (system, ui, screen, item, validation, confirmedBy) = entry;
+            if (validation.Excluded is null || confirmedBy.Count == 0) continue;
+            var first = confirmedBy[0].Scenario;
+            var spec = context.GetUiGraph(ui).SpecIndexByScreenId[screen.Id].Spec;
+            diagnostics.Add(new Diagnostic(
+                DiagnosticSeverity.Warning,
+                spec.SourceFile,
+                $"item:{item.Id}",
+                $"対象外とした入力チェック '{validation.Id}' はシナリオ '{first.Id}' で確かめているため、excluded を削除できます。",
+                UiMessage: $"画面項目「{item.Name}」の入力チェック「{validation.Rule}」はシナリオ「{first.Name}」で確認済みのため、対象外の理由は不要です。",
+                TargetRoute: $"/systems/{system.Id}/ui/{ui.Id}/screens/{screen.Id}",
+                TargetLabel: $"画面仕様「{screen.Name}」",
+                TargetAnchor: $"item-{item.Id}"));
         }
     }
 }

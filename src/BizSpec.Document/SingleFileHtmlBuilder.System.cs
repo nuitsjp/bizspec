@@ -6,17 +6,15 @@ namespace BizSpec.Document;
 
 public sealed partial class SingleFileHtmlBuilder
 {
-    private static UiPageIndex BuildUiPageIndex(HtmlRenderContext ctx, SystemDefinition sys, UserInterface ui)
+    private static UiPageIndex BuildUiPageIndex(HtmlRenderContext ctx, SystemDefinition sys, UserInterface ui,
+        IEnumerable<InputValidationEntry> coverage)
     {
         var uiGraph = ctx.Analysis.GetUiGraph(ui);
-        var specsById = ui.ScreenSpecs.ToFirstById(s => s.Id);
 
-        // 1 パスで画面ごとの「通るシナリオ」を集計
+        // 同じシナリオからのリンクは連続して追加されるため、末尾だけで重複を判定できる。
         var passingByScreen = new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.Ordinal);
         var testCasesByItem = new Dictionary<(string Screen, string Item), List<string>>();
-        foreach (var suc in sys.SystemUseCases
-            .Where(u => u.Kind == "user" && string.Equals(u.Ui, ui.Id, StringComparison.Ordinal))
-            .OrderBy(u => u.Id, StringComparer.Ordinal))
+        foreach (var suc in ctx.Analysis.Tests.ForUi(sys, ui).Select(s => s.UseCase))
         {
             foreach (var sc in suc.Scenarios)
             {
@@ -39,7 +37,7 @@ public sealed partial class SingleFileHtmlBuilder
                         links = [];
                         byTrans[tid] = links;
                     }
-                    if (!links.Contains(link)) links.Add(link);
+                    if (links.Count == 0 || links[^1] != link) links.Add(link);
 
                     foreach (var item in step.OperationItems.Concat(step.Inputs.Select(input => input.Item)).Concat(step.MissingRequiredInputs))
                     {
@@ -49,7 +47,7 @@ public sealed partial class SingleFileHtmlBuilder
                             cases = [];
                             testCasesByItem.Add(key, cases);
                         }
-                        if (!cases.Contains(testLink)) cases.Add(testLink);
+                        if (cases.Count == 0 || cases[^1] != testLink) cases.Add(testLink);
                     }
                 }
             }
@@ -58,30 +56,19 @@ public sealed partial class SingleFileHtmlBuilder
         // 1 パスで入力チェック網羅エントリを UI・画面別に分類
         var coverageEntries = new List<InputValidationEntry>();
         var confirmationsByScreen = new Dictionary<string, Dictionary<(string Item, string Validation), List<string>>>(StringComparer.Ordinal);
-        if (ctx.InputCoverage is { } report)
+        foreach (var entry in coverage)
         {
-            foreach (var e in report.Entries)
-            {
-                if (!ReferenceEquals(e.Ui, ui)) continue;
-                coverageEntries.Add(e);
-                if (e.Status != PairCoverageStatus.Covered) continue;
-                if (!confirmationsByScreen.TryGetValue(e.Screen.Id, out var screenMap))
-                {
-                    screenMap = [];
-                    confirmationsByScreen[e.Screen.Id] = screenMap;
-                }
-                var key = (e.Item.Id, e.Validation.Id);
-                if (!screenMap.ContainsKey(key))
-                {
-                    screenMap[key] = e.ConfirmedBy.Select(x => ScenarioLink(e, x.UseCase, x.Scenario)).ToList();
-                }
-            }
+            coverageEntries.Add(entry);
+            if (entry.Status != PairCoverageStatus.Covered) continue;
+            if (!confirmationsByScreen.TryGetValue(entry.Screen.Id, out var screenMap))
+                confirmationsByScreen[entry.Screen.Id] = screenMap = [];
+            screenMap[(entry.Item.Id, entry.Validation.Id)] = entry.ConfirmedBy
+                .Select(x => ScenarioLink(entry, x.UseCase, x.Scenario)).ToList();
         }
 
         return new UiPageIndex
         {
-            ScreensById = uiGraph.ScreensById,
-            SpecsById = specsById,
+            Graph = uiGraph,
             PassingByScreen = passingByScreen,
             ConfirmationsByScreen = confirmationsByScreen,
             CoverageEntries = coverageEntries,
@@ -258,7 +245,7 @@ public sealed partial class SingleFileHtmlBuilder
             }
         }
 
-        var screensById = uiIndex.ScreensById;
+        var screensById = uiIndex.Graph.ScreensById;
         if (commonOps.Count > 0 || globalNavs.Count > 0)
         {
             sb.Append("<h2>内部遷移・ダイレクト遷移（全画面共通）</h2>");
@@ -314,7 +301,7 @@ public sealed partial class SingleFileHtmlBuilder
                 firstColName: true));
         }
 
-        sb.Append(RenderUiCoverageDetails(uiCov, sys, ui, isDevMode));
+        sb.Append(RenderUiCoverageDetails(uiCov, sys, uiIndex.Graph, isDevMode));
         sb.Append(RenderInputValidationCoverage(uiIndex.CoverageEntries, ui));
         sb.Append("</section>");
         return sb.ToString();

@@ -97,7 +97,7 @@ public sealed class WindowRecorder : IEvidenceRecorder
     {
         const int limitMilliseconds = 1000;
         var watch = Stopwatch.StartNew();
-        while (!ready && Interlocked.Read(ref latestTicks) <= ticks && watch.ElapsedMilliseconds < limitMilliseconds) Thread.Sleep(10);
+        while (Interlocked.Read(ref latestTicks) <= ticks && watch.ElapsedMilliseconds < limitMilliseconds) Thread.Sleep(10);
         Discover();
         watch.Restart();
         while (watch.ElapsedMilliseconds < limitMilliseconds)

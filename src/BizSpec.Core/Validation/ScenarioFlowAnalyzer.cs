@@ -28,6 +28,20 @@ internal sealed class ServiceFlowGraph
         HasDuplicateIds = hasDuplicateIds;
     }
 
+    public (Func<string, string> Node, Func<ServiceTransition, string> Transition) Labels(BusinessTask? task)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var outcome in task?.Outcomes ?? []) names.TryAdd(outcome.Id, outcome.Name);
+        string Node(string id) => Nodes.TryGetValue(id, out var node)
+            ? node.FormatDisplayName(names, includeEndOutcome: true) : id;
+        string Transition(ServiceTransition transition)
+        {
+            var guard = string.IsNullOrWhiteSpace(transition.Guard) ? "" : $"［{transition.Guard}］";
+            return $"{Node(transition.From)}{guard} → {Node(transition.To)}";
+        }
+        return (Node, Transition);
+    }
+
     public static ServiceFlowGraph Build(SystemUseCase useCase) =>
         Build(useCase.Nodes, useCase.Transitions);
 
@@ -45,6 +59,7 @@ internal sealed class ServiceFlowGraph
 internal sealed class ScreenSpecIndex
 {
     public ScreenSpec Spec { get; }
+    public IReadOnlyList<ScreenItem> Items { get; }
     public Dictionary<string, ScreenItem> ItemsById { get; }
     public Dictionary<string, ScreenMessage> MessagesById { get; }
     public Dictionary<string, List<ScreenItem>> OperationsByTransitionId { get; }
@@ -52,9 +67,10 @@ internal sealed class ScreenSpecIndex
     public ScreenSpecIndex(ScreenSpec spec)
     {
         Spec = spec;
-        ItemsById = new Dictionary<string, ScreenItem>(StringComparer.Ordinal);
+        Items = spec.AllItems();
+        ItemsById = new Dictionary<string, ScreenItem>(Items.Count, StringComparer.Ordinal);
         OperationsByTransitionId = new Dictionary<string, List<ScreenItem>>(StringComparer.Ordinal);
-        foreach (var item in ModelValidator.FlattenItems(spec.Items))
+        foreach (var item in Items)
         {
             ItemsById.TryAdd(item.Id, item);
             foreach (var tid in item.Transitions)
@@ -93,10 +109,20 @@ internal sealed class UiFlowGraph
         SpecIndexByScreenId = specIndexByScreenId;
     }
 
-    public static UiFlowGraph Build(UserInterface ui)
+    public string ScreenName(string id) => ScreensById.TryGetValue(id, out var screen) ? screen.Name : id;
+
+    public string TransitionLabel(ScreenTransition transition) =>
+        $"{ScreenName(transition.From)} → {ScreenName(transition.To)}（{transition.Event}）";
+
+    public string TransitionLabel(string id) =>
+        TransitionsById.TryGetValue(id, out var transition) ? TransitionLabel(transition) : id;
+
+    public static UiFlowGraph Build(UserInterface ui) =>
+        Build(ui, ui.Screens.ToFirstById(s => s.Id), ui.Transitions.ToFirstById(t => t.Id));
+
+    public static UiFlowGraph Build(UserInterface ui, Dictionary<string, Screen> screens,
+        Dictionary<string, ScreenTransition> transitions)
     {
-        var screens = ui.Screens.ToFirstById(s => s.Id);
-        var transitions = ui.Transitions.ToFirstById(t => t.Id);
         var specs = new Dictionary<string, ScreenSpecIndex>(ui.ScreenSpecs.Count, StringComparer.Ordinal);
         foreach (var spec in ui.ScreenSpecs)
         {

@@ -149,8 +149,8 @@ public static class BpmnMapper
                     node.CalledElement = $"manual_{task.Id}_process";
                     view.Links[node.Id] = new($"#/business/tasks/{task.Id}", $"{task.Name} の独立プロセスを開く");
                 }
-                else if (context.SystemUseCaseByTaskId.TryGetValue(task.Id, out var system))
-                    view.Links[node.Id] = new($"#/systems/{system.SystemId}/use-cases/{system.Id}", $"{task.Name} のシステム詳細を開く");
+                else if (context.Tests.SystemByTaskId.TryGetValue(task.Id, out var system))
+                    view.Links[node.Id] = new("#" + system.SpecRoute, $"{task.Name} のシステム詳細を開く");
                 if (task.Outcomes.Count > 1)
                 {
                     splits.Add(n.Id);
